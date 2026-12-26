@@ -101,6 +101,17 @@ function pick(v: ImageStorage) {
   padding: 0;
   border: 0;
 }
+.bp-storage-options {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+}
+.bp-storage-options :deep(button) {
+  min-width: 0;
+  padding: 6px 9px;
+  text-align: left;
+  white-space: normal;
+}
 .bp-storage-text {
   display: grid;
   gap: 1px;
@@ -121,6 +132,7 @@ function pick(v: ImageStorage) {
 .bp-storage-text > span:not(.bp-storage-title) {
   color: var(--muted);
   font-size: 11px;
+  font-weight: 400;
   line-height: 1.4;
 }
 .bp-grant {
