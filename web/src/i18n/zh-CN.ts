@@ -22,6 +22,7 @@ export default {
     workspace: '工作区',
     access: '访问控制',
     docs: '文档',
+    onlineDocs: '在线文档',
     github: 'GitHub 仓库',
     home: '首页',
     devices: '用户设备',

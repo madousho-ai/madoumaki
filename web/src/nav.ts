@@ -1,6 +1,7 @@
 import type { IconName } from './components/icons'
 import type { MeBody } from './api/gen/types.gen'
-import { PROJECT_URL } from './buildinfo'
+import { build } from './buildinfo'
+import { PROJECT_URL, docsURL } from './links'
 
 export interface NavItem {
   name: string
@@ -37,7 +38,13 @@ export const navGroups: NavGroup[] = [
       { name: 'rootSettings', path: '/root/settings', icon: 'settings' },
     ],
   },
-  { label: 'nav.docs', items: [{ name: 'github', path: PROJECT_URL, icon: 'book', external: true }] },
+  {
+    label: 'nav.docs',
+    items: [
+      { name: 'onlineDocs', path: docsURL(build.tag), icon: 'book', external: true },
+      { name: 'github', path: PROJECT_URL, icon: 'box', external: true },
+    ],
+  },
 ]
 
 export const navItems: NavItem[] = navGroups.flatMap((g) => g.items)

@@ -1,5 +1,3 @@
-export const PROJECT_URL = 'https://github.com/madousho-ai/madoumaki'
-
 export interface BuildInfo {
   tag: string
   commit: string

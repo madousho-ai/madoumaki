@@ -2,11 +2,11 @@ import { defineConfig, type DefaultTheme } from 'vitepress'
 import { writeLLMFiles, mdPath, type Site } from './llms.ts'
 import { expandRefs } from './reference.ts'
 
-const repo = 'https://github.com/madousho-ai/madoumaki'
+import { DOCS_URL, PROJECT_URL as repo } from '../../web/src/links.ts'
 
 // 每个版本单独构建：最新正式版在 /，各小版本在 /vX.Y/，master 在 /dev/。由 docs/scripts/build-all.sh 传入。
 const site: Site = {
-  origin: 'https://madoumaki-docs.madousho.ai',
+  origin: DOCS_URL,
   base: process.env.DOCS_BASE ?? '/',
   version: process.env.DOCS_VERSION ?? 'dev',
   title: 'Madoumaki',

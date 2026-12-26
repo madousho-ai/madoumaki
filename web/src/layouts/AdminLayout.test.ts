@@ -8,6 +8,8 @@ import { staleBundle } from '../router'
 import { i18n } from '../i18n'
 import { useAuthStore } from '../stores/auth'
 import AdminLayout from './AdminLayout.vue'
+import { build } from '../buildinfo'
+import { PROJECT_URL, docsURL } from '../links'
 
 const api = vi.hoisted(() => ({ getMe: vi.fn(), logout: vi.fn() }))
 vi.mock('../api/gen/sdk.gen', () => api)
@@ -110,18 +112,21 @@ describe('AdminLayout', () => {
     }
   })
 
-  it('has no instance card, and ends the navigation with a docs group linking to the GitHub repository', async () => {
+  it('has no instance card, and ends the navigation with a docs group linking to the online docs and the GitHub repository', async () => {
     const { wrapper } = await mountLayout()
     expect(wrapper.find('[data-testid="instance"]').exists()).toBe(false)
     const groups = wrapper.findAll('.sidebar .nav-group')
     const docs = groups[groups.length - 1]
     expect(docs.get('p').text()).toBe('文档')
-    const link = docs.get('[data-testid="nav-github"]')
-    expect(link.element.tagName).toBe('A')
-    expect(link.text()).toBe('GitHub 仓库')
-    expect(link.attributes('href')).toBe('https://github.com/madousho-ai/madoumaki')
-    expect(link.attributes('target')).toBe('_blank')
-    expect(link.attributes('rel')).toBe('noopener noreferrer')
+    const links = docs.findAll('a')
+    expect(links.map((a) => [a.attributes('data-testid'), a.text(), a.attributes('href')])).toEqual([
+      ['nav-onlineDocs', '在线文档', docsURL(build.tag)],
+      ['nav-github', 'GitHub 仓库', PROJECT_URL],
+    ])
+    for (const a of links) {
+      expect(a.attributes('target')).toBe('_blank')
+      expect(a.attributes('rel')).toBe('noopener noreferrer')
+    }
   })
 
   it('offers a skip link that moves focus to the main content', async () => {
@@ -277,7 +282,7 @@ describe('AdminLayout', () => {
     healthz(200, { status: 'ok' })
     useAuthStore().me = { telegram_id: 3, display_name: 'carol', is_root: false, scope: 'bots' }
     const { wrapper } = await mountLayout('/my/bots')
-    expect(wrapper.findAll('.nav-link').map((a) => a.attributes('href'))).toEqual(['/my/bots', '/devices', 'https://github.com/madousho-ai/madoumaki'])
+    expect(wrapper.findAll('.nav-link').map((a) => a.attributes('href'))).toEqual(['/my/bots', '/devices', docsURL(build.tag), PROJECT_URL])
     expect(wrapper.get('.nav-link[aria-current="page"]').text()).toContain('我的 Bot')
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }))
     await flushPromises()

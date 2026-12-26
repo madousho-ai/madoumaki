@@ -1,6 +1,6 @@
 import { onBeforeUnmount, ref } from 'vue'
 
-export const origin = 'https://madoumaki-docs.madousho.ai'
+export { DOCS_URL as origin } from '../../../web/src/links'
 
 export function chatgptURL(prompt: string): string {
   return 'https://chatgpt.com/?q=' + encodeURIComponent(prompt)

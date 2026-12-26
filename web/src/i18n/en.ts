@@ -26,6 +26,7 @@ const en: Widen<typeof zhCN> = {
     workspace: 'Workspace',
     access: 'Access control',
     docs: 'Docs',
+    onlineDocs: 'Online docs',
     github: 'GitHub repository',
     home: 'Home',
     devices: 'Devices',
