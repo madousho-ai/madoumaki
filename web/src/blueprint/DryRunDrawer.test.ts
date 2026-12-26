@@ -68,17 +68,10 @@ describe('DryRunDrawer', () => {
     Element.prototype.scrollIntoView = () => {}
   })
 
-  it('opens narrow without a mask and widens on demand', async () => {
-    const w = mountDrawer()
-    const d = w.get('[data-testid="drawer"]')
-    expect(d.attributes('data-width')).toBe('min(480px, 100vw)')
+  it('opens as wide as the trace drawer, without a mask', () => {
+    const d = mountDrawer().get('[data-testid="drawer"]')
+    expect(d.attributes('data-width')).toBe('max(70vw, min(100vw, 760px))')
     expect(d.attributes('data-mask')).toBe('false')
-    const btn = w.get('[data-testid="dry-run-widen"]')
-    expect(btn.attributes('aria-label')).toBe('Widen to the full view')
-    expect(btn.attributes('aria-pressed')).toBe('false')
-    await btn.trigger('click')
-    expect(w.get('[data-testid="drawer"]').attributes('data-width')).toBe('max(70vw, min(100vw, 760px))')
-    expect(w.get('[data-testid="dry-run-widen"]').attributes('aria-label')).toBe('Back to the narrow view')
   })
 
   it('marks a result that is out of date', () => {

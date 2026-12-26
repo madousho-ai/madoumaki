@@ -1579,8 +1579,6 @@ export default {
       locate: '点一步可以在画布上找到它的节点。',
       cancel: '取消试跑',
       dblclickHint: '双击一条样例可以直接试跑。',
-      widen: '展开到宽视图',
-      narrow: '收回窄视图',
       staleBadge: '已过时',
       staleHint: '这次试跑之后图改过，结果可能和现在的图对不上。',
       form: {

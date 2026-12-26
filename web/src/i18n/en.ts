@@ -1583,8 +1583,6 @@ const en: Widen<typeof zhCN> = {
       locate: 'Click a step to find its node on the canvas.',
       cancel: 'Cancel dry run',
       dblclickHint: 'Double-click a sample to run it right away.',
-      widen: 'Widen to the full view',
-      narrow: 'Back to the narrow view',
       staleBadge: 'Out of date',
       staleHint: 'The graph changed after this dry run; the result may not match the graph now.',
       form: {
