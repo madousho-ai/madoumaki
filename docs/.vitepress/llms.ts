@@ -100,7 +100,7 @@ function htmlURL(site: Site, page: string): string {
 // 写在每个 .md 最前面：AI 常常只拿到单独一页，要让它知道这是哪个版本、去哪里找同一版本的其他页面。
 function mdHeader(site: Site, page: string): string {
   return [
-    `> ${site.title} 文档 · 版本：${versionLabel(site)}`,
+    `> ${site.title} · 版本：${versionLabel(site)}`,
     `> 本版本的文档目录：${site.origin}${site.base}llms.txt · 网页版：${htmlURL(site, page)}`,
     '',
     '',

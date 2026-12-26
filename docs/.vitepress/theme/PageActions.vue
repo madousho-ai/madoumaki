@@ -9,7 +9,7 @@ const { page, site } = useData()
 const md = computed(() => page.value.relativePath.replace(/\.md$/, '') + '.md')
 const mdHref = computed(() => withBase('/' + md.value))
 const prompt = computed(
-  () => `读一下 ${origin}${site.value.base}${md.value}，这是 Madoumaki 文档里的一页，然后回答我的问题：`,
+  () => `读一下 ${origin}${site.value.base}${md.value}，这是 ${site.value.title}里的一页，然后回答我的问题：`,
 )
 
 type State = 'idle' | 'busy' | 'done' | 'no-md' | 'no-copy'

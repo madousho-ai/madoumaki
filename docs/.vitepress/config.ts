@@ -9,7 +9,7 @@ const site: Site = {
   origin: DOCS_URL,
   base: process.env.DOCS_BASE ?? '/',
   version: process.env.DOCS_VERSION ?? 'dev',
-  title: 'Madoumaki',
+  title: 'Madoumaki 文档',
   description: '面向 Telegram 群的低代码 bot 框架',
 }
 
