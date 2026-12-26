@@ -3,8 +3,11 @@ package nodes
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 
 	"github.com/madousho-ai/madoumaki/internal/condexpr"
+	"github.com/madousho-ai/madoumaki/internal/material"
 )
 
 const (
@@ -45,7 +48,11 @@ func (recordSink) ParseConfig(raw json.RawMessage, _ *Source) (Config, []FieldEr
 }
 
 func (recordSink) Ports(Config) []Port {
-	return []Port{{Name: PortIn, Kind: PortExecIn, Required: true}, {Name: PortOut, Kind: PortExecOut}}
+	return []Port{
+		{Name: PortIn, Kind: PortExecIn, Required: true},
+		{Name: PortOut, Kind: PortExecOut},
+		{Name: PortEvent, Kind: PortDataIn, Type: TypeEvent, Required: true},
+	}
 }
 
 func (recordSink) AcceptsNil() bool { return false }
@@ -56,6 +63,19 @@ func (recordSink) RefVar(string) string { return "" }
 
 func (recordSink) Warnings(context.Context, Checker, int64, Config) []Warning { return nil }
 
-func (recordSink) Run(context.Context, Env, Config, map[string]Value) (Result, error) {
-	return Result{Port: PortOut}, nil
+func (recordSink) Run(_ context.Context, _ Env, _ Config, in map[string]Value) (Result, error) {
+	subject := material.SubjectEvent
+	switch ev := in[PortEvent].(type) {
+	case MessageValue:
+		if ev.Message == nil {
+			return Result{}, errors.New("nodes: record event message is nil")
+		}
+		if !ev.Current {
+			subject = material.SubjectReply
+		}
+	case JoinValue, JoinRequestValue:
+	default:
+		return Result{}, fmt.Errorf("nodes: record event is %T", in[PortEvent])
+	}
+	return Result{Port: PortOut, Step: StepOutput{RecordSubject: subject}}, nil
 }

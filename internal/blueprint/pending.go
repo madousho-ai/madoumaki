@@ -26,7 +26,7 @@ func SendKinds() []string { return []string{nodes.KindSendMessage, nodes.KindDMA
 func isSendKind(kind string) bool { return slices.Contains(SendKinds(), kind) }
 
 func upgraded(g Graph) Graph {
-	if g.Schema != 1 {
+	if !needsUpgrade(g) {
 		return g
 	}
 	c := g

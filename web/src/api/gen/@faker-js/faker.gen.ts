@@ -3416,6 +3416,7 @@ export const fakeTrace = (options?: Options): Trace => {
         started_at: f.date.recent().toISOString(),
         steps: f.datatype.boolean() ? f.helpers.multiple(() => fakeStep(options)) : null,
         stopped_folder: f.datatype.boolean(),
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { subject: f.helpers.arrayElement(['event', 'reply']) },
         task_id: f.string.sample(),
         trigger: f.helpers.arrayElement(['auto', 'dry_run']),
         v: f.number.int(),

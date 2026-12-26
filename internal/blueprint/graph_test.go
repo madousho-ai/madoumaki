@@ -123,12 +123,12 @@ func TestActionNodeSamplesMatchSchema(t *testing.T) {
 }
 
 func TestGraphNodeDescriptionJSON(t *testing.T) {
-	g := Graph{Schema: 2, Nodes: []GraphNode{{ID: "a", Kind: nodes.KindStop, Ref: "a", Name: "停", Position: Position{X: 1, Y: 2}, Config: json.RawMessage(`{}`)}}, Edges: []Edge{}}
+	g := Graph{Schema: GraphSchemaVersion, Nodes: []GraphNode{{ID: "a", Kind: nodes.KindStop, Ref: "a", Name: "停", Position: Position{X: 1, Y: 2}, Config: json.RawMessage(`{}`)}}, Edges: []Edge{}}
 	got, err := encodeGraph(g)
 	if err != nil {
 		t.Fatal(err)
 	}
-	const want = `{"schema":2,"nodes":[{"id":"a","kind":"stop","ref":"a","name":"停","position":{"x":1,"y":2},"config":{}}],"edges":[]}`
+	const want = `{"schema":3,"nodes":[{"id":"a","kind":"stop","ref":"a","name":"停","position":{"x":1,"y":2},"config":{}}],"edges":[]}`
 	if got != want {
 		t.Fatalf("encoded = %s", got)
 	}

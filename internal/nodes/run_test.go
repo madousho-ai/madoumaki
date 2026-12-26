@@ -131,9 +131,30 @@ func TestSourceAndRecordRun(t *testing.T) {
 	if err != nil || res.Port != PortOut || !reflect.DeepEqual(res.Vars, wantJ) {
 		t.Fatalf("join source = %+v %v", res, err)
 	}
-	res, err = mustKind(t, KindRecordSink).Run(context.Background(), env, &RecordSinkConfig{}, nil)
-	if err != nil || res.Port != PortOut || res.Step.Decision != nil || res.Vars != nil {
-		t.Fatalf("record = %+v %v", res, err)
+}
+
+func TestRecordRunSubject(t *testing.T) {
+	msg := &material.Message{ID: 1}
+	cases := []struct {
+		name string
+		in   Value
+		want string
+	}{
+		{"current message", MessageValue{Message: msg, Current: true}, material.SubjectEvent},
+		{"replied message", MessageValue{Message: msg}, material.SubjectReply},
+		{"join", JoinValue{Join: &material.Join{}}, material.SubjectEvent},
+		{"join request", JoinRequestValue{JoinRequest: &material.JoinRequest{}}, material.SubjectEvent},
+	}
+	for _, tc := range cases {
+		res, err := mustKind(t, KindRecordSink).Run(context.Background(), &fakeEnv{}, &RecordSinkConfig{}, map[string]Value{PortEvent: tc.in})
+		if err != nil || res.Port != PortOut || res.Vars != nil || res.Step.RecordSubject != tc.want {
+			t.Errorf("%s: record = %+v %v", tc.name, res, err)
+		}
+	}
+	for _, in := range []Value{nil, MessageValue{}} {
+		if _, err := mustKind(t, KindRecordSink).Run(context.Background(), &fakeEnv{}, &RecordSinkConfig{}, map[string]Value{PortEvent: in}); err == nil {
+			t.Errorf("record accepted %#v", in)
+		}
 	}
 }
 

@@ -227,6 +227,7 @@ func TestCreateWithGraph(t *testing.T) {
 	cfg["protocol"] = json.RawMessage(`"jev"`)
 	g.Nodes[1].Config = raw(cfg)
 	g.Edges[2].From.Port = "member_join"
+	g.Edges[3].From.Port = "member_join"
 	g.Nodes[0].Config = raw(map[string]any{"event": "member_join", "exclude": map[string]any{"bots": true, "added_by_admins": false}, "sender_profile": true, "personal_channel": true})
 
 	d, err := svc.Create(ctx, gid, 7, ownerSaver, blueprint.CreateInput{Name: "a", Description: "导入", Graph: &g, OnFailure: "stop"})
@@ -265,7 +266,7 @@ func TestCreateWithGraph(t *testing.T) {
 	if err != nil {
 		t.Fatalf("schema 1: %v", err)
 	}
-	if got := savedGraph(t, db, gid, d1.ID, 1); got.Schema != 2 || got.Nodes[0].Ref != "src" {
+	if got := savedGraph(t, db, gid, d1.ID, 1); got.Schema != blueprint.GraphSchemaVersion || got.Nodes[0].Ref != "src" {
 		t.Fatalf("schema 1 stored %+v", got)
 	}
 

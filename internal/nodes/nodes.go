@@ -260,6 +260,8 @@ type StepOutput struct {
 	Images    *ImagesOutput
 	Labels    []string
 	KV        *KVTrace
+
+	RecordSubject string
 }
 
 type ActionTrace struct {

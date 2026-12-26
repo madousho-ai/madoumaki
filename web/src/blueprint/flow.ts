@@ -1,6 +1,7 @@
 import type { Edge as FlowEdge, Node as FlowNode } from '@xyflow/vue'
 import type { Graph } from '../api/gen/types.gen'
 import { renameRef, renameTemplateRef } from './expr/rename'
+import { GRAPH_SCHEMA } from './import/file'
 import { hasRefInput, isExec, REF_INPUT, renamePort, typeAccepts, type PortLookup, type PortSpec, type PortTable } from './ports'
 
 export type GraphNode = NonNullable<Graph['nodes']>[number]
@@ -55,7 +56,7 @@ export function graphToFlow(graph: Graph): { nodes: CanvasNode[]; edges: CanvasE
 
 export function flowToGraph(nodes: CanvasNode[], edges: CanvasEdge[]): Graph {
   return {
-    schema: 2,
+    schema: GRAPH_SCHEMA,
     nodes: nodes.map(
       (n) =>
         ({

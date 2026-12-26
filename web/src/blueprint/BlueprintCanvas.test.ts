@@ -12,7 +12,7 @@ import { portLookup, portTable, type ConditionInputs } from './ports'
 import { OPTIONS } from '../testing/ports.fixture'
 
 const GRAPH: Graph = {
-  schema: 2,
+  schema: 3,
   nodes: [
     { id: 'src', kind: 'event_source', name: '消息源', ref: 'src', position: { x: 0, y: 0 }, config: { event: 'member_join' } },
     { id: 'k1', kind: 'decision', name: '金钱', ref: 'd1', position: { x: 240, y: 0 }, config: {} },
@@ -27,7 +27,7 @@ const GRAPH: Graph = {
 }
 
 const CONDITION: Graph = {
-  schema: 2,
+  schema: 3,
   nodes: [
     { id: 'src', kind: 'event_source', name: '消息源', ref: 'src', position: { x: 0, y: 0 }, config: { event: 'message' } },
     { id: 'k1', kind: 'decision', name: '金钱', ref: 'd1', position: { x: 240, y: 0 }, config: {} },
@@ -158,7 +158,7 @@ describe('BlueprintCanvas', () => {
   it('draws optional data inputs dashed and named as optional until connected, and names fixed inputs in the interface language', async () => {
     const options = OPTIONS
     const graph: Graph = {
-      schema: 2,
+      schema: 3,
       nodes: [
         { id: 'src', kind: 'event_source', name: '消息源', ref: 'src', position: { x: 0, y: 0 }, config: { event: 'message' } },
         { id: 'm1', kind: 'send_message', name: '提醒', ref: 'a1', position: { x: 240, y: 0 }, config: { text: '{{ d1.ad.answer }} 第一行\n第二行', mention_admins: false, mentions: [], delete_after: 60 } },

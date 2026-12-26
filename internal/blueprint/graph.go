@@ -9,7 +9,7 @@ import (
 	"github.com/madousho-ai/madoumaki/internal/nodes"
 )
 
-const GraphSchemaVersion = 2
+const GraphSchemaVersion = 3
 
 type Graph struct {
 	Schema int         `json:"schema"`

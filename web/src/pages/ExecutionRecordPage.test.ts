@@ -56,7 +56,7 @@ function group(actions: string[]): GroupBody {
 }
 
 const GRAPH: Graph = {
-  schema: 2,
+  schema: 3,
   nodes: [
     { id: 'src', kind: 'event_source', name: '消息源', ref: 'src', position: { x: 0, y: 0 }, config: { event: 'message' } },
     { id: 'r1', kind: 'record_sink', name: '记录', ref: 'r1', position: { x: 240, y: 0 }, config: { image_storage: 'metadata' } },

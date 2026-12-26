@@ -67,6 +67,7 @@ import type {
   MyBotsBody,
 } from '../api/gen/types.gen'
 import { STATIC } from './static'
+import { GRAPH_SCHEMA } from '../blueprint/import/file'
 
 export const GROUP_ID = 12
 export const BLUEPRINT_ID = 5
@@ -137,7 +138,7 @@ export function group(id: number): GroupBody {
 }
 
 export const GRAPH: Graph = {
-  schema: 2,
+  schema: GRAPH_SCHEMA,
   nodes: [
     {
       id: 'src',
@@ -166,6 +167,7 @@ export const GRAPH: Graph = {
     { id: 'e1', from: { node: 'src', port: 'out' }, to: { node: 'k1', port: 'in' } },
     { id: 'e2', from: { node: 'src', port: 'message' }, to: { node: 'k1', port: 'event' } },
     { id: 'e3', from: { node: 'k1', port: 'out' }, to: { node: 'r1', port: 'in' } },
+    { id: 'e4', from: { node: 'src', port: 'message' }, to: { node: 'r1', port: 'event' } },
   ],
 }
 
@@ -188,7 +190,7 @@ const KV_NODES: KVNodeSeed[] = [
 const KV_CHAIN = ['src', ...KV_NODES.map((n) => n.id), 'r1']
 
 export const KV_GRAPH: Graph = {
-  schema: 2,
+  schema: GRAPH_SCHEMA,
   nodes: [
     {
       id: 'src',
@@ -201,13 +203,16 @@ export const KV_GRAPH: Graph = {
     ...KV_NODES.map((n, i) => ({ ...n, position: { x: 260 * (i + 1), y: i % 2 === 0 ? 0 : 120 } })),
     { id: 'r1', kind: 'record_sink', name: '记录', ref: 'r1', position: { x: 260 * 6, y: 0 }, config: { image_storage: 'metadata' } },
   ],
-  edges: KV_CHAIN.slice(1).map((to, i) => ({ id: `e${i + 1}`, from: { node: KV_CHAIN[i], port: 'out' }, to: { node: to, port: 'in' } })),
+  edges: [
+    ...KV_CHAIN.slice(1).map((to, i) => ({ id: `e${i + 1}`, from: { node: KV_CHAIN[i], port: 'out' }, to: { node: to, port: 'in' } })),
+    { id: `e${KV_CHAIN.length}`, from: { node: 'src', port: 'message' }, to: { node: 'r1', port: 'event' } },
+  ],
 }
 
 export const JOIN_BLUEPRINT_ID = 11
 
 export const JOIN_GRAPH: Graph = {
-  schema: 2,
+  schema: GRAPH_SCHEMA,
   nodes: [
     {
       id: 'src',
@@ -278,6 +283,7 @@ export const JOIN_GRAPH: Graph = {
     { id: 'e7', from: { node: 'src', port: 'join_request' }, to: { node: 'a2', port: 'join_request' } },
     { id: 'e8', from: { node: 'a1', port: 'out' }, to: { node: 'r1', port: 'in' } },
     { id: 'e9', from: { node: 'a2', port: 'out' }, to: { node: 'r1', port: 'in' } },
+    { id: 'e10', from: { node: 'src', port: 'join_request' }, to: { node: 'r1', port: 'event' } },
   ],
 }
 
@@ -292,7 +298,7 @@ const ROW = 150
 const at = (col: number, row: number) => ({ x: COL * col, y: ROW * row })
 
 export const ALL_NODES_GRAPH: Graph = {
-  schema: 2,
+  schema: GRAPH_SCHEMA,
   nodes: [
     {
       id: 'src',

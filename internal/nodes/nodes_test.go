@@ -47,7 +47,7 @@ func TestRegistryAndPorts(t *testing.T) {
 			{Name: PortEvent, Kind: PortDataIn, Type: TypeEvent, Required: true},
 			out,
 			{Name: PortResult, Kind: PortVar, Type: TypeDecision}}},
-		{KindRecordSink, "r", nil, []Port{in, out}},
+		{KindRecordSink, "r", nil, []Port{in, out, {Name: PortEvent, Kind: PortDataIn, Type: TypeEvent, Required: true}}},
 		{KindStop, "s", nil, []Port{in, out}},
 	}
 	if len(All()) != 16 {

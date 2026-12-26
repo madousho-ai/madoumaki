@@ -48,13 +48,13 @@ func TestDecodeGraphUpgradesSchema1(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if g.Schema != 2 {
+		if g.Schema != GraphSchemaVersion {
 			t.Fatalf("schema %d", g.Schema)
 		}
 		if want := []string{"src", "d1", "r1"}; !reflect.DeepEqual(refs(g), want) {
 			t.Fatalf("refs %v", refs(g))
 		}
-		want := append(append([]Edge{}, ms4Edges...), edge("u1", "a", "message", "b", "event"))
+		want := append(append([]Edge{}, ms4Edges...), edge("u1", "a", "message", "b", "event"), edge("u2", "a", "message", "c", "event"))
 		if !reflect.DeepEqual(g.Edges, want) {
 			t.Fatalf("edges %+v", g.Edges)
 		}
@@ -73,7 +73,7 @@ func TestDecodeGraphUpgradesSchema1(t *testing.T) {
 		if want := []string{"src", "d1", "d2", "r1", "s1"}; !reflect.DeepEqual(refs(g), want) {
 			t.Fatalf("refs %v", refs(g))
 		}
-		want := []Edge{edge("u1", "a", "message", "b", "event"), edge("u2", "a", "message", "x", "event")}
+		want := []Edge{edge("u1", "a", "message", "b", "event"), edge("u2", "a", "message", "x", "event"), edge("u3", "a", "message", "c", "event")}
 		if !reflect.DeepEqual(g.Edges, want) {
 			t.Fatalf("edges %+v", g.Edges)
 		}
@@ -139,9 +139,54 @@ func TestDecodeGraphUpgradesSchema1(t *testing.T) {
 }
 
 func TestDecodeGraphRejectsUnknownSchema(t *testing.T) {
-	for _, s := range []string{`{"schema":0,"nodes":[],"edges":[]}`, `{"schema":3,"nodes":[],"edges":[]}`} {
+	for _, s := range []string{`{"schema":0,"nodes":[],"edges":[]}`, `{"schema":4,"nodes":[],"edges":[]}`} {
 		if _, err := DecodeGraph(s); err == nil {
 			t.Fatalf("%s: want error", s)
 		}
+	}
+}
+
+func v2Text(t *testing.T, ns []GraphNode, es []Edge) string {
+	t.Helper()
+	b, err := json.Marshal(map[string]any{"schema": 2, "nodes": ns, "edges": es})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestDecodeGraphUpgradesSchema2(t *testing.T) {
+	rec := node("r", nodes.KindRecordSink, "记录", `{"image_storage":"metadata"}`)
+	cases := []struct {
+		name   string
+		srcCfg string
+		edges  []Edge
+		want   []Edge
+	}{
+		{"message", srcMsg, []Edge{edge("e1", "src", "out", "r", "in")},
+			[]Edge{edge("e1", "src", "out", "r", "in"), edge("u1", "src", "message", "r", "event")}},
+		{"already wired to reply", srcMsg, []Edge{edge("e1", "src", "out", "r", "in"), edge("e2", "src", "reply_message", "r", "event")},
+			[]Edge{edge("e1", "src", "out", "r", "in"), edge("e2", "src", "reply_message", "r", "event")}},
+		{"member join", srcJoin, []Edge{edge("e1", "src", "out", "r", "in")},
+			[]Edge{edge("e1", "src", "out", "r", "in"), edge("u1", "src", "member_join", "r", "event")}},
+		{"join request", `{"event":"join_request"}`, []Edge{edge("e1", "src", "out", "r", "in")},
+			[]Edge{edge("e1", "src", "out", "r", "in"), edge("u1", "src", "join_request", "r", "event")}},
+		{"u ids taken", srcMsg, []Edge{edge("u1", "src", "out", "r", "in"), edge("u2", "src", "sender", "r", "x")},
+			[]Edge{edge("u1", "src", "out", "r", "in"), edge("u2", "src", "sender", "r", "x"), edge("u3", "src", "message", "r", "event")}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ns := []GraphNode{node("src", nodes.KindEventSource, "源", tc.srcCfg), rec}
+			g, err := DecodeGraph(v2Text(t, ns, tc.edges))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if g.Schema != 3 {
+				t.Fatalf("schema %d", g.Schema)
+			}
+			if !reflect.DeepEqual(g.Edges, tc.want) {
+				t.Fatalf("edges %+v", g.Edges)
+			}
+		})
 	}
 }

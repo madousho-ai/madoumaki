@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BlueprintFile } from '../../api/gen/types.gen'
 import { abandonImport, activeImport, finishImport, recordCreated, recordSkipped, startImport, takeOutcome } from './session'
 
-const GRAPH = { schema: 2, nodes: [], edges: [] }
+const GRAPH = { schema: 3, nodes: [], edges: [] }
 const FILE: BlueprintFile = {
   format: 'madoumaki.blueprints',
   version: 1,

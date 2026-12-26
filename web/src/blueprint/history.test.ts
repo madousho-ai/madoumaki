@@ -5,7 +5,7 @@ import { changeKey, GraphHistory } from './history'
 const node = (id: string, over: Partial<NonNullable<Graph['nodes']>[number]> = {}) =>
   ({ id, kind: 'stop', name: id, ref: id, position: { x: 0, y: 0 }, config: {}, ...over }) as NonNullable<Graph['nodes']>[number]
 
-const graph = (nodes: NonNullable<Graph['nodes']>, edges: Graph['edges'] = []): Graph => ({ schema: 2, nodes, edges })
+const graph = (nodes: NonNullable<Graph['nodes']>, edges: Graph['edges'] = []): Graph => ({ schema: 3, nodes, edges })
 
 describe('GraphHistory', () => {
   it('undoes and redoes one step at a time', () => {

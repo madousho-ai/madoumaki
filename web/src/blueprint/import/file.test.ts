@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { BlueprintFile, BlueprintLayout } from '../../api/gen/types.gen'
 import { gate, MAX_FILE_BYTES, parseBlueprintFile, type GateError } from './file'
 
-const GRAPH = { schema: 2, nodes: [{ id: 'src', kind: 'event_source', name: '消息源', ref: 'src', position: { x: 0, y: 0 }, config: { event: 'message' } }], edges: [] }
+const GRAPH = { schema: 3, nodes: [{ id: 'src', kind: 'event_source', name: '消息源', ref: 'src', position: { x: 0, y: 0 }, config: { event: 'message' } }], edges: [] }
 
 function item(over: Record<string, unknown> = {}) {
   return { name: 'ad-check', description: '', on_failure: 'continue', graph: GRAPH, ...over }
@@ -64,7 +64,7 @@ describe('parseBlueprintFile', () => {
 
 describe('gate', () => {
   const rows: { name: string; file: Record<string, unknown>; layout?: Partial<BlueprintLayout>; code: GateError['code']; index?: number }[] = [
-    { name: 'a graph schema newer than 2', file: file({ blueprints: [item(), item({ graph: { ...GRAPH, schema: 3 } })] }), code: 'schema_newer', index: 1 },
+    { name: 'a graph schema newer than 3', file: file({ blueprints: [item(), item({ graph: { ...GRAPH, schema: 4 } })] }), code: 'schema_newer', index: 1 },
     { name: 'more blueprints than the group has room for', file: file({ blueprints: [item(), item(), item()] }), layout: { blueprint_count: 8, blueprint_limit: 10 }, code: 'too_many_blueprints' },
     { name: 'a blueprint folder file when the folders are full', file: file({ folder: { name: 'f' } }), layout: { folder_count: 20, folder_limit: 20 }, code: 'folders_full' },
     { name: 'a graph with more nodes than allowed', file: file({ blueprints: [item({ graph: { ...GRAPH, nodes: [1, 2, 3, 4] } })] }), code: 'too_many_nodes', index: 0 },

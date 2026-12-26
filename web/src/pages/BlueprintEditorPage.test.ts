@@ -169,7 +169,7 @@ function group(actions: string[]): GroupBody {
 }
 
 const GRAPH: Graph = {
-  schema: 2,
+  schema: 3,
   nodes: [
     {
       id: 'src',
@@ -195,7 +195,7 @@ const GRAPH: Graph = {
   ],
 }
 
-const OLD: Graph = { schema: 2, nodes: [GRAPH.nodes![0]], edges: [] }
+const OLD: Graph = { schema: 3, nodes: [GRAPH.nodes![0]], edges: [] }
 
 const SAVER = { telegram_id: 111, display_name: 'Alice' }
 
@@ -1042,7 +1042,7 @@ describe('BlueprintEditorPage', () => {
 
   describe('with a condition node', () => {
     const WITH_CONDITION: Graph = {
-      schema: 2,
+      schema: 3,
       nodes: [
         ...GRAPH.nodes!,
         { id: 'c1', kind: 'condition', name: 'money?', ref: 'c1', position: { x: 480, y: 160 }, config: { expr: 'true' } },
@@ -1210,7 +1210,7 @@ describe('BlueprintEditorPage', () => {
 
     it('renames d1 used by two condition nodes, keeps both data edges and saves the renamed graph', async () => {
       const TWO: Graph = {
-        schema: 2,
+        schema: 3,
         nodes: [
           ...GRAPH.nodes!,
           { id: 'c1', kind: 'condition', name: 'money?', ref: 'c1', position: { x: 480, y: 160 }, config: { expr: 'd1.money.prob >= 0.5' } },
@@ -1301,7 +1301,7 @@ describe('BlueprintEditorPage', () => {
   describe('with KV nodes', () => {
     const KEY = 'warn:{{ src.sender.name }}'
     const WITH_KV: Graph = {
-      schema: 2,
+      schema: 3,
       nodes: [...GRAPH.nodes!, { id: 'w1', kind: 'kv_write', name: 'count', ref: 'kvdb1', position: { x: 480, y: 160 }, config: { op: 'incr', key: KEY, amount: '1', max_wait: 10 } }],
       edges: [...GRAPH.edges!, { id: 'e3', from: { node: 'k1', port: 'out' }, to: { node: 'w1', port: 'in' } }],
     }
@@ -1729,7 +1729,7 @@ describe('BlueprintEditorPage', () => {
 
   describe('import mode', () => {
     const SOURCE = GRAPH.nodes![0]
-    const graphOf = (name: string): Graph => ({ schema: 2, nodes: [{ ...SOURCE, name: `${name} source` }], edges: [] })
+    const graphOf = (name: string): Graph => ({ schema: 3, nodes: [{ ...SOURCE, name: `${name} source` }], edges: [] })
     const item = (name: string, over: Record<string, unknown> = {}) => ({ name, description: '', on_failure: 'continue' as const, graph: graphOf(name), ...over })
     const FILE = {
       format: 'madoumaki.blueprints' as const,
@@ -1875,8 +1875,8 @@ describe('BlueprintEditorPage', () => {
 
     it('puts the graph from the check on the canvas, only the first time', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-      const upgraded: Graph = { schema: 2, nodes: [{ ...SOURCE, name: 'upgraded' }], edges: [] }
-      api.checkBlueprintGraph.mockResolvedValue(checked({ graph: { schema: 2, nodes: [{ ...SOURCE, name: 'again' }], edges: [] } }))
+      const upgraded: Graph = { schema: 3, nodes: [{ ...SOURCE, name: 'upgraded' }], edges: [] }
+      api.checkBlueprintGraph.mockResolvedValue(checked({ graph: { schema: 3, nodes: [{ ...SOURCE, name: 'again' }], edges: [] } }))
       api.checkBlueprintGraph.mockResolvedValueOnce(checked({ graph: upgraded }))
       const { wrapper } = await mountImport()
       expect(api.checkBlueprintGraph.mock.calls[0][0]).toEqual({ path: { group_id: 12 }, body: { graph: graphOf('ad-check') } })

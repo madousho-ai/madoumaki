@@ -10,6 +10,11 @@ const (
 	EventJoinRequest = "join_request"
 )
 
+const (
+	SubjectEvent = "event"
+	SubjectReply = "reply"
+)
+
 type Snapshot struct {
 	V       int      `json:"v"`
 	Event   string   `json:"event"`
@@ -127,6 +132,15 @@ type JoinRequest struct {
 type InviteLink struct {
 	Name    string `json:"name,omitempty"`
 	Creator Person `json:"creator"`
+}
+
+// Subject is the snapshot narrowed to what a record is about: with SubjectReply the replied-to message
+// stands in for the event's own message.
+func (s Snapshot) Subject(subject string) Snapshot {
+	if subject == SubjectReply && s.Message != nil && s.Message.Reply != nil {
+		s.Message = s.Message.Reply
+	}
+	return s
 }
 
 func (s Snapshot) Sender() (*Person, *Chat) {

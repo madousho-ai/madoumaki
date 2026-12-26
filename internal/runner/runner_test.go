@@ -344,11 +344,20 @@ func (h *harness) add(t *testing.T, b bp) int64 {
 		n.Ref = fmt.Sprint(k.RefPrefix(), seq[n.Kind])
 	}
 	eventVar := nodes.VarMessage
-	if b.src.Event == nodes.EventMemberJoin {
+	switch b.src.Event {
+	case nodes.EventMemberJoin:
 		eventVar = nodes.VarMemberJoin
+	case nodes.EventJoinRequest:
+		eventVar = nodes.VarJoinRequest
+	}
+	wired := map[string]bool{}
+	for _, e := range g.Edges {
+		if e.To.Port == nodes.PortEvent {
+			wired[e.To.Node] = true
+		}
 	}
 	for _, n := range g.Nodes {
-		if n.Kind == nodes.KindDecision && !b.noData {
+		if (n.Kind == nodes.KindDecision && !b.noData) || (n.Kind == nodes.KindRecordSink && !wired[n.ID]) {
 			g.Edges = append(g.Edges, blueprint.Edge{ID: "data-" + n.ID, From: blueprint.PortRef{Node: "src", Port: eventVar}, To: blueprint.PortRef{Node: n.ID, Port: nodes.PortEvent}})
 		}
 	}
@@ -1282,6 +1291,26 @@ func replyDecision(h *harness, t *testing.T, extra ...func(*bp)) int64 {
 		f(&b)
 	}
 	return h.add(t, b)
+}
+
+func TestRecordSubject(t *testing.T) {
+	snap := msgSnap(&material.Message{ID: 7, From: &material.Person{ID: 9, Name: "Alice"}, Text: "看这条",
+		Reply: &material.Message{ID: 3, From: &material.Person{ID: 11, Name: "Bob"}, Text: "转账给我"}})
+	for _, c := range []struct{ from, want string }{{nodes.VarReplyMessage, material.SubjectReply}, {nodes.VarMessage, material.SubjectEvent}} {
+		t.Run(c.from, func(t *testing.T) {
+			h := newHarness(t)
+			h.add(t, bp{
+				nodes: []blueprint.GraphNode{sinkNode("r")},
+				edges: [][2]string{{"src", "r"}},
+				links: []blueprint.Edge{link("ev", "src", c.from, "r", nodes.PortEvent)},
+			})
+			h.stageSnap(t, "t1", snap, nodes.Facts{Message: &nodes.MessageFacts{}})
+			h.run(t, "t1")
+			if len(h.recs.traces) != 1 || h.recs.traces[0].Subject != c.want {
+				t.Fatalf("traces %+v", h.recs.traces)
+			}
+		})
+	}
 }
 
 func TestReplyMessageDecision(t *testing.T) {

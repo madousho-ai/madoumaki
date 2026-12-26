@@ -523,6 +523,7 @@ func (r *Runner) walk(ctx context.Context, g *blueprint.Graph, pending []string,
 		if node.Kind == nodes.KindRecordSink {
 			id := node.ID
 			tr.Recorded = &id
+			tr.Subject = res.Step.RecordSubject
 		}
 		if ev.dry {
 			dryStep(tr, node, &tr.Steps[len(tr.Steps)-1])

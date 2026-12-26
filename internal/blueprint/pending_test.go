@@ -15,7 +15,7 @@ const (
 
 func pendGraph() Graph {
 	return Graph{
-		Schema: 2,
+		Schema: GraphSchemaVersion,
 		Nodes: []GraphNode{
 			node("src", nodes.KindEventSource, "消息源", srcMsg),
 			node("d", nodes.KindDecision, "决策", decCfg),

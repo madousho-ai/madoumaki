@@ -10,6 +10,7 @@ import TraceHeader from './TraceHeader.vue'
 import TraceProfiles from './TraceProfiles.vue'
 import TraceSteps from './TraceSteps.vue'
 import { graphToFlow, type CanvasEdge, type CanvasNode } from './flow'
+import { GRAPH_SCHEMA } from './import/file'
 import { EMPTY_PORTS, portTable, type PortLookup } from './ports'
 import { failedStep, tracePorts, walkedEdges } from './trace'
 
@@ -41,7 +42,7 @@ const ports = computed<PortLookup>(() => {
 watch(
   () => [props.graph, props.trace] as const,
   ([graph]) => {
-    const flow = graphToFlow(graph ?? { schema: 2, nodes: [], edges: [] })
+    const flow = graphToFlow(graph ?? { schema: GRAPH_SCHEMA, nodes: [], edges: [] })
     nodes.value = flow.nodes.map((n) => {
       const i = stepIndex.value.get(n.id)
       const step = i === undefined ? undefined : steps.value[i]
@@ -230,7 +231,14 @@ const facts = computed(() => {
                 <dd>{{ message.forward_origin.name }}</dd>
               </div>
               <div v-if="message.reply">
-                <dt>{{ t('trace.reply') }}</dt>
+                <dt>
+                  {{ t('trace.reply') }}<span
+                    v-if="trace.subject === 'reply'"
+                    class="badge compact tv-subject"
+                    :title="t('trace.subjectReplyHint')"
+                    data-testid="snapshot-subject-reply"
+                  >{{ t('trace.subjectReply') }}</span>
+                </dt>
                 <dd class="tv-quote">
                   {{ message.reply.text || message.reply.caption || '—' }}
                 </dd>
@@ -453,6 +461,9 @@ const facts = computed(() => {
 }
 .tv-card .tv-h {
   margin: 0;
+}
+.tv-subject {
+  margin-left: 6px;
 }
 .tv-quote {
   padding-left: 8px;

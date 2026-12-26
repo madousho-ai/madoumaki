@@ -8,7 +8,7 @@ vi.mock('../api/gen/sdk.gen', () => api)
 
 function graph(expr: string, x = 0): Graph {
   return {
-    schema: 2,
+    schema: 3,
     nodes: [
       { id: 'src', kind: 'event_source', name: '消息源', ref: 'src', position: { x: 0, y: 0 }, config: { event: 'message' } },
       { id: 'c1', kind: 'condition', name: '条件', ref: 'c1', position: { x, y: 0 }, config: { expr } },

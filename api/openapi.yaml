@@ -7148,6 +7148,12 @@ components:
             - "null"
         stopped_folder:
           type: boolean
+        subject:
+          description: Which message in the snapshot the record is about; absent means the event itself
+          enum:
+            - event
+            - reply
+          type: string
         task_id:
           type: string
         trigger:

@@ -46,6 +46,7 @@ var fieldTable = map[string]string{
 	"records.Trace.image_storage":  hKeep,
 	"records.Trace.error":          hStruct,
 	"records.Trace.snapshot":       hStruct,
+	"records.Trace.subject":        hKeep,
 	"records.Trace.facts":          hKeep,
 	"records.Trace.profiles":       hProfiles,
 	"records.Trace.images":         hStruct,

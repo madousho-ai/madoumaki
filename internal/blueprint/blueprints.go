@@ -118,7 +118,7 @@ func DecodeGraph(s string) (Graph, error) {
 	if err := json.Unmarshal([]byte(s), &g); err != nil {
 		return Graph{}, err
 	}
-	if g.Schema != 1 && g.Schema != GraphSchemaVersion {
+	if !needsUpgrade(g) && g.Schema != GraphSchemaVersion {
 		return Graph{}, fmt.Errorf("graph schema %d not supported", g.Schema)
 	}
 	if g.Nodes == nil {
@@ -127,7 +127,7 @@ func DecodeGraph(s string) (Graph, error) {
 	if g.Edges == nil {
 		g.Edges = []Edge{}
 	}
-	if g.Schema == 1 {
+	if needsUpgrade(g) {
 		g = upgradeGraph(g)
 	}
 	return g, nil

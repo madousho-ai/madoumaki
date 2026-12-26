@@ -143,6 +143,51 @@ func TestBuildSummaryCap(t *testing.T) {
 	}
 }
 
+func replyTrace(chat material.Chat) records.Trace {
+	tr := msgTrace(chat, "看这条")
+	tr.Subject = material.SubjectReply
+	tr.Snapshot.Message.Reply = &material.Message{ID: 30, Text: "转账给我", From: &material.Person{ID: 222, Name: "Bob", Username: new("bob")}}
+	return tr
+}
+
+func TestBuildSummaryReplySubject(t *testing.T) {
+	super := material.Chat{ID: -1001234567890, Type: "supergroup"}
+	s := records.BuildSummary(replyTrace(super), super)
+	if s.Excerpt != "转账给我" || s.Subject == nil || s.Subject.Name != "Bob" || *s.Subject.Username != "bob" {
+		t.Fatalf("summary: %+v", s)
+	}
+	if s.Link == nil || *s.Link != "https://t.me/c/1234567890/30" {
+		t.Fatalf("link: %v", s.Link)
+	}
+}
+
+func TestWriteRecordReplySubject(t *testing.T) {
+	ctx := context.Background()
+	db := testutil.OpenTestDB(t)
+	g := store.Group{ChatID: -1001234567890, Title: "g", Type: "supergroup", BotStatus: store.BotStatusPresent, JoinedAt: time.Now().UTC()}
+	if err := db.Create(&g).Error; err != nil {
+		t.Fatal(err)
+	}
+	v := store.BlueprintVersion{BlueprintID: 5, GroupID: g.ID, Version: 3, Graph: "{}", SavedBy: 1, SavedAt: time.Now().UTC()}
+	if err := db.Omit("Group").Create(&v).Error; err != nil {
+		t.Fatal(err)
+	}
+	svc := records.New(records.Options{DB: db})
+	tr := replyTrace(material.Chat{ID: g.ChatID, Type: "supergroup"})
+	tr.GroupID, tr.BlueprintID, tr.BlueprintName, tr.VersionID, tr.Version = g.ID, 5, "bp", v.ID, 3
+	if err := svc.WriteRecord(ctx, tr); err != nil {
+		t.Fatal(err)
+	}
+	items, _, err := svc.ListRecords(ctx, g.ID, store.RecordFilter{}, 0, 10)
+	if err != nil || len(items) != 1 {
+		t.Fatalf("list: %+v %v", items, err)
+	}
+	r, _, err := svc.GetRecord(ctx, g.ID, items[0].ID)
+	if err != nil || r.TgMessageID == nil || *r.TgMessageID != 30 || r.SubjectTgID == nil || *r.SubjectTgID != 222 {
+		t.Fatalf("record: %+v %v", r, err)
+	}
+}
+
 func TestWriteRecord(t *testing.T) {
 	ctx := context.Background()
 	db := testutil.OpenTestDB(t)

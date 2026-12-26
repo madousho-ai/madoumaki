@@ -5,7 +5,7 @@ import { portLookup, portTable, renameInputs, type ConditionInputs } from './por
 import { OPTIONS } from '../testing/ports.fixture'
 
 const GRAPH: Graph = {
-  schema: 2,
+  schema: 3,
   nodes: [
     {
       id: 'src',
@@ -64,10 +64,10 @@ describe('graphToFlow / flowToGraph', () => {
     expect(back.nodes![2].config).toEqual({ image_storage: 'stored' })
   })
 
-  it('writes schema 2 and keeps a missing ref empty', () => {
-    const { nodes, edges } = graphToFlow({ schema: 2, nodes: [{ id: 'x', kind: 'stop', name: 'n', position: { x: 0, y: 0 }, config: {} }], edges: [] })
+  it('writes schema 3 and keeps a missing ref empty', () => {
+    const { nodes, edges } = graphToFlow({ schema: 3, nodes: [{ id: 'x', kind: 'stop', name: 'n', position: { x: 0, y: 0 }, config: {} }], edges: [] })
     expect(nodes[0].data.ref).toBe('')
-    expect(flowToGraph(nodes, edges).schema).toBe(2)
+    expect(flowToGraph(nodes, edges).schema).toBe(3)
   })
 
   it('ignores canvas-only node state', () => {
@@ -257,7 +257,7 @@ describe('ids and names', () => {
 
 describe('renameNodeRef', () => {
   const REFERENCED: Graph = {
-    schema: 2,
+    schema: 3,
     nodes: [
       GRAPH.nodes![0],
       GRAPH.nodes![1],
@@ -289,7 +289,7 @@ describe('renameNodeRef', () => {
 
   it('renames d1 inside every template field of a KV node, leaving the op and the other fields alone', () => {
     const g: Graph = {
-      schema: 2,
+      schema: 3,
       nodes: [
         GRAPH.nodes![0],
         GRAPH.nodes![1],
@@ -312,7 +312,7 @@ describe('renameNodeRef', () => {
 
   it('renames d1 referenced by a condition node and a send message node, inside the text only within {{ }}', () => {
     const g: Graph = {
-      schema: 2,
+      schema: 3,
       nodes: [
         GRAPH.nodes![0],
         GRAPH.nodes![1],

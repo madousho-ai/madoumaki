@@ -82,6 +82,7 @@ type outTrace struct {
 	ImageStorage  *outImageStorage `json:"image_storage,omitempty"`
 	Error         *outStepError    `json:"error,omitempty"`
 	Snapshot      outSnapshot      `json:"snapshot"`
+	Subject       string           `json:"subject,omitempty"`
 	Facts         outFacts         `json:"facts"`
 	Profiles      []outProfileUse  `json:"profiles"`
 	Images        []outImageEntry  `json:"images,omitempty"`
@@ -706,6 +707,7 @@ func (r *row) trace(t records.Trace) outTrace {
 		Recorded:      t.Recorded,
 		Error:         stepError(t.Error),
 		Snapshot:      r.snapshot(t.Snapshot),
+		Subject:       t.Subject,
 		Facts: outFacts{SenderIsAdmin: t.Facts.SenderIsAdmin, SenderIsBot: t.Facts.SenderIsBot, AutomaticForward: t.Facts.AutomaticForward,
 			MemberIsBot: t.Facts.MemberIsBot, AddedByAdmin: t.Facts.AddedByAdmin},
 		QueuedMS: t.QueuedMS,

@@ -63,8 +63,12 @@ func link(id, from, to string) blueprint.Edge {
 	return blueprint.Edge{ID: id, From: blueprint.PortRef{Node: from, Port: "out"}, To: blueprint.PortRef{Node: to, Port: "in"}}
 }
 
+func eventLink(id, event, to string) blueprint.Edge {
+	return blueprint.Edge{ID: id, From: blueprint.PortRef{Node: "src", Port: event}, To: blueprint.PortRef{Node: to, Port: "event"}}
+}
+
 func simple(event string) blueprint.Graph {
-	return blueprint.Graph{Schema: 2, Nodes: []blueprint.GraphNode{src(event), sink()}, Edges: []blueprint.Edge{link("e1", "src", "r1")}}
+	return blueprint.Graph{Schema: blueprint.GraphSchemaVersion, Nodes: []blueprint.GraphNode{src(event), sink()}, Edges: []blueprint.Edge{link("e1", "src", "r1"), eventLink("e2", event, "r1")}}
 }
 
 func reason(err error) string {
@@ -81,7 +85,7 @@ func TestSaveVersions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d.CurrentVersion != 1 || d.Graph.Schema != 2 || d.Graph.Nodes[0].Name != blueprint.DefaultSourceName || d.Graph.Nodes[0].Ref != "src" {
+	if d.CurrentVersion != 1 || d.Graph.Schema != blueprint.GraphSchemaVersion || d.Graph.Nodes[0].Name != blueprint.DefaultSourceName || d.Graph.Nodes[0].Ref != "src" {
 		t.Fatalf("created: %+v", d)
 	}
 
@@ -194,9 +198,10 @@ func protoGraph(withProtocol bool) blueprint.Graph {
 		cfg["protocol"] = "jev"
 	}
 	d := blueprint.GraphNode{ID: "d1", Kind: "decision", Ref: "d1", Name: "判断", Config: raw(cfg)}
-	return blueprint.Graph{Schema: 2, Nodes: []blueprint.GraphNode{src("message"), d, sink()}, Edges: []blueprint.Edge{
+	return blueprint.Graph{Schema: blueprint.GraphSchemaVersion, Nodes: []blueprint.GraphNode{src("message"), d, sink()}, Edges: []blueprint.Edge{
 		link("e1", "src", "d1"), link("e2", "d1", "r1"),
 		{ID: "e3", From: blueprint.PortRef{Node: "src", Port: "message"}, To: blueprint.PortRef{Node: "d1", Port: "event"}},
+		eventLink("e4", "message", "r1"),
 	}}
 }
 
@@ -249,16 +254,16 @@ func TestSavePrepare(t *testing.T) {
 	if _, err := svc.Save(ctx, gid, d.ID, 8, ownerSaver, 3, v1); err != nil {
 		t.Fatalf("save schema 1: %v", err)
 	}
-	if got := savedGraph(t, db, gid, d.ID, 4); got.Schema != 2 || got.Nodes[0].Ref != "src" {
+	if got := savedGraph(t, db, gid, d.ID, 4); got.Schema != blueprint.GraphSchemaVersion || got.Nodes[0].Ref != "src" {
 		t.Errorf("schema 1 saved as %+v", got)
 	}
 
 	v3 := simple("message")
-	v3.Schema = 3
+	v3.Schema = blueprint.GraphSchemaVersion + 1
 	_, err = svc.Save(ctx, gid, d.ID, 8, ownerSaver, 4, v3)
 	var oe *blueprint.OpError
 	if !errors.As(err, &oe) || oe.Reason != blueprint.ReasonGraphInvalid || len(oe.Fields) != 1 || oe.Fields[0].Field != "graph" || oe.Fields[0].Code != blueprint.CodeSchemaUnsupported {
-		t.Fatalf("schema 3: %v", err)
+		t.Fatalf("unknown schema: %v", err)
 	}
 }
 
@@ -283,7 +288,7 @@ func sendGraph(texts ...string) blueprint.Graph {
 		g.Edges = append(g.Edges, link("x"+id, prev, id))
 		prev = id
 	}
-	g.Edges = append(g.Edges, link("e1", prev, "r1"))
+	g.Edges = append(g.Edges, link("e1", prev, "r1"), eventLink("e2", "message", "r1"))
 	return g
 }
 
@@ -389,7 +394,7 @@ func TestSaveRereadsSendDelegationInTx(t *testing.T) {
 		next := protoGraph(false)
 		next.Nodes = append(next.Nodes, sendNode("m1", "hi"))
 		next.Edges = []blueprint.Edge{link("e1", "src", "d1"), link("e2", "d1", "m1"), link("e4", "m1", "r1"),
-			{ID: "e3", From: blueprint.PortRef{Node: "src", Port: "message"}, To: blueprint.PortRef{Node: "d1", Port: "event"}}}
+			{ID: "e3", From: blueprint.PortRef{Node: "src", Port: "message"}, To: blueprint.PortRef{Node: "d1", Port: "event"}}, eventLink("e5", "message", "r1")}
 		res, err := svc.Save(ctx, g.ID, d.ID, 8, adminSaver, 1, next)
 		if err != nil {
 			t.Fatal(err)

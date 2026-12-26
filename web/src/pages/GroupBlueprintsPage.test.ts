@@ -595,7 +595,7 @@ describe('GroupBlueprintsPage', () => {
   })
 
   describe('download a blueprint folder', () => {
-    const FILE = { format: 'madoumaki.blueprints', version: 1, folder: { name: 'later' }, blueprints: [{ name: 'spam', description: '', on_failure: 'continue', graph: { schema: 2, nodes: [], edges: [] } }] }
+    const FILE = { format: 'madoumaki.blueprints', version: 1, folder: { name: 'later' }, blueprints: [{ name: 'spam', description: '', on_failure: 'continue', graph: { schema: 3, nodes: [], edges: [] } }] }
     const head = (w: Awaited<ReturnType<typeof mountPage>>['wrapper'], id: number) => w.get(`section[data-testid="folder-${id}"] .rg-panel-head`)
 
     it('saves the file named after the blueprint folder', async () => {
@@ -832,7 +832,7 @@ describe('GroupBlueprintsPage', () => {
   })
 
   describe('import', () => {
-    const GRAPH = { schema: 2, nodes: [{ id: 'src', kind: 'event_source', name: '消息源', ref: 'src', position: { x: 0, y: 0 }, config: { event: 'message' } }], edges: [] }
+    const GRAPH = { schema: 3, nodes: [{ id: 'src', kind: 'event_source', name: '消息源', ref: 'src', position: { x: 0, y: 0 }, config: { event: 'message' } }], edges: [] }
     const item = (name: string) => ({ name, description: '', on_failure: 'continue', graph: GRAPH })
     const single = { format: 'madoumaki.blueprints', version: 1, blueprints: [item('ad-check')] }
     const folderFile = (name: string, n = 2) => ({ format: 'madoumaki.blueprints', version: 1, folder: { name }, blueprints: Array.from({ length: n }, (_, i) => item(`b${i}`)) })
@@ -874,7 +874,7 @@ describe('GroupBlueprintsPage', () => {
       ['not JSON', '{oops', 'The file is not JSON.'],
       ['another format', { format: 'other', version: 1, blueprints: [] }, 'This is not a Madoumaki blueprint file.'],
       ['a newer file', { ...single, version: 2 }, 'The file was made by a newer Madoumaki. Upgrade this instance first.'],
-      ['a newer graph', { ...single, blueprints: [{ ...item('ad-check'), graph: { ...GRAPH, schema: 3 } }] }, 'Blueprint “ad-check” uses a newer graph format than this instance supports.'],
+      ['a newer graph', { ...single, blueprints: [{ ...item('ad-check'), graph: { ...GRAPH, schema: 4 } }] }, 'Blueprint “ad-check” uses a newer graph format than this instance supports.'],
       ['too many blueprints', folderFile('f', 8), 'The file has 8 blueprints; this group has room for 7 more.'],
       ['too many nodes', { ...single, blueprints: [{ ...item('ad-check'), graph: { ...GRAPH, nodes: Array(OPTIONS.limits.nodes + 1).fill(GRAPH.nodes[0]) } }] }, `Blueprint “ad-check” has more than ${OPTIONS.limits.nodes} nodes.`],
     ])('creates nothing when the file is refused: %s', async (_, content, text) => {

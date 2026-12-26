@@ -73,6 +73,7 @@ type Trace struct {
 	ImageStorage  *ImageStorage     `json:"image_storage,omitempty"`
 	Error         *StepError        `json:"error,omitempty"`
 	Snapshot      material.Snapshot `json:"snapshot"`
+	Subject       string            `json:"subject,omitempty" enum:"event,reply" doc:"Which message in the snapshot the record is about; absent means the event itself"`
 	Facts         Facts             `json:"facts"`
 	Profiles      []ProfileUse      `json:"profiles"`
 	Images        []ImageEntry      `json:"images,omitempty"`
@@ -374,7 +375,7 @@ type AnswerSummary struct {
 
 func BuildSummary(t Trace, chat material.Chat) Summary {
 	s := Summary{Answers: []AnswerSummary{}}
-	snap := t.Snapshot
+	snap := t.Snapshot.Subject(t.Subject)
 	switch {
 	case snap.Message != nil:
 		m := snap.Message
@@ -510,7 +511,7 @@ func (s *Service) WriteRecord(ctx context.Context, t Trace) error {
 		id := t.Bot.ID
 		r.BotID, r.BotOwnerTgID = &id, t.Bot.OwnerTgID
 	}
-	snap := t.Snapshot
+	snap := t.Snapshot.Subject(t.Subject)
 	switch {
 	case snap.Message != nil:
 		id := int64(snap.Message.ID)

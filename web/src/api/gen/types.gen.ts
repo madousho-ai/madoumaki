@@ -2982,6 +2982,10 @@ export type Trace = {
     started_at: string;
     steps: Array<Step> | null;
     stopped_folder: boolean;
+    /**
+     * Which message in the snapshot the record is about; absent means the event itself
+     */
+    subject?: 'event' | 'reply';
     task_id: string;
     trigger: 'auto' | 'dry_run';
     v: number;

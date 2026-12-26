@@ -82,6 +82,12 @@
         {
           "name": "out",
           "kind": "exec_out"
+        },
+        {
+          "name": "event",
+          "kind": "data_in",
+          "type": "event",
+          "required": true
         }
       ]
     },

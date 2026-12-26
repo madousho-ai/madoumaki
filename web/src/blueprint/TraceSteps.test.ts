@@ -464,7 +464,7 @@ describe('TraceSteps KV steps', () => {
         error: { category: 'expression', reason: 'expr_other' },
       }),
     ])
-    const graph = { schema: 2, nodes: [{ id: 'w9', kind: 'kv_write', config: { op: 'set', key: 'a:{{ d1.x.y }}', value, max_wait: 10 } }], edges: [] } as unknown as Graph
+    const graph = { schema: 3, nodes: [{ id: 'w9', kind: 'kv_write', config: { op: 'set', key: 'a:{{ d1.x.y }}', value, max_wait: 10 } }], edges: [] } as unknown as Graph
     const w = mount(TraceSteps, { props: { trace: t, graph, selected: null }, global: { plugins: [i18n] } })
     expect(w.get('[data-testid="kv-1-template"]').text()).toBe(value)
     expect(w.get('[data-testid="kv-1-mark"]').text()).toBe('{{ d1.x.y }}')

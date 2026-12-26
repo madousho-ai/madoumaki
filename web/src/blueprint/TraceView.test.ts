@@ -40,7 +40,7 @@ const CanvasStub = defineComponent({
 })
 
 const GRAPH: Graph = {
-  schema: 2,
+  schema: 3,
   nodes: [
     { id: 'src', kind: 'event_source', name: '消息源', ref: 'src', position: { x: 0, y: 0 }, config: { event: 'message' } },
     {
@@ -140,7 +140,7 @@ function trace(over: Partial<Trace> = {}): Trace {
 const KINDS: BlueprintNodeKind[] = OPTIONS.node_kinds!.filter((k) => k.kind !== 'condition')
 
 const BRANCHED: Graph = {
-  schema: 2,
+  schema: 3,
   nodes: [
     ...GRAPH.nodes!,
     { id: 'c1', kind: 'condition', name: '够不够', ref: 'c1', position: { x: 480, y: 0 }, config: { expr: 'd1.money.prob >= 0.5' } },
@@ -414,7 +414,7 @@ describe('TraceView', () => {
 
   describe('an action step', () => {
     const MUTED: Graph = {
-      schema: 2,
+      schema: 3,
       nodes: [...GRAPH.nodes!, { id: 'a1', kind: 'mute', name: '禁言', ref: 'a1', position: { x: 480, y: 0 }, config: { seconds: 3600 } }],
       edges: GRAPH.edges,
     }
@@ -493,7 +493,7 @@ describe('TraceView', () => {
     })
 
     const SENT: Graph = {
-      schema: 2,
+      schema: 3,
       nodes: [...GRAPH.nodes!, { id: 'a1', kind: 'send_message', name: '提醒', ref: 'a1', position: { x: 480, y: 0 }, config: { text: '😀 {{ 1 / 0 }} hi', mention_admins: false, mentions: [], delete_after: 60 } }],
       edges: GRAPH.edges,
     }
@@ -777,6 +777,16 @@ describe('TraceView', () => {
     expect(p).toContain('Cache')
     expect(p).toContain('Fetched')
     expect(w.get('[data-testid="snapshot-raw"]').text()).toContain('"text": "看看 这个"')
+  })
+
+  it('marks the replied-to message when the record is about it, and nothing otherwise', () => {
+    const base = trace()
+    const reply = { ...base.snapshot.message!, id: 41, text: '我也偏爱开头那段', media: null, reply: null as never }
+    const snapshot = { ...base.snapshot, message: { ...base.snapshot.message!, text: '/spam', reply } }
+    const w = mountView(trace({ snapshot, subject: 'reply' }))
+    expect(w.get('[data-testid="snapshot-subject-reply"]').text()).toBe('Recorded')
+    expect(mountView(trace({ snapshot })).find('[data-testid="snapshot-subject-reply"]').exists()).toBe(false)
+    expect(mountView(trace({ snapshot, subject: 'event' })).find('[data-testid="snapshot-subject-reply"]').exists()).toBe(false)
   })
 
   const PROFILES: Trace['profiles'] = [
@@ -1117,7 +1127,7 @@ describe('TraceView', () => {
 
   describe('a dry run', () => {
     const DRY: Graph = {
-      schema: 2,
+      schema: 3,
       nodes: [
         ...GRAPH.nodes!,
         { id: 'a1', kind: 'delete_message', name: '删除', ref: 'a1', position: { x: 480, y: 0 }, config: {} },

@@ -60,13 +60,13 @@ func edge(id, from, fp, to, tp string) Edge {
 
 func baseGraph() Graph {
 	return Graph{
-		Schema: 2,
+		Schema: GraphSchemaVersion,
 		Nodes: []GraphNode{
 			node("src", nodes.KindEventSource, "消息源", srcMsg),
 			node("d", nodes.KindDecision, "决策", decCfg),
 			node("r", nodes.KindRecordSink, "记录", `{"image_storage":"metadata"}`),
 		},
-		Edges: []Edge{edge("e1", "src", "out", "d", "in"), edge("e2", "d", "out", "r", "in"), edge("e3", "src", "message", "d", "event")},
+		Edges: []Edge{edge("e1", "src", "out", "d", "in"), edge("e2", "d", "out", "r", "in"), edge("e3", "src", "message", "d", "event"), edge("e6", "src", "message", "r", "event")},
 	}
 }
 
@@ -89,14 +89,14 @@ func TestValidateGraph(t *testing.T) {
 		{name: "source missing, no unreachable", mod: func(g *Graph) {
 			g.Nodes = g.Nodes[1:]
 			g.Edges = g.Edges[1:2]
-		}, errs: []FieldError{fe("graph", CodeSourceMissing), fe("nodes/d/ports/in", CodeInputUnconnected), fe("nodes/d/ports/event", CodeInputUnconnected)}},
+		}, errs: []FieldError{fe("graph", CodeSourceMissing), fe("nodes/d/ports/in", CodeInputUnconnected), fe("nodes/d/ports/event", CodeInputUnconnected), fe("nodes/r/ports/event", CodeInputUnconnected)}},
 		{name: "record extra", mod: func(g *Graph) {
 			g.Nodes = append(g.Nodes, node("r2", nodes.KindRecordSink, "记录2", `{"image_storage":"metadata"}`))
-			g.Edges = append(g.Edges, edge("e4", "r", "out", "r2", "in"))
+			g.Edges = append(g.Edges, edge("e4", "r", "out", "r2", "in"), edge("e7", "src", "message", "r2", "event"))
 		}, errs: []FieldError{fe("nodes/r2", CodeRecordExtra)}},
 		{name: "record extra three", mod: func(g *Graph) {
 			g.Nodes = append(g.Nodes, node("r2", nodes.KindRecordSink, "记录2", `{"image_storage":"metadata"}`), node("r3", nodes.KindRecordSink, "记录3", `{"image_storage":"metadata"}`))
-			g.Edges = append(g.Edges, edge("e4", "r", "out", "r2", "in"), edge("e5", "r2", "out", "r3", "in"))
+			g.Edges = append(g.Edges, edge("e4", "r", "out", "r2", "in"), edge("e5", "r2", "out", "r3", "in"), edge("e7", "src", "message", "r2", "event"), edge("e8", "src", "message", "r3", "event"))
 		}, errs: []FieldError{fe("nodes/r2", CodeRecordExtra), fe("nodes/r3", CodeRecordExtra)}},
 		{name: "source extra", mod: func(g *Graph) {
 			g.Nodes = append(g.Nodes, node("src2", nodes.KindEventSource, "源2", srcMsg))
@@ -133,7 +133,7 @@ func TestValidateGraph(t *testing.T) {
 		}},
 		{name: "config not object", mod: func(g *Graph) { g.Nodes[2].Config = json.RawMessage(`[]`) },
 			errs: []FieldError{fe("nodes/r/config", nodes.CodeNotObject)}},
-		{name: "material mismatch", mod: func(g *Graph) { g.Nodes[0].Config = json.RawMessage(srcJoin) },
+		{name: "material mismatch", mod: func(g *Graph) { g.Nodes[0].Config = json.RawMessage(srcJoin); g.Edges[3].From.Port = "member_join" },
 			errs: []FieldError{fe("nodes/d/config/blocks/0", nodes.CodeMaterialMismatch), fe("nodes/d/config/blocks/1", nodes.CodeMaterialMismatch)}},
 		{name: "edge endpoint node", mod: func(g *Graph) { g.Edges[1].To.Node = "nope" },
 			errs: []FieldError{fe("edges/e2", CodeEdgeEndpointInvalid)}},
@@ -159,6 +159,7 @@ func TestValidateGraph(t *testing.T) {
 			g.Nodes[0].Config = json.RawMessage(srcJoin)
 			g.Nodes[1].Config = json.RawMessage(strings.Replace(decCfg, `["message","sender"]`, `["member"]`, 1))
 			g.Edges[2].From.Port = "member_join"
+			g.Edges[3].From.Port = "member_join"
 		}},
 		{name: "config failure skips data input", mod: func(g *Graph) {
 			g.Nodes[1].Config = json.RawMessage(`[]`)
@@ -166,18 +167,18 @@ func TestValidateGraph(t *testing.T) {
 		}, errs: []FieldError{fe("nodes/d/config", nodes.CodeNotObject)}},
 		{name: "config failure skips unconnected", mod: func(g *Graph) {
 			g.Nodes[1].Config = json.RawMessage(`[]`)
-			g.Edges = g.Edges[:2]
+			g.Edges = []Edge{g.Edges[0], g.Edges[1], g.Edges[3]}
 		}, errs: []FieldError{fe("nodes/d/config", nodes.CodeNotObject)}},
 		{name: "cycle", mod: func(g *Graph) {
 			g.Nodes = append(g.Nodes,
 				node("s1", nodes.KindStop, "终1", `{}`), node("s2", nodes.KindStop, "终2", `{}`))
 			g.Edges = append(g.Edges, edge("e4", "s1", "out", "s2", "in"), edge("e5", "s2", "out", "s1", "in"))
 		}, errs: []FieldError{fe("nodes/s1", CodeCycle), fe("nodes/s2", CodeCycle), fe("nodes/s1", CodeUnreachable), fe("nodes/s2", CodeUnreachable)}},
-		{name: "unreachable and unconnected", mod: func(g *Graph) { g.Edges = []Edge{g.Edges[0], g.Edges[2]} },
+		{name: "unreachable and unconnected", mod: func(g *Graph) { g.Edges = []Edge{g.Edges[0], g.Edges[2], g.Edges[3]} },
 			errs: []FieldError{fe("nodes/r", CodeUnreachable), fe("nodes/r/ports/in", CodeInputUnconnected)}},
 		{name: "data line does not reach", mod: func(g *Graph) { g.Edges = g.Edges[1:] },
 			errs: []FieldError{fe("nodes/d", CodeUnreachable), fe("nodes/r", CodeUnreachable), fe("nodes/d/ports/in", CodeInputUnconnected)}},
-		{name: "event input unconnected", mod: func(g *Graph) { g.Edges = g.Edges[:2] },
+		{name: "event input unconnected", mod: func(g *Graph) { g.Edges = []Edge{g.Edges[0], g.Edges[1], g.Edges[3]} },
 			errs: []FieldError{fe("nodes/d/ports/event", CodeInputUnconnected)}},
 		{name: "ref empty", mod: func(g *Graph) { g.Nodes[1].Ref = "" },
 			errs: []FieldError{fe("nodes/d/ref", CodeRefInvalid)}},
@@ -297,7 +298,7 @@ func validate(ctx context.Context, g Graph, groupID int64, chk nodes.Checker) ([
 
 func us1Graph(expr string) Graph {
 	return Graph{
-		Schema: 2,
+		Schema: GraphSchemaVersion,
 		Nodes: []GraphNode{
 			{ID: "source", Kind: nodes.KindEventSource, Ref: "src", Name: "消息源", Config: json.RawMessage(srcMsg)},
 			{ID: "k3f9a2", Kind: nodes.KindDecision, Ref: "d1", Name: "金钱", Config: json.RawMessage(decCfg)},
@@ -312,6 +313,7 @@ func us1Graph(expr string) Graph {
 			edge("e4", "k3f9a2", "result", "p7c1x0", "d1"),
 			edge("e5", "p7c1x0", "yes", "q2m8d4", "in"),
 			edge("e6", "q2m8d4", "out", "w5t3n9", "in"),
+			edge("ev", "source", "message", "q2m8d4", "event"),
 		},
 	}
 }
@@ -390,7 +392,7 @@ func TestValidateConditionGraph(t *testing.T) {
 
 	g = us1Graph("d1.money.prob >= 0.5")
 	g.Edges = g.Edges[:3]
-	g.Edges = append(g.Edges, edge("e5", "p7c1x0", "yes", "q2m8d4", "in"), edge("e6", "q2m8d4", "out", "w5t3n9", "in"))
+	g.Edges = append(g.Edges, edge("e5", "p7c1x0", "yes", "q2m8d4", "in"), edge("e6", "q2m8d4", "out", "w5t3n9", "in"), edge("ev", "source", "message", "q2m8d4", "event"))
 	v, _ = ValidateGraph(context.Background(), g, 1, jevChecker, allGranted(), false)
 	if !reflect.DeepEqual(v.Errors, []FieldError{{Field: "nodes/p7c1x0/ports/d1", Code: CodeInputUnconnected}}) {
 		t.Errorf("unconnected errs %+v", v.Errors)
@@ -448,6 +450,7 @@ func TestValidateGraphExprCodes(t *testing.T) {
 			g.Nodes[0].Config = json.RawMessage(srcJoin)
 			g.Nodes[1].Config = json.RawMessage(strings.Replace(decCfg, `["message","sender"]`, `["member"]`, 1))
 			g.Edges[1].From.Port = "member_join"
+			g.Edges[6].From.Port = "member_join"
 		}, errs: []FieldError{{Field: "edges/e7", Code: CodeEdgeEndpointInvalid}, {Field: loc, Code: "expr_unknown_field", From: new(26), To: new(38), Param: "reply_sender"}}},
 		{name: "out of range", mod: setExpr("d1.money.prob >= 50"), warns: []Warning{{Location: loc, Code: "expr_out_of_range", From: new(17), To: new(19)}}},
 		{name: "in range", mod: setExpr("d1.money.prob >= 0.5")},
@@ -472,7 +475,7 @@ func TestValidateGraphExprCodes(t *testing.T) {
 
 func srcCondGraph(srcCfg, expr string, vars ...string) Graph {
 	g := Graph{
-		Schema: 2,
+		Schema: GraphSchemaVersion,
 		Nodes: []GraphNode{
 			{ID: "source", Kind: nodes.KindEventSource, Ref: "src", Name: "消息源", Config: json.RawMessage(srcCfg)},
 			{ID: "c", Kind: nodes.KindCondition, Ref: "c1", Name: "条件", Config: json.RawMessage(`{"expr":` + strconvQuote(expr) + `}`)},
@@ -573,7 +576,7 @@ func TestValidateMaybeNil(t *testing.T) {
 
 func actionGraph(kind, cfg string) Graph {
 	return Graph{
-		Schema: 2,
+		Schema: GraphSchemaVersion,
 		Nodes: []GraphNode{
 			{ID: "source", Kind: nodes.KindEventSource, Ref: "src", Name: "消息源", Config: json.RawMessage(srcMsg)},
 			{ID: "act1", Kind: kind, Ref: "a1", Name: "处理", Config: json.RawMessage(cfg)},
@@ -758,7 +761,7 @@ func TestValidateJoinRequest(t *testing.T) {
 	srcJR := `{"event":"join_request"}`
 	decJR := `{"llm_upstream":{"kind":"platform","id":3},"model":{"preset_id":11},"blocks":["member","join_request"],"questions":[{"name":"spam","type":"yes_no","instructions":"x","options":[]}]}`
 	g := Graph{
-		Schema: 2,
+		Schema: GraphSchemaVersion,
 		Nodes: []GraphNode{
 			{ID: "source", Kind: nodes.KindEventSource, Ref: "src", Name: "消息源", Config: json.RawMessage(srcJR)},
 			{ID: "d", Kind: nodes.KindDecision, Ref: "d1", Name: "决策", Config: json.RawMessage(decJR)},
@@ -926,7 +929,7 @@ func TestValidateLabelsNotKept(t *testing.T) {
 		t.Fatalf("with record sink: %+v", got)
 	}
 	g.Nodes = append(g.Nodes[:2], g.Nodes[3:]...)
-	g.Edges = []Edge{g.Edges[0], g.Edges[2], edge("e2", "d", "out", "l1", "in"), g.Edges[4]}
+	g.Edges = []Edge{g.Edges[0], g.Edges[2], edge("e2", "d", "out", "l1", "in"), g.Edges[5]}
 	v, err = ValidateGraph(ctx, g, 1, fakeChecker{}, allGranted(), false)
 	if err != nil || len(v.Errors) != 0 {
 		t.Fatalf("errs %v %v", v.Errors, err)
@@ -976,6 +979,7 @@ func TestValidateImageStorage(t *testing.T) {
 	join := stored(srcJoin)
 	join.Nodes[1].Config = json.RawMessage(`{"llm_upstream":{"kind":"platform","id":3},"model":{"preset_id":11},"blocks":["member"],"questions":[{"name":"spam","type":"yes_no","instructions":"x","options":[]}]}`)
 	join.Edges[2] = edge("e3", "src", nodes.VarMemberJoin, "d", "event")
+	join.Edges[3] = edge("e6", "src", nodes.VarMemberJoin, "r", "event")
 	for name, g := range map[string]Graph{"images off": stored(srcMsg), "join": join} {
 		v, err := ValidateGraph(ctx, g, 1, fakeChecker{}, allGranted(), false)
 		if err != nil || len(v.Errors) != 0 {
@@ -1024,7 +1028,7 @@ func kvGraph(write, read, expr string) Graph {
 		return string(b)
 	}
 	return Graph{
-		Schema: 2,
+		Schema: GraphSchemaVersion,
 		Nodes: []GraphNode{
 			node("src", nodes.KindEventSource, "消息源", srcMsg),
 			{ID: "w", Kind: nodes.KindKVWrite, Ref: "kvdb1", Name: "写", Config: json.RawMessage(cfg(write))},

@@ -12,7 +12,7 @@ import (
 
 func checkGraph(expr string) blueprint.Graph {
 	return blueprint.Graph{
-		Schema: 2,
+		Schema: blueprint.GraphSchemaVersion,
 		Nodes: []blueprint.GraphNode{
 			src("message"),
 			{ID: "c", Kind: "condition", Ref: "c1", Name: "条件", Config: raw(map[string]string{"expr": expr})},
@@ -59,7 +59,7 @@ func TestCheckGraph(t *testing.T) {
 		t.Errorf("structural: %+v %v", v, err)
 	}
 
-	g.Schema = 3
+	g.Schema = blueprint.GraphSchemaVersion + 1
 	v, err = svc.CheckGraph(ctx, gid, g)
 	if err != nil || len(v.Errors) != 1 || v.Errors[0].Code != blueprint.CodeSchemaUnsupported || v.RefInputs == nil || len(v.RefInputs) != 0 || v.Scope == nil || len(v.Scope) != 0 {
 		t.Errorf("schema: %+v %v", v, err)
@@ -104,7 +104,7 @@ func TestCheckGraphUpgrade(t *testing.T) {
 	v2 := simple("message")
 	v, err := svc.CheckGraph(ctx, gid, v2)
 	if err != nil || v.Graph != nil || len(v.Errors) != 0 {
-		t.Fatalf("schema 2: %+v %v", v, err)
+		t.Fatalf("current schema: %+v %v", v, err)
 	}
 
 	v1 := blueprint.Graph{Schema: 1, Nodes: []blueprint.GraphNode{
@@ -113,10 +113,10 @@ func TestCheckGraphUpgrade(t *testing.T) {
 		{ID: "c", Kind: "record_sink", Name: "记录", Config: sink().Config},
 	}, Edges: []blueprint.Edge{link("e1", "a", "b"), link("e2", "b", "c")}}
 	v, err = svc.CheckGraph(ctx, gid, v1)
-	if err != nil || v.Graph == nil || v.Graph.Schema != 2 || len(v.Errors) != 0 {
+	if err != nil || v.Graph == nil || v.Graph.Schema != blueprint.GraphSchemaVersion || len(v.Errors) != 0 {
 		t.Fatalf("schema 1: %+v %v", v, err)
 	}
-	if refs := []string{v.Graph.Nodes[0].Ref, v.Graph.Nodes[1].Ref, v.Graph.Nodes[2].Ref}; !reflect.DeepEqual(refs, []string{"src", "d1", "r1"}) || len(v.Graph.Edges) != 3 {
+	if refs := []string{v.Graph.Nodes[0].Ref, v.Graph.Nodes[1].Ref, v.Graph.Nodes[2].Ref}; !reflect.DeepEqual(refs, []string{"src", "d1", "r1"}) || len(v.Graph.Edges) != 4 {
 		t.Errorf("upgraded %+v", v.Graph)
 	}
 	broken := v1
@@ -139,11 +139,12 @@ func TestCheckGraphProtocolWithoutUpstream(t *testing.T) {
 		"questions": []any{map[string]any{"name": "money", "type": "yes_no", "instructions": "x", "options": []any{}}},
 	})}
 	c := blueprint.GraphNode{ID: "c1", Kind: "condition", Ref: "c1", Name: "条件", Config: raw(map[string]string{"expr": "d1.money.prob >= 0.5"})}
-	g := blueprint.Graph{Schema: 2, Nodes: []blueprint.GraphNode{src("message"), d, c, sink()}, Edges: []blueprint.Edge{
+	g := blueprint.Graph{Schema: blueprint.GraphSchemaVersion, Nodes: []blueprint.GraphNode{src("message"), d, c, sink()}, Edges: []blueprint.Edge{
 		link("e1", "src", "d1"), link("e2", "d1", "c1"),
 		{ID: "e3", From: blueprint.PortRef{Node: "src", Port: "message"}, To: blueprint.PortRef{Node: "d1", Port: "event"}},
 		{ID: "e4", From: blueprint.PortRef{Node: "d1", Port: "result"}, To: blueprint.PortRef{Node: "c1", Port: "d1"}},
 		{ID: "e5", From: blueprint.PortRef{Node: "c1", Port: "yes"}, To: blueprint.PortRef{Node: "r1", Port: "in"}},
+		eventLink("e6", "message", "r1"),
 	}}
 	v, err := svc.CheckGraph(ctx, gid, g)
 	if err != nil {
@@ -157,7 +158,7 @@ func TestCheckGraphProtocolWithoutUpstream(t *testing.T) {
 func TestCheckGraphKVReadInScope(t *testing.T) {
 	svc, _, gid := newService(t)
 	g := blueprint.Graph{
-		Schema: 2,
+		Schema: blueprint.GraphSchemaVersion,
 		Nodes: []blueprint.GraphNode{
 			src("message"),
 			{ID: "k", Kind: "kv_read", Ref: "warn", Name: "读", Config: raw(map[string]any{"op": "get", "key": "warn:{{ src.sender.id }}", "max_wait": 10})},
@@ -186,7 +187,7 @@ func TestCheckGraphKV(t *testing.T) {
 	ctx := context.Background()
 	svc, db, gid := newService(t)
 	g := blueprint.Graph{
-		Schema: 2,
+		Schema: blueprint.GraphSchemaVersion,
 		Nodes: []blueprint.GraphNode{
 			src("message"),
 			{ID: "k", Kind: "kv_write", Ref: "kvdb1", Name: "写", Config: raw(map[string]any{"op": "incr", "key": "warn:{{ src.sender.id }}", "max_wait": 10})},

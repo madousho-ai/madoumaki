@@ -107,12 +107,13 @@ func dmNode(id string) blueprint.GraphNode {
 func exportGraph() blueprint.Graph {
 	d1, d2 := decision("d1", 4, "message"), decision("d2", 4, "message")
 	d1.Description = "  先问一下  "
-	return blueprint.Graph{Schema: 2,
+	return blueprint.Graph{Schema: blueprint.GraphSchemaVersion,
 		Nodes: []blueprint.GraphNode{src("message"), d1, d2, dmNode("m1"), sink()},
 		Edges: []blueprint.Edge{
 			link("e1", "src", "d1"), link("e2", "d1", "d2"), link("e3", "d2", "m1"), link("e4", "m1", "r1"),
 			{ID: "e5", From: blueprint.PortRef{Node: "src", Port: "message"}, To: blueprint.PortRef{Node: "d1", Port: "event"}},
 			{ID: "e6", From: blueprint.PortRef{Node: "src", Port: "message"}, To: blueprint.PortRef{Node: "d2", Port: "event"}},
+			eventLink("e7", "message", "r1"),
 		}}
 }
 
@@ -272,7 +273,7 @@ func TestExportFolder(t *testing.T) {
 	var got [][3]string
 	for _, it := range f.Blueprints {
 		got = append(got, [3]string{it.Name, it.Description, it.OnFailure})
-		if it.Graph.Schema != 2 || len(it.Graph.Nodes) == 0 {
+		if it.Graph.Schema != blueprint.GraphSchemaVersion || len(it.Graph.Nodes) == 0 {
 			t.Errorf("%s graph = %+v", it.Name, it.Graph)
 		}
 	}
@@ -298,7 +299,7 @@ func TestExportSchema1(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if g := f.Blueprints[0].Graph; g.Schema != 2 || g.Nodes[0].Ref != "src" {
+	if g := f.Blueprints[0].Graph; g.Schema != blueprint.GraphSchemaVersion || g.Nodes[0].Ref != "src" {
 		t.Fatalf("graph = %+v", g)
 	}
 }

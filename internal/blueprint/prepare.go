@@ -7,7 +7,7 @@ import (
 )
 
 func normalize(g Graph) (Graph, bool) {
-	if g.Schema == 1 {
+	if needsUpgrade(g) {
 		return upgradeGraph(g), true
 	}
 	return g, false

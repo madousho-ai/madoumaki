@@ -15,6 +15,7 @@ import (
 
 	"github.com/go-telegram/bot/models"
 
+	"github.com/madousho-ai/madoumaki/internal/blueprint"
 	"github.com/madousho-ai/madoumaki/internal/config"
 	"github.com/madousho-ai/madoumaki/internal/groups"
 	"github.com/madousho-ai/madoumaki/internal/records"
@@ -202,20 +203,26 @@ func graph2(ns []any, es []any) map[string]any {
 		m := n.(map[string]any)
 		if m["kind"] == "event_source" {
 			srcID = m["id"].(string)
-			if m["config"].(map[string]any)["event"] == "member_join" {
-				srcVar = "member_join"
+			if ev, _ := m["config"].(map[string]any)["event"].(string); ev == "member_join" || ev == "join_request" {
+				srcVar = ev
 			}
 			break
 		}
 	}
+	wired := map[any]bool{}
+	for _, e := range es {
+		if to := e.(map[string]any)["to"].(map[string]any); to["port"] == "event" {
+			wired[to["node"]] = true
+		}
+	}
 	for _, n := range ns {
 		m := n.(map[string]any)
-		if m["kind"] == "decision" && srcID != "" {
+		if (m["kind"] == "decision" || m["kind"] == "record_sink" && !wired[m["id"]]) && srcID != "" {
 			es = append(es, map[string]any{"id": "v" + m["id"].(string),
 				"from": map[string]any{"node": srcID, "port": srcVar}, "to": map[string]any{"node": m["id"], "port": "event"}})
 		}
 	}
-	return map[string]any{"schema": 2, "nodes": ns, "edges": es}
+	return map[string]any{"schema": blueprint.GraphSchemaVersion, "nodes": ns, "edges": es}
 }
 
 func (e *plEnv) jevChain(label string, src map[string]any) map[string]any {
