@@ -1239,8 +1239,8 @@ watch(
 
 <style scoped>
 .dr {
-  display: grid;
-  grid-template-rows: auto auto auto auto minmax(0, 1fr) auto;
+  display: flex;
+  flex-direction: column;
   width: min(680px, calc(100vw - 30px));
   max-height: min(820px, calc(100svh - 40px));
   border: 1px solid var(--edge-strong);
@@ -1329,13 +1329,14 @@ watch(
   color: var(--warning);
 }
 .dr-tabs {
-  justify-self: start;
+  align-self: flex-start;
   margin: 14px 19px 0;
 }
 .dr-error {
   margin: 12px 19px 0;
 }
 .dr-panel {
+  flex: 1 1 auto;
   min-height: 260px;
   margin-top: 12px;
   padding: 0 19px 14px;
