@@ -653,15 +653,17 @@ defineExpose({ fit, reveal, keepVisible, centerPosition })
   stroke-width: 2;
   fill: none;
 }
-.bp-canvas :deep(.bp-type-message),
+.bp-canvas :deep(.bp-type-message) {
+  --type: var(--wire-message);
+}
 .bp-canvas :deep(.bp-type-event) {
-  --type: var(--accent);
+  --type: var(--wire-event);
 }
 .bp-canvas :deep(.bp-type-member_join) {
   --type: var(--good);
 }
 .bp-canvas :deep(.bp-type-participant) {
-  --type: var(--warning);
+  --type: var(--wire-participant);
 }
 .bp-canvas :deep(.bp-type-join_request) {
   --type: var(--violet);
