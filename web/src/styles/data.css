@@ -641,6 +641,7 @@ textarea.rg-input {
   width: 30px;
   height: 17px;
   margin: 0;
+  vertical-align: middle;
   border: 1px solid var(--edge-strong);
   border-radius: 9px;
   background: var(--bg);
