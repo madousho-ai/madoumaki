@@ -86,7 +86,7 @@ const ALICE = { telegram_id: 111, display_name: 'Alice' } satisfies RootRef
 export const ME: MeBody = { telegram_id: 999, display_name: 'Root', username: 'root', is_root: true, scope: 'full' }
 
 export const LOGIN_REQUEST: LoginRequestBody = {
-  deep_link: 'https://t.me/madoumaki_bot?start=login-mock',
+  deep_link: 'https://t.me/',
   digits: 38,
   expires_at: new Date(Date.now() + 5 * 60_000).toISOString(),
 }
@@ -1106,7 +1106,7 @@ export const SERVICE_BOT: ServiceBotBody = {
     status: 'present',
     is_admin: null,
     reads_all_messages: true,
-    dm_link: 'https://t.me/madoumaki_bot',
+    dm_link: 'https://t.me/',
   },
   implicit: false,
   serving: true,
@@ -1143,7 +1143,7 @@ const MY_BOT_ITEMS: MyBotItem[] = [
   { bot_id: 7002, username: 'helper_bot', name: 'Helper', state: 'occupied', reads_all_messages: true, registered_at: ago(3000), groups_in_use: 0, idle_since: ago(3000) },
 ]
 
-export const MY_BOTS: MyBotsBody = { items: MY_BOT_ITEMS, used: 2, limit: -1, can_register: true, cannot_register: null, add_link: 'https://t.me/madoumaki_bot' }
+export const MY_BOTS: MyBotsBody = { items: MY_BOT_ITEMS, used: 2, limit: -1, can_register: true, cannot_register: null, add_link: 'https://t.me/' }
 
 export function myBot(id: number): MyBotDetail {
   const item = MY_BOT_ITEMS.find((b) => b.bot_id === id) ?? { ...MY_BOT_ITEMS[0], bot_id: id }
