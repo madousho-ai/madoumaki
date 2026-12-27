@@ -1768,11 +1768,14 @@ export const fakeMedia = (options?: Options): Media => {
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { files: f.datatype.boolean() ? f.helpers.multiple(() => fakeFile(options)) : null },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { format: f.string.sample() },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { mime_type: f.system.mimeType() },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { name: f.string.sample() },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { performer: f.string.sample() },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { phone_number: f.phone.number() },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { question: f.string.sample() },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { set_name: f.string.sample() },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { title: f.lorem.words() },
-        type: f.string.sample()
+        type: f.string.sample(),
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { user_id: f.number.int() }
     };
 };
 

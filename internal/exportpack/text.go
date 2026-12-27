@@ -258,6 +258,11 @@ func (r *row) snapshotPeople() []ident {
 		if o := m.ForwardOrigin; o != nil {
 			out = append(out, originIdent(*o))
 		}
+		for _, md := range m.Media {
+			if md.Name != "" || md.UserID != 0 {
+				out = append(out, contactIdent(md))
+			}
+		}
 		msg(m.Reply)
 	}
 	msg(r.snap.Message)
@@ -338,10 +343,17 @@ func (r *row) buildReplacer() {
 		}
 		r.entityEntries(string(m.Text), m.Entities)
 		r.entityEntries(string(m.Caption), m.CaptionEntities)
+		for _, md := range m.Media {
+			if p := md.PhoneNumber; p != "" && r.on(optContacts) {
+				rp.add(matchLiteral, p, func() string { return r.phone(p) })
+			}
+		}
 		msg(m.Reply)
 	}
 	msg(r.snap.Message)
 }
+
+func (r *row) phone(s string) string { return "phone_" + strconv.Itoa(r.ids.phone(s)) }
 
 func (r *row) entityEntries(text string, ents []material.Entity) {
 	at := utf16ToByte(text)
@@ -365,7 +377,7 @@ func (r *row) entityEntries(text string, ents []material.Entity) {
 			}
 		case "phone_number":
 			if r.on(optContacts) {
-				rp.add(matchLiteral, frag, func() string { return "phone_" + strconv.Itoa(r.ids.phone(frag)) })
+				rp.add(matchLiteral, frag, func() string { return r.phone(frag) })
 			}
 		case "email":
 			if r.on(optContacts) {

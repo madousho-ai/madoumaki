@@ -26,6 +26,7 @@ func materialCases(t *testing.T) map[string]json.RawMessage {
 			{Type: "audio", Title: "song @w", Performer: "band @w", Duration: 3},
 			{Type: "document", FileName: "b @w.pdf"},
 			{Type: "poll", Question: "why"},
+			{Type: "contact", Name: "Ann @w", UserID: 77, PhoneNumber: "+15550002"},
 		},
 		Buttons:       [][]material.Button{{{Text: "go", URL: new("https://t.me/frank")}, {Text: "go", URL: new("https://t.me/frank")}}, {{Text: "plain @w"}}},
 		ForwardOrigin: &material.Origin{Type: "user", Name: "Gina @w", Username: new("gina")},

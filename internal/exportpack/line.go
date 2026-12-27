@@ -209,6 +209,10 @@ type outMedia struct {
 	Question  string    `json:"question,omitempty"`
 	Format    string    `json:"format,omitempty"`
 	Files     []outFile `json:"files,omitempty"`
+
+	Name        string `json:"name,omitempty"`
+	UserID      int64  `json:"user_id,omitempty"`
+	PhoneNumber string `json:"phone_number,omitempty"`
 }
 
 type outFile struct {
@@ -539,6 +543,23 @@ func chatIdent(c material.Chat) ident {
 	return ident{id: c.ID, hasID: true, username: deref(c.Username), name: c.Title, channel: true}
 }
 
+func contactIdent(md material.Media) ident {
+	return ident{id: md.UserID, hasID: md.UserID != 0, name: md.Name}
+}
+
+func (r *row) contact(md material.Media) (string, int64) {
+	id := contactIdent(md)
+	var name string
+	var uid int64
+	if md.Name != "" {
+		name = r.nameOf(id, md.Name)
+	}
+	if md.UserID != 0 {
+		uid = r.idOf(id)
+	}
+	return name, uid
+}
+
 func deref(s *string) string {
 	if s == nil {
 		return ""
@@ -829,7 +850,9 @@ func (r *row) message(m *material.Message) *outMessage {
 		out.Media = make([]outMedia, len(m.Media))
 		for i, md := range m.Media {
 			o := outMedia{Type: md.Type, FileName: r.text(md.FileName), Title: r.text(md.Title), Performer: r.text(md.Performer),
-				MimeType: md.MimeType, Emoji: md.Emoji, SetName: r.text(md.SetName), Duration: md.Duration, Question: r.text(md.Question), Format: md.Format}
+				MimeType: md.MimeType, Emoji: md.Emoji, SetName: r.text(md.SetName), Duration: md.Duration, Question: r.text(md.Question), Format: md.Format,
+				PhoneNumber: r.text(md.PhoneNumber)}
+			o.Name, o.UserID = r.contact(md)
 			for _, f := range md.Files {
 				o.Files = append(o.Files, outFile{Role: f.Role, FileID: r.fileRef(f.FileID), FileUniqueID: r.fileRef(f.FileUniqueID), Width: f.Width, Height: f.Height, Bytes: f.Bytes})
 			}

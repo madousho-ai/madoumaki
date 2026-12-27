@@ -111,6 +111,10 @@ type matMediaItem struct {
 
 	Duration    int           `json:"duration,omitempty"`
 	Question    string        `json:"question,omitempty"`
+	Name        string        `json:"name,omitempty"`
+	NameLinks   []matBioLink  `json:"name_links,omitempty"`
+	UserID      int64         `json:"user_id,omitempty"`
+	PhoneNumber string        `json:"phone_number,omitempty"`
 	Image       string        `json:"image,omitempty"`
 	ImageSource string        `json:"image_source,omitempty"`
 	Frames      []matFrameRef `json:"frames,omitempty"`
@@ -321,6 +325,9 @@ func (r *row) matSegments(ss []matSegment, src *material.Message) {
 				r.matBioLinks(md.SetTitleLinks)
 			}
 			md.Question = r.text(md.Question)
+			md.Name, md.UserID = r.contact(material.Media{Name: md.Name, UserID: md.UserID})
+			md.NameLinks = r.matLinks(md.NameLinks)
+			md.PhoneNumber = r.text(md.PhoneNumber)
 		}
 		for j := range s.Buttons {
 			s.Buttons[j].Text = r.text(s.Buttons[j].Text)

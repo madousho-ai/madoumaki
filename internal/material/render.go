@@ -113,6 +113,11 @@ type MediaItem struct {
 	Duration int    `json:"duration,omitempty"`
 	Question string `json:"question,omitempty"`
 
+	Name        string        `json:"name,omitempty"`
+	NameLinks   []bioLinkJSON `json:"name_links,omitempty"`
+	UserID      int64         `json:"user_id,omitempty"`
+	PhoneNumber string        `json:"phone_number,omitempty"`
+
 	Image       string     `json:"image,omitempty"`
 	ImageSource string     `json:"image_source,omitempty"`
 	Frames      []FrameRef `json:"frames,omitempty"`
@@ -129,6 +134,7 @@ func mediaItems(media []Media, extra Extra) []MediaItem {
 	for i, m := range media {
 		out[i] = MediaItem{Type: m.Type, FileName: m.FileName, Title: m.Title, Performer: m.Performer, MimeType: m.MimeType,
 			Emoji: m.Emoji, SetName: m.SetName, Duration: m.Duration, Question: m.Question,
+			Name: m.Name, UserID: m.UserID, PhoneNumber: m.PhoneNumber, NameLinks: fieldLinks(m.Name, refs, ""),
 			FileNameLinks: fieldLinks(m.FileName, refs, ""), TitleLinks: fieldLinks(m.Title, refs, ""), PerformerLinks: fieldLinks(m.Performer, refs, "")}
 		if title := extra.StickerSets[m.SetName]; title != "" && m.SetName != "" {
 			out[i].SetTitle, out[i].SetTitleLinks = title, fieldLinks(title, refs, "")

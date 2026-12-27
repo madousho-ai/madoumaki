@@ -18,10 +18,11 @@ const (
 	hClassified  = "按归类"
 	hMaterial    = "按材料的结构"
 	hMentionKeep = "只留 source 是 event 的"
+	hContacts    = "contacts"
 )
 
 var handlings = []string{hKeep, hDrop, hText, hGroup, hUserIDs, hNames, hLinks, hProfiles, hRedactDrop, hReason, hStruct,
-	hSenderChat, hRecompute, hProfileUse, hClassified, hMaterial, hMentionKeep}
+	hSenderChat, hRecompute, hProfileUse, hClassified, hMaterial, hMentionKeep, hContacts}
 
 var fieldTable = map[string]string{
 	"records.Trace.v":              hDrop,
@@ -132,6 +133,10 @@ var fieldTable = map[string]string{
 	"material.Media.question":  hText,
 	"material.Media.format":    hKeep,
 	"material.Media.files":     hStruct,
+
+	"material.Media.name":         hNames,
+	"material.Media.user_id":      hUserIDs,
+	"material.Media.phone_number": hContacts,
 
 	"material.File.role":           hKeep,
 	"material.File.file_id":        hRedactDrop,

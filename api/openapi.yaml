@@ -4760,7 +4760,11 @@ components:
           type: string
         mime_type:
           type: string
+        name:
+          type: string
         performer:
+          type: string
+        phone_number:
           type: string
         question:
           type: string
@@ -4770,6 +4774,9 @@ components:
           type: string
         type:
           type: string
+        user_id:
+          format: int64
+          type: integer
       required:
         - type
       type: object

@@ -81,6 +81,10 @@ type Media struct {
 	Question  string `json:"question,omitempty"`
 	Format    string `json:"format,omitempty"`
 	Files     []File `json:"files,omitempty"`
+
+	Name        string `json:"name,omitempty"`
+	UserID      int64  `json:"user_id,omitempty"`
+	PhoneNumber string `json:"phone_number,omitempty"`
 }
 
 const (

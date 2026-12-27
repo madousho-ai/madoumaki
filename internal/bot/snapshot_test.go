@@ -53,6 +53,8 @@ func TestMessageSnapshotMedia(t *testing.T) {
 		{"paid_media", models.Message{PaidMedia: &models.PaidMediaInfo{}}, material.Media{Type: "paid_media"}},
 		{"live_photo", models.Message{LivePhoto: &models.LivePhoto{}}, material.Media{Type: "live_photo"}},
 		{"contact", models.Message{Contact: &models.Contact{}}, material.Media{Type: "contact"}},
+		{"contact fields", models.Message{Contact: &models.Contact{PhoneNumber: "+15550001", FirstName: "Ann", LastName: "Lee", UserID: 77, VCard: "BEGIN:VCARD"}},
+			material.Media{Type: "contact", Name: "Ann Lee", UserID: 77, PhoneNumber: "+15550001"}},
 		{"location", models.Message{Location: &models.Location{}}, material.Media{Type: "location"}},
 		{"dice", models.Message{Dice: &models.Dice{}}, material.Media{Type: "dice"}},
 		{"game", models.Message{Game: &models.Game{}}, material.Media{Type: "game"}},

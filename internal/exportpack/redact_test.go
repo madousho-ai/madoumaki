@@ -38,6 +38,8 @@ func markOption(m mark) string {
 		return "links"
 	case hProfiles:
 		return "profiles"
+	case hContacts:
+		return "contacts"
 	case hRedactDrop:
 		return "*"
 	case hSenderChat:

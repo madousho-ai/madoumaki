@@ -82,6 +82,7 @@ func fieldMsg() Message {
 			{Type: "sticker", Emoji: "🙂", SetName: "StickPack"},
 			{Type: "document", FileName: "join @file_ch.pdf"},
 			{Type: "audio", Title: "by @song_ch", Performer: "@perf_ch"},
+			{Type: "contact", Name: "加 @ct_ch", UserID: 55, PhoneNumber: "+15550001"},
 		},
 		Buttons:       [][]Button{{{Text: "@btn_lbl", URL: &tgx}}},
 		ForwardOrigin: &Origin{Type: "channel", Name: "Fwd", Username: new("fwd_ch")},
@@ -92,7 +93,7 @@ func fieldMsg() Message {
 func fieldExtra() Extra {
 	p := func(name string) *RefProfile { return &RefProfile{Kind: "channel", Name: name, About: "a"} }
 	refs := map[string]*RefProfile{}
-	for _, k := range []string{"lbl0", "wide_ch", "name_x", "tm_user", "file_ch", "song_ch", "perf_ch", "btn_lbl", "btnx", "fwd_ch", "helperbot", "alice_ad", "pack_ch", "emo_ch", "stat_ch", "pc_title", "pc_desc", "pc_post"} {
+	for _, k := range []string{"lbl0", "wide_ch", "name_x", "tm_user", "file_ch", "song_ch", "perf_ch", "btn_lbl", "btnx", "fwd_ch", "helperbot", "alice_ad", "ct_ch", "pack_ch", "emo_ch", "stat_ch", "pc_title", "pc_desc", "pc_post"} {
 		refs["username:"+k] = p(k)
 	}
 	return Extra{
@@ -129,7 +130,7 @@ func TestMessageTargets(t *testing.T) {
 
 func TestFieldTargets(t *testing.T) {
 	got := FieldTargets(msgSnap(fieldMsg()), []string{BlockSender, BlockMessage}, fieldExtra())
-	want := []string{"username:pack_ch", "username:emo_ch", "username:fwd_ch", "username:helperbot", "username:file_ch", "username:song_ch", "username:perf_ch",
+	want := []string{"username:pack_ch", "username:emo_ch", "username:fwd_ch", "username:helperbot", "username:file_ch", "username:song_ch", "username:perf_ch", "username:ct_ch",
 		"username:alice_ad", "username:stat_ch", "username:pc_title", "username:pc_desc", "username:pc_post"}
 	if !reflect.DeepEqual(keys(got), want) {
 		t.Fatalf("FieldTargets = %v\nwant %v", keys(got), want)
@@ -155,6 +156,7 @@ func TestRenderFieldLinks(t *testing.T) {
 		`"file_name":"join @file_ch.pdf","file_name_links":[` + link("@file_ch", "file_ch") + `]`,
 		`"title":"by @song_ch","title_links":[` + link("@song_ch", "song_ch") + `]`,
 		`"performer":"@perf_ch","performer_links":[` + link("@perf_ch", "perf_ch") + `]`,
+		`{"type":"contact","name":"加 @ct_ch","name_links":[` + link("@ct_ch", "ct_ch") + `],"user_id":55,"phone_number":"+15550001"}`,
 		`{"text":"@btn_lbl","link":"1","count":1,"text_links":[` + link("@btn_lbl", "btn_lbl") + `]}`,
 		`"profiles":{"1":` + pj("btnx") + `}`,
 		`"via_bot":"Helper (@helperbot)","forwarded_from":"Fwd (@fwd_ch)","via_bot_links":[` + link("@helperbot", "helperbot") + `],"forwarded_from_links":[` + link("@fwd_ch", "fwd_ch") + `]`,

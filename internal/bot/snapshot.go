@@ -173,12 +173,17 @@ func snapshotMedia(m *models.Message) []material.Media {
 	if v := m.Venue; v != nil {
 		out = append(out, material.Media{Type: "venue", Title: v.Title})
 	}
+	// vcard 不收：里面可能夹着邮箱、地址这些导出脱敏认不出来的东西。
+	if c := m.Contact; c != nil {
+		out = append(out, material.Media{Type: "contact", Name: strings.TrimSpace(c.FirstName + " " + c.LastName),
+			UserID: c.UserID, PhoneNumber: c.PhoneNumber})
+	}
 	for _, k := range []struct {
 		present bool
 		kind    string
 	}{
 		{m.Story != nil, "story"}, {m.PaidMedia != nil, "paid_media"}, {m.LivePhoto != nil, "live_photo"},
-		{m.Contact != nil, "contact"}, {m.Location != nil, "location"}, {m.Dice != nil, "dice"}, {m.Game != nil, "game"},
+		{m.Location != nil, "location"}, {m.Dice != nil, "dice"}, {m.Game != nil, "game"},
 	} {
 		if k.present {
 			out = append(out, material.Media{Type: k.kind})

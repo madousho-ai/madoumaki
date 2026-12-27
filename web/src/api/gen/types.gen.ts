@@ -2021,11 +2021,14 @@ export type Media = {
     files?: Array<File> | null;
     format?: string;
     mime_type?: string;
+    name?: string;
     performer?: string;
+    phone_number?: string;
     question?: string;
     set_name?: string;
     title?: string;
     type: string;
+    user_id?: number;
 };
 
 export type Message = {

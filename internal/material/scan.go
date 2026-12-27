@@ -243,6 +243,7 @@ func FieldTargets(snap Snapshot, blocks []string, extra Extra) []Target {
 			l.addScan(md.FileName, "")
 			l.addScan(md.Title, "")
 			l.addScan(md.Performer, "")
+			l.addScan(md.Name, "")
 		}
 	}
 	for _, b := range []string{BlockSender, BlockMember} {
