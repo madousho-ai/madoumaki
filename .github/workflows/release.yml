@@ -1,0 +1,93 @@
+name: release
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+env:
+  IMAGE: ghcr.io/madousho-ai/madoumaki
+
+jobs:
+  # 推 tag 不会触发 ci.yml，在这里把同一套检查对着 tag 的提交再跑一遍，没过就不发。
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  image:
+    needs: ci
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    # go-sqlite3 要 CGO，QEMU 模拟构建太慢、交叉编译又要另配 C 工具链，所以每个架构在原生的 runner 上构建，最后合成一个多架构清单。
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+        env:
+          GH_TOKEN: ${{ github.token }}
+      # 默认的 docker 驱动不支持 push-by-digest。
+      - run: docker buildx create --use --driver docker-container
+      - run: |
+          docker buildx build -f deploy/Dockerfile --platform "linux/${{ matrix.arch }}" \
+            --build-arg MADOUMAKI_BUILD_TAG="$GITHUB_REF_NAME" \
+            --build-arg MADOUMAKI_BUILD_COMMIT="$GITHUB_SHA" \
+            --build-arg MADOUMAKI_BUILD_COMMIT_TIME="$(TZ=UTC0 git show -s --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%cd HEAD)" \
+            --build-arg MADOUMAKI_BUILD_DIRTY=false \
+            --output "type=image,name=$IMAGE,push-by-digest=true,name-canonical=true,push=true" \
+            --metadata-file "$RUNNER_TEMP/meta.json" .
+          mkdir -p "$RUNNER_TEMP/digests"
+          jq -r '."containerimage.digest"' "$RUNNER_TEMP/meta.json" >"$RUNNER_TEMP/digests/${{ matrix.arch }}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: digest-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests/${{ matrix.arch }}
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: image
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: digest-*
+          path: ${{ runner.temp }}/digests
+          merge-multiple: true
+      - run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+        env:
+          GH_TOKEN: ${{ github.token }}
+      # vX.Y.Z 打 X.Y.Z、X.Y 和 latest；带后缀的预发布（如 v0.2.0-rc.1）只打它自己，GitHub Release 也标成预发布。
+      - run: |
+          version=${GITHUB_REF_NAME#v}
+          tags=(-t "$IMAGE:$version")
+          prerelease=()
+          if [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            tags+=(-t "$IMAGE:${version%.*}" -t "$IMAGE:latest")
+          else
+            prerelease=(--prerelease)
+          fi
+          refs=()
+          for f in "$RUNNER_TEMP"/digests/*; do refs+=("$IMAGE@$(cat "$f")"); done
+          docker buildx imagetools create "${tags[@]}" "${refs[@]}"
+          docker buildx imagetools inspect "$IMAGE:$version"
+          # 重跑时 Release 已经在了，只补镜像。
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --notes-from-tag "${prerelease[@]}"
+        env:
+          GH_TOKEN: ${{ github.token }}
