@@ -21,7 +21,7 @@ Most of what you'd want a group bot to do, like welcoming newcomers, reviewing j
 ## Features at a glance
 
 - Blueprint editor: 16 node kinds, handling messages, members joining and join requests
-- Decision node: an LLM answers yes/no or multiple-choice questions, and the blueprint branches on the answer
+- Decision node: an LLM, or [Sors-2B](#our-own-decision-model-sors-2b), the model we trained, answers yes/no or multiple-choice questions, and the blueprint branches on the answer
 - Material enrichment: references in bios, personal channels, buttons, forward origins and sticker packs get resolved, and what they point to goes to the model too
 - Group KV store: counters, sets and hashes, enough for commands like `/warn`
 - Dry runs, execution records and version history, so you can find which step got it wrong
@@ -68,6 +68,10 @@ The message text alone usually isn't enough. Spam accounts rarely put their cont
 It also recognises the odd ways links get written, such as `tg://resolve`, `name.t.me`, `telegram.dog`, a fullwidth ＠, or zero-width characters slipped in between. Each of these can be switched on or off on the event source, and Root decides which groups may turn them on.
 
 For ads, what we're after is a blueprint that stops them whatever trick they try next. The same material also helps when reviewing join requests or judging whether a newcomer is a marketing account.
+
+### Our own decision model: Sors-2B
+
+[Sors-2B](https://huggingface.co/SakuraYuyuko/Sors-2B) is our decision model, optimized specifically for Telegram. At only 2B parameters it is fast and light, and you can host it yourself. The code, inference server and training recipe are open source at [madousho-ai/sors](https://github.com/madousho-ai/sors). See [Deciding with Sors-2B](https://madoumaki-docs.madousho.ai/guide/sors) in the docs (Chinese) to set it up.
 
 ## Group KV store
 

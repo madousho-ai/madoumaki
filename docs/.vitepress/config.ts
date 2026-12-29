@@ -19,6 +19,7 @@ const sidebar: DefaultTheme.SidebarItem[] = [
     items: [
       { text: '快速上手', link: '/guide/getting-started' },
       { text: '功能一览', link: '/guide/tour' },
+      { text: '用 Sors-2B 做判断', link: '/guide/sors' },
     ],
   },
   {
