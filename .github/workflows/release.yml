@@ -87,7 +87,15 @@ jobs:
           docker buildx imagetools create "${tags[@]}" "${refs[@]}"
           docker buildx imagetools inspect "$IMAGE:$version"
           # 重跑时 Release 已经在了，只补镜像。
-          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
-            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --notes-from-tag "${prerelease[@]}"
+          # --notes-from-tag 要读本地仓库，这个 job 不检出代码，所以从 API 取 tag 注释；轻量 tag 没有注释，正文留空。
+          if ! gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            ref=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$GITHUB_REF_NAME")
+            notes=""
+            if [[ $(jq -r .object.type <<<"$ref") == tag ]]; then
+              notes=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$(jq -r .object.sha <<<"$ref")" --jq .message)
+            fi
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" \
+              --notes "$notes" "${prerelease[@]}"
+          fi
         env:
           GH_TOKEN: ${{ github.token }}
