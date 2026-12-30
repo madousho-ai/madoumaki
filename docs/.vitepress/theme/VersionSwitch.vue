@@ -35,11 +35,13 @@ watch(
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5l3.5 3.5 3.5-3.5" /></svg>
     </button>
     <div v-show="open" :id="id" ref="menu" class="list" role="menu" aria-label="文档版本" @keydown="onMenuKey">
+      <!-- 每个版本是单独构建的站点，交给 VitePress 路由会在当前版本里找这一页而 404，必须整页跳转；带 target 的链接路由不接管。 -->
       <a
         v-for="i in items"
         :key="i.href"
         role="menuitem"
         :href="i.href"
+        target="_self"
         :aria-current="i.active ? 'page' : undefined"
         :class="{ active: i.active }"
         >{{ i.text }}</a

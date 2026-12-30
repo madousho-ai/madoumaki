@@ -28,7 +28,7 @@ watchEffect(() => {
 
 <template>
   <div v-if="message" class="version-banner">
-    {{ message }}<a v-if="versions?.latest" :href="latestHref">看最新正式版的这一页</a>
+    {{ message }}<a v-if="versions?.latest" :href="latestHref" target="_self">看最新正式版的这一页</a>
   </div>
 </template>
 
