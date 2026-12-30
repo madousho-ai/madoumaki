@@ -449,7 +449,9 @@ func TestUserPollerShortConflictsNotOccupied(t *testing.T) {
 			clk := &stepClock{now: time.Date(2026, 12, 23, 0, 0, 0, 0, time.UTC), step: tc.step}
 			e := startUserPoller(t, PollSpec{Rev: 1}, clk.Now, func(tg *faketg.Server) { tg.FailToken(ubToken, "getUpdates", 4, 409) })
 			e.hold.Store(tc.hold)
-			e.tg.WaitForToken(ubToken, "getUpdates", 6, testWait)
+			if n := len(e.tg.WaitForToken(ubToken, "getUpdates", 5, testWait)); n < 5 {
+				t.Fatalf("getUpdates %d", n)
+			}
 			select {
 			case <-e.p.Done():
 				t.Fatal("poller stopped")
