@@ -28,6 +28,7 @@ type botState struct {
 	privacy  bool
 	updates  []models.Update
 	nextUpd  int64
+	acked    int64
 	dm       map[int64]DMState
 	sent     map[int64][]SentMessage
 	polls    int

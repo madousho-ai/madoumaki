@@ -287,6 +287,7 @@ func (s *Server) getUpdates(w http.ResponseWriter, r *http.Request, b *botState,
 		s.notifyLocked()
 	})
 	offset, _ := strconv.ParseInt(params["offset"], 10, 64)
+	s.withLock(func() { b.acked = max(b.acked, offset) })
 	timeout, _ := strconv.Atoi(params["timeout"])
 	deadline := time.After(time.Duration(timeout) * time.Second)
 	for {

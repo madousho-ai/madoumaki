@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
-	"os"
 	"slices"
 	"sync"
 	"testing"
@@ -45,12 +44,19 @@ import (
 	"github.com/madousho-ai/madoumaki/internal/testutil/fakellm"
 	"github.com/madousho-ai/madoumaki/internal/testutil/faketg"
 	"github.com/madousho-ai/madoumaki/internal/testutil/faketme"
+	"github.com/madousho-ai/madoumaki/internal/testutil/testvalkey"
 	"github.com/madousho-ai/madoumaki/internal/userbots"
 )
 
 type AppOptions struct {
+	// UseMiniredis forces miniredis even when MADOUMAKI_TEST_VALKEY_URL names a real Valkey.
 	UseMiniredis bool
-	Configure    func(*config.Config)
+	// Clock, when set, becomes the clock of every service that takes one; a Tune* function can still
+	// replace it for its service. It does not reach asynq's scheduling, Valkey TTLs and server TIME,
+	// the bot's poll manager, the dry-run service, the LLM client, or the session cleanup job, which
+	// use real time (miniredis FastForward only expires keys).
+	Clock     *Clock
+	Configure func(*config.Config)
 	// TuneGroups sets groups.Options fields such as Clock or shorter cooldowns.
 	TuneGroups func(*groups.Options)
 	// TuneUserBots sets userbots.Options fields such as Clock.
@@ -103,9 +109,13 @@ type AppEnv struct {
 	Runner        *runner.Runner
 	GroupKV       *groupkv.Service
 	UserBots      *userbots.Service
+	Clock         *Clock
 	ImagesDir     string
 	StartRoles    func(t *testing.T, roles ...string)
 	StartPeer     func(t *testing.T, roles ...string) *PeerApp
+
+	sessions *auth.Service
+	root     *Client
 }
 
 type PeerApp struct {
@@ -120,16 +130,15 @@ func StartApp(t *testing.T, opts AppOptions) *AppEnv {
 		opts.TuneTG(env.TG)
 	}
 
-	valkeyURL := os.Getenv("MADOUMAKI_TEST_VALKEY_URL")
-	// MADOUMAKI_TEST_VALKEY_URL=miniredis runs every app on an in-process miniredis, for machines without Valkey.
-	if valkeyURL == "miniredis" {
+	if !testvalkey.Real() {
 		opts.UseMiniredis = true
 	}
+	var valkeyURL string
 	if opts.UseMiniredis {
 		env.Miniredis = miniredis.RunT(t)
 		valkeyURL = "redis://" + env.Miniredis.Addr()
-	} else if valkeyURL == "" {
-		valkeyURL = "redis://127.0.0.1:6379/15"
+	} else {
+		valkeyURL = testvalkey.Claim(t)
 	}
 	rdb, err := kv.New(valkeyURL)
 	if err != nil {
@@ -186,6 +195,8 @@ func StartApp(t *testing.T, opts AppOptions) *AppEnv {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	started := make(chan app.Started, 1)
+	clk := opts.Clock
+	env.Clock = clk
 	logW := io.Discard
 	if opts.LogWriter != nil {
 		logW = opts.LogWriter
@@ -197,24 +208,27 @@ func StartApp(t *testing.T, opts AppOptions) *AppEnv {
 			Stderr:             logW,
 			DB:                 db,
 			Listener:           ln,
-			TuneGroups:         opts.TuneGroups,
-			TuneUserBots:       opts.TuneUserBots,
-			TuneAuth:           opts.TuneAuth,
+			TuneGroups:         clocked(clk, opts.TuneGroups, func(o *groups.Options, f func() time.Time) { o.Clock = f }),
+			TuneUserBots:       clocked(clk, opts.TuneUserBots, func(o *userbots.Options, f func() time.Time) { o.Clock = f }),
+			TuneAuth:           clocked(clk, opts.TuneAuth, func(o *auth.Options, _ func() time.Time) { o.Clock = clk }),
 			TuneBot:            opts.TuneBot,
 			LLMTransport:       upTransport,
-			TuneLLMUpstreams:   opts.TuneLLMUpstreams,
-			TuneBlueprint:      opts.TuneBlueprint,
-			TuneIntake:         opts.TuneIntake,
-			TuneRunner:         opts.TuneRunner,
-			TuneRecords:        opts.TuneRecords,
-			TuneProfiles:       opts.TuneProfiles,
-			TuneEnrich:         opts.TuneEnrich,
-			TuneActions:        opts.TuneActions,
-			TuneImages:         opts.TuneImages,
-			TuneRetention:      opts.TuneRetention,
-			TuneGroupKV:        opts.TuneGroupKV,
+			TuneLLMUpstreams:   clocked(clk, opts.TuneLLMUpstreams, func(o *llmupstreams.Options, f func() time.Time) { o.Clock = f }),
+			TuneBlueprint:      clocked(clk, opts.TuneBlueprint, func(o *blueprint.Options, f func() time.Time) { o.Clock = f }),
+			TuneIntake:         clocked(clk, opts.TuneIntake, func(o *intake.Options, f func() time.Time) { o.Clock = f }),
+			TuneRunner:         clocked(clk, opts.TuneRunner, func(o *runner.Options, f func() time.Time) { o.Clock = f }),
+			TuneRecords:        clocked(clk, opts.TuneRecords, func(o *records.Options, f func() time.Time) { o.Clock = f }),
+			TuneProfiles:       clocked(clk, opts.TuneProfiles, func(o *profiles.Options, f func() time.Time) { o.Clock = f }),
+			TuneEnrich:         clocked(clk, opts.TuneEnrich, func(o *enrich.Options, f func() time.Time) { o.Clock = f }),
+			TuneActions:        clocked(clk, opts.TuneActions, func(o *actions.Options, f func() time.Time) { o.Clock = f }),
+			TuneImages:         clocked(clk, opts.TuneImages, func(o *imagestore.Options, f func() time.Time) { o.Clock = f }),
+			TuneRetention:      clocked(clk, opts.TuneRetention, func(o *retention.Options, f func() time.Time) { o.Clock = f }),
+			TuneGroupKV:        clocked(clk, opts.TuneGroupKV, func(o *groupkv.Options, f func() time.Time) { o.Clock = f }),
 			TuneRecordExports: func(o *recordexports.Options) {
 				o.ScheduleEvery, o.CleanEvery = 24*time.Hour, 24*time.Hour
+				if clk != nil {
+					o.Clock = clk.Now
+				}
 				if opts.TuneRecordExports != nil {
 					opts.TuneRecordExports(o)
 				}
@@ -316,6 +330,11 @@ func StartApp(t *testing.T, opts AppOptions) *AppEnv {
 		}
 	}
 	env.ImagesDir = cfg.Images.Dir
+	var authClock auth.Clock = auth.SystemClock{}
+	if clk != nil {
+		authClock = clk
+	}
+	env.sessions = auth.NewService(auth.Options{DB: db, Redis: rdb, Clock: authClock, RootIDs: cfg.Auth.RootIDs})
 
 	env.NewBrowser = func() *http.Client {
 		jar, _ := cookiejar.New(nil)
@@ -323,6 +342,19 @@ func StartApp(t *testing.T, opts AppOptions) *AppEnv {
 	}
 	env.Client = env.NewBrowser()
 	return env
+}
+
+// clocked puts clk into a service's options before the test's own Tune function runs.
+func clocked[T any](clk *Clock, user func(*T), set func(*T, func() time.Time)) func(*T) {
+	if clk == nil {
+		return user
+	}
+	return func(o *T) {
+		set(o, clk.Now)
+		if user != nil {
+			user(o)
+		}
+	}
 }
 
 func RandomSecretsKey(t *testing.T) string {

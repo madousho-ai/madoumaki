@@ -51,15 +51,13 @@ test:
 	go test ./...
 	pnpm -C web test
 
+# Valkey 默认用进程内 miniredis，可以并行；要测真 Valkey 就设 MADOUMAKI_TEST_VALKEY_URL（先 make valkey）。
+# S3 往返测试只在设了 MADOUMAKI_TEST_S3_ENDPOINT 时跑（先 make s3，地址 http://127.0.0.1:8333）。
 test-integration:
 ifeq ($(DB),postgres)
-	$(MAKE) valkey
-	$(MAKE) s3
-	MADOUMAKI_TEST_S3_ENDPOINT=http://127.0.0.1:8333 scripts/test-pg.sh go test -tags integration ./...
+	scripts/test-pg.sh go test -tags integration ./...
 else ifeq ($(DB),sqlite)
-	$(MAKE) valkey
-	$(MAKE) s3
-	MADOUMAKI_TEST_S3_ENDPOINT=http://127.0.0.1:8333 MADOUMAKI_TEST_DB=sqlite go test -tags integration ./...
+	MADOUMAKI_TEST_DB=sqlite go test -tags integration ./...
 else
 	$(error DB must be sqlite or postgres)
 endif
