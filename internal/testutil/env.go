@@ -76,7 +76,8 @@ type AppOptions struct {
 	NoRecordExports   bool
 	TuneTG            func(*faketg.Server)
 	// ExtraLLMHosts are host:port pairs besides LLM that the LLM transport may dial,
-	// e.g. a second fakellm or a closed port.
+	// e.g. a second fakellm or a closed port. A request through a proxy dials the proxy, so list
+	// the proxy here, not the upstream behind it.
 	ExtraLLMHosts []string
 	// LogWriter receives the app's log output; nil discards it.
 	LogWriter io.Writer
@@ -180,7 +181,7 @@ func StartApp(t *testing.T, opts AppOptions) *AppEnv {
 	if opts.LLM != nil {
 		upHost = opts.LLM.Host()
 	}
-	upTransport := onlyHost{t: t, host: upHost, extra: opts.ExtraLLMHosts, next: http.DefaultTransport}
+	upTransport := dialOnly(t, append([]string{upHost}, opts.ExtraLLMHosts...))
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
@@ -371,6 +372,23 @@ func (o onlyHost) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, fmt.Errorf("outbound request to %s blocked in tests", req.URL.Host)
 	}
 	return o.next.RoundTrip(req)
+}
+
+// The LLM client only applies the Root group proxy to an *http.Transport, so the allowlist sits in
+// DialContext instead of a RoundTripper wrapper; otherwise the proxy path would go untested.
+func dialOnly(t *testing.T, hosts []string) *http.Transport {
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.Proxy = nil
+	var d net.Dialer
+	tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if !slices.Contains(hosts, addr) {
+			t.Errorf("unexpected outbound dial to %s", addr)
+			return nil, fmt.Errorf("outbound dial to %s blocked in tests", addr)
+		}
+		return d.DialContext(ctx, network, addr)
+	}
+	t.Cleanup(tr.CloseIdleConnections)
+	return tr
 }
 
 func (e *AppEnv) WaitRecords(t *testing.T, groupID int64, n int, timeout time.Duration) []store.ExecutionRecord {
