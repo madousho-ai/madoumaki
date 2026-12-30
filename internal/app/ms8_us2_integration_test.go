@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/madousho-ai/madoumaki/internal/blueprint"
 	"github.com/madousho-ai/madoumaki/internal/store"
 )
 
@@ -166,23 +167,23 @@ func TestMS8US2(t *testing.T) {
 	})
 
 	t.Run("结构版本", func(t *testing.T) {
-		v3 := srcRecord("")
-		v3["schema"] = 3
-		p, _ := m8aCheckResult(t, e.checkAt(t, e.gidB, v3))
+		unknown := srcRecord("")
+		unknown["schema"] = blueprint.GraphSchemaVersion + 1
+		p, _ := m8aCheckResult(t, e.checkAt(t, e.gidB, unknown))
 		if got := m8us2Problems(p); !reflect.DeepEqual(got, []string{"graph/schema_unsupported"}) {
-			t.Errorf("check v3 %v", got)
+			t.Errorf("check unknown schema %v", got)
 		}
-		e.saveAt(t, e.gidB, created[1], 1, v3).wantGraphError(t, "save v3", "graph", "schema_unsupported")
+		e.saveAt(t, e.gidB, created[1], 1, unknown).wantGraphError(t, "save unknown schema", "graph", "schema_unsupported")
 		p, keys := m8aCheckResult(t, e.checkAt(t, e.gidB, m8us2V1()))
-		if p.Graph == nil || p.Graph.Schema != 2 || keys["graph"] == nil {
+		if p.Graph == nil || p.Graph.Schema != blueprint.GraphSchemaVersion || keys["graph"] == nil {
 			t.Errorf("check v1 %+v", p)
 		}
 		_, keys = m8aCheckResult(t, e.checkAt(t, e.gidB, srcRecord("")))
 		if _, ok := keys["graph"]; ok {
-			t.Errorf("check v2 has graph key")
+			t.Errorf("check current schema has graph key")
 		}
 		d := e.mustCreateAt(t, e.gidB, map[string]any{"name": "v1", "graph": m8us2V1()})
-		if got, _ := e.getAt(t, e.gidB, d.ID); got.Graph.Schema != 2 {
+		if got, _ := e.getAt(t, e.gidB, d.ID); got.Graph.Schema != blueprint.GraphSchemaVersion {
 			t.Errorf("stored schema %d", got.Graph.Schema)
 		}
 	})

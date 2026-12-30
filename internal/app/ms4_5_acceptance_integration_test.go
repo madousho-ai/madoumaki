@@ -15,6 +15,7 @@ import (
 
 	"github.com/go-telegram/bot/models"
 
+	"github.com/madousho-ai/madoumaki/internal/blueprint"
 	"github.com/madousho-ai/madoumaki/internal/testutil/fakellm"
 	"github.com/madousho-ai/madoumaki/internal/testutil/faketg"
 
@@ -881,13 +882,13 @@ func TestMS45Acceptance(t *testing.T) {
 		for _, n := range g.Nodes {
 			refs = append(refs, n.Ref)
 		}
-		if !slices.Equal(refs, []string{"src", "d1", "r1"}) || msEdges(g) != "e1:src.out>d1.in,e2:d1.out>r1.in,u1:src.message>d1.event" {
+		if !slices.Equal(refs, []string{"src", "d1", "r1"}) || msEdges(g) != "e1:src.out>d1.in,e2:d1.out>r1.in,u1:src.message>d1.event,u2:src.message>r1.event" {
 			t.Fatalf("upgraded graph refs %v edges %s", refs, msEdges(g))
 		}
 		var full map[string]any
 		mustJSON(t, raw, &full)
 		e.bpSave(t, e.owner, id, 2, full).want(t, "saveBlueprintVersion unchanged", http.StatusCreated)
-		if d := e.bpGet(t, e.owner, id); d.CurrentVersion != 3 || d.Graph.Schema != 2 {
+		if d := e.bpGet(t, e.owner, id); d.CurrentVersion != 3 || d.Graph.Schema != blueprint.GraphSchemaVersion {
 			t.Fatalf("after save: %+v", d.bpItemJSON)
 		}
 	})
@@ -899,7 +900,7 @@ func TestMS45Acceptance(t *testing.T) {
 		id := e.msInsertV1(t, "member_join", src, msSchema1(src, d, plRecord("入群")))
 		var g msGraphJSON
 		mustJSON(t, e.msRawGraph(t, id), &g)
-		if msEdges(g) != "e1:src.out>d1.in,e2:d1.out>r1.in,u1:src.member_join>d1.event" {
+		if msEdges(g) != "e1:src.out>d1.in,e2:d1.out>r1.in,u1:src.member_join>d1.event,u2:src.member_join>r1.event" {
 			t.Fatalf("member join edges %s", msEdges(g))
 		}
 	})

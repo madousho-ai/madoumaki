@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/madousho-ai/madoumaki/internal/blueprint"
 	"github.com/madousho-ai/madoumaki/internal/store"
 )
 
@@ -73,7 +74,7 @@ func TestMS8US1(t *testing.T) {
 		for i, it := range f.Blueprints {
 			want := []string{"stop", "continue", "stop"}[i]
 			src := it.Graph.node(t, "src")
-			if it.Name != names[i] || it.Description != "简介"+names[i] || it.OnFailure != want || it.Graph.Schema != 2 || src.Description != "源"+names[i] || src.Position["x"] != 0 {
+			if it.Name != names[i] || it.Description != "简介"+names[i] || it.OnFailure != want || it.Graph.Schema != blueprint.GraphSchemaVersion || src.Description != "源"+names[i] || src.Position["x"] != 0 {
 				t.Errorf("item %d %+v", i, it)
 			}
 		}
