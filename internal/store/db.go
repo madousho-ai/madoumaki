@@ -20,6 +20,21 @@ import (
 const sqliteParams = "_journal_mode=WAL&_busy_timeout=5000&_synchronous=NORMAL&_foreign_keys=on"
 
 func Open(cfg config.Database) (*gorm.DB, error) {
+	db, err := Connect(cfg)
+	if err != nil {
+		return nil, err
+	}
+	if err := Migrate(db); err != nil {
+		if sqlDB, e := db.DB(); e == nil {
+			_ = sqlDB.Close()
+		}
+		return nil, err
+	}
+	return db, nil
+}
+
+// Connect opens the database with the production settings but without migrating or seeding.
+func Connect(cfg config.Database) (*gorm.DB, error) {
 	gcfg := &gorm.Config{
 		SkipDefaultTransaction: true,
 		TranslateError:         true,
@@ -63,20 +78,19 @@ func Open(cfg config.Database) (*gorm.DB, error) {
 		sqlDB.SetMaxIdleConns(5)
 		sqlDB.SetConnMaxLifetime(30 * time.Minute)
 	}
+	return db, nil
+}
+
+func Migrate(db *gorm.DB) error {
 	if err := db.AutoMigrate(&User{}, &Session{}, &Group{}, &GroupAdmin{}, &GroupAllowlistEntry{}, &AdmissionRequest{}, &InstanceSetting{},
 		&LLMUpstream{}, &LLMUpstreamPreset{}, &LLMUpstreamTemplate{}, &GroupLLMUpstream{}, &LLMUpstreamGroupQuota{}, &UsageRecord{},
 		&BlueprintFolder{}, &Blueprint{}, &BlueprintVersion{}, &ExecutionRecord{}, &ActionLog{},
 		&ExecutionRecordLabel{}, &PoolImage{}, &ImageRef{}, &OversizeMark{}, &RecordExport{}, &RecordExportScheduler{},
 		&GroupKVStats{}, &GroupKVKey{}, &GroupKVItem{},
 		&UserBotSeq{}, &UserBot{}, &UserBotChat{}, &UserBotGrant{}, &UserBotBlock{}, &BotRegistrant{}); err != nil {
-		_ = sqlDB.Close()
-		return nil, fmt.Errorf("migrate database: %w", err)
+		return fmt.Errorf("migrate database: %w", err)
 	}
-	if err := seed(db); err != nil {
-		_ = sqlDB.Close()
-		return nil, err
-	}
-	return db, nil
+	return seed(db)
 }
 
 var DefaultTemplates = []LLMUpstreamTemplate{

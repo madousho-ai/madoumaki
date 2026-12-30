@@ -53,10 +53,9 @@ test:
 
 test-integration:
 ifeq ($(DB),postgres)
-	mkdir -p data/valkey data/postgres
-	$(COMPOSE_DEV) --profile pg up -d valkey postgres
+	$(MAKE) valkey
 	$(MAKE) s3
-	MADOUMAKI_TEST_S3_ENDPOINT=http://127.0.0.1:8333 MADOUMAKI_TEST_DB=postgres MADOUMAKI_TEST_PG_DSN='postgres://madoumaki:madoumaki@127.0.0.1:5432/madoumaki?sslmode=disable' go test -tags integration ./...
+	MADOUMAKI_TEST_S3_ENDPOINT=http://127.0.0.1:8333 scripts/test-pg.sh go test -tags integration ./...
 else ifeq ($(DB),sqlite)
 	$(MAKE) valkey
 	$(MAKE) s3
