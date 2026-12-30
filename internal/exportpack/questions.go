@@ -25,8 +25,6 @@ func newGraphCache(get versionGetter) *graphCache {
 	return &graphCache{get: get, graphs: map[int64]*blueprint.Graph{}}
 }
 
-func (c *graphCache) len() int { return len(c.graphs) }
-
 func (c *graphCache) graph(ctx context.Context, groupID, versionID int64) (*blueprint.Graph, error) {
 	if g, ok := c.graphs[versionID]; ok {
 		i := slices.Index(c.order, versionID)
