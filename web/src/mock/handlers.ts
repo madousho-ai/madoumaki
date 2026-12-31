@@ -63,11 +63,20 @@ function problem(status: number, title: string, reason?: string) {
 
 // 演示用的提交只活在这个页面里：每个群一串提交，没提交过的群（fx.EMPTY_GROUP_ID）从空的主蓝图开始
 const commits = new Map<number, fx.MockCommit[]>()
+// 提交 ID 和后端一样全实例自增：群 12 的演示历史占到 HEAD_COMMIT_ID，别的群的那一个初始提交用 10 以下没被占的号
+let lastCommitId = fx.HEAD_COMMIT_ID
+const newCommitId = () => ++lastCommitId
+let lastSeedId = 0
 
 function chain(groupId: number): fx.MockCommit[] {
   let c = commits.get(groupId)
   if (!c) {
-    c = groupId === fx.EMPTY_GROUP_ID ? [] : groupId === fx.GROUP_ID ? hist.demoHistory() : [{ ...fx.firstCommit(), parent: null }]
+    if (groupId === fx.EMPTY_GROUP_ID) c = []
+    else if (groupId === fx.GROUP_ID) c = hist.demoHistory()
+    else {
+      const seed = fx.firstCommit()
+      c = [{ ...seed, ref: { ...seed.ref, id: ++lastSeedId }, parent: null }]
+    }
     commits.set(groupId, c)
   }
   return c
@@ -263,6 +272,7 @@ function checkGraph(graph: Graph, main: boolean, set: Resolved): BlueprintIssues
       const target = set.get(callee)
       if (!target || target.main) errors.push({ location: `nodes/${id}/config/blueprint`, code: 'callee_missing' })
       else if (fx.signature(target.graph).event !== event) errors.push({ location: `nodes/${id}`, code: 'callee_event' })
+      else errors.push(...callInputProblems(id, fx.signature(target.graph).inputs ?? [], n.inputs ?? {}))
       continue
     }
     for (const p of portsOf(n.kind).filter((x) => x.kind === 'data_in')) {
@@ -286,6 +296,14 @@ function checkGraph(graph: Graph, main: boolean, set: Resolved): BlueprintIssues
   }
   if (main) warnings.push(...unfiltered(nodes, graph.edges ?? []))
   return { errors, warnings, node_events: events, scope: graphScope(graph, protocolOf) }
+}
+
+// 照后端 bindCallInputs 的前两条：缺必填、多出来的；值本身对不对只在后端
+function callInputProblems(id: string, declared: readonly { id: string; name: string; required: boolean }[], inputs: Record<string, unknown>): BlueprintProblem[] {
+  const out: BlueprintProblem[] = []
+  for (const p of declared) if (p.required && !(p.id in inputs)) out.push({ location: `nodes/${id}/inputs/${p.id}`, code: 'input_required', param: p.name })
+  for (const k of Object.keys(inputs).sort()) if (!declared.some((p) => p.id === k)) out.push({ location: `nodes/${id}/inputs/${k}`, code: 'input_unknown' })
+  return out
 }
 
 const FILTERS = new Set(['condition', 'quick_condition', 'switch'])
@@ -364,10 +382,15 @@ function nameProblems(set: Resolved): Map<string, BlueprintProblem[]> {
 }
 
 // 后端只对这次改到的子蓝图报 uncalled；子蓝图数只拦新建的
-function checkSet(set: Resolved, folders: Record<string, string>, changed: readonly string[] = [], baseKeys: ReadonlySet<string> = new Set()): Record<string, BlueprintIssues> {
-  const out = Object.fromEntries([...set].map(([k, b]) => [k, checkGraph(b.graph, b.main, set)]))
-  for (const [k, b] of set) if (b.folder !== null && !(b.folder in folders)) out[k].errors = [...(out[k].errors ?? []), { location: 'folder', code: 'folder_missing' }]
-  for (const [k, ps] of nameProblems(set)) out[k].errors = [...(out[k].errors ?? []), ...ps]
+// graphKeys 照后端 ValidateSet 的范围：只查这些蓝图和主蓝图的图；别的子蓝图只出签名，只查名字，没问题就不出现在结果里。
+// 不给 graphKeys 就全查（试跑按它自己的范围拦）
+function checkSet(set: Resolved, folders: Record<string, string>, changed: readonly string[] = [], baseKeys: ReadonlySet<string> = new Set(), graphKeys?: readonly string[]): Record<string, BlueprintIssues> {
+  const full = (k: string) => !graphKeys || k === 'main' || graphKeys.includes(k)
+  const out: Record<string, BlueprintIssues> = Object.fromEntries([...set].filter(([k]) => full(k)).map(([k, b]) => [k, checkGraph(b.graph, b.main, set)]))
+  const meta = (k: string): BlueprintIssues => (out[k] ??= { errors: [], warnings: [], node_events: {}, scope: {} })
+  // 没发来的蓝图，后端解析时已经把它们从不存在的文件夹里挪出来了
+  for (const [k, b] of set) if (full(k) && b.folder !== null && !(b.folder in folders)) out[k].errors = [...(out[k].errors ?? []), { location: 'folder', code: 'folder_missing' }]
+  for (const [k, ps] of nameProblems(set)) meta(k).errors = [...(meta(k).errors ?? []), ...ps]
   if ('main' in out) out.main.errors = [...(out.main.errors ?? []), ...folderProblems(folders)]
   const called = calledKeys(set)
   for (const k of changed) if (k in out && !set.get(k)?.main && !called.has(k)) out[k].warnings = [...(out[k].warnings ?? []), { location: 'graph', code: 'uncalled' }]
@@ -376,7 +399,7 @@ function checkSet(set: Resolved, folders: Record<string, string>, changed: reado
   return out
 }
 
-// 已提交的「旧的举报处理」本身带着错误，用来演示检查结果；提交和试跑只拦这次改到的蓝图，否则这个群永远提交不了
+// 试跑用：已提交的「旧的举报处理」本身带着错误，试跑只拦这次改到的蓝图，否则这个群永远试跑不了。
 // 名字和文件夹的问题不看这次改了哪张：图没变的蓝图后端也查
 function rejects(issues: Record<string, BlueprintIssues>, keys: readonly string[]): boolean {
   const folderIssue = (p: BlueprintProblem) => p.location === 'name' || p.location === 'folder' || p.location === 'folders' || p.location.startsWith('folders/')
@@ -445,7 +468,7 @@ function evtGot(prop: string, reply: boolean) {
 }
 
 // 只沿第一条出线走（「失败」除外）；节点各自的结果（决策、动作）不算，只列步骤和数据输入
-function walkSub(graph: Graph, frameInputs: NonNullable<Frame['inputs']>, ids: Map<string, string>, reply: boolean): Step[] {
+function walkSub(graph: Graph, frameInputs: NonNullable<Frame['inputs']>, reply: boolean): Step[] {
   const nodes = new Map((graph.nodes ?? []).map((n) => [n.id ?? '', n]))
   const edges = graph.edges ?? []
   const out: Step[] = []
@@ -458,7 +481,7 @@ function walkSub(graph: Graph, frameInputs: NonNullable<Frame['inputs']>, ids: M
     const edge: NonNullable<Graph['edges']>[number] | undefined = edges.find((e) => e.from === id && e.port !== 'failed')
     const inputs: NonNullable<Step['inputs']> = {}
     for (const [name, v] of Object.entries(at.inputs ?? {})) {
-      if (v.ref?.startsWith('input.')) inputs[name] = { ref: v.ref, got: frameInputs[ids.get(v.ref.slice(6)) ?? ''] ?? {} }
+      if (v.ref?.startsWith('input.')) inputs[name] = { ref: v.ref, got: frameInputs[v.ref.slice(6)] ?? {} }
       else if (v.ref?.startsWith('evt.')) inputs[name] = { ref: v.ref, got: evtGot(v.ref.slice(4), reply) }
       else if (v.ref) inputs[name] = { ref: v.ref, got: { snapshot: 'message' } }
       else inputs[name] = { const: v.const, got: { value: v.const } }
@@ -482,11 +505,9 @@ function dryRunSub(groupId: number, body: DryRunInputBody, key: string, graph: G
   const baseBp = chain(groupId).find((c) => c.ref.id === body.base)?.blueprints.find((b) => b.key === key)
   const blueprint = { id: baseBp?.id ?? 0, key, name, version: key in body.blueprints || !baseBp ? 0 : baseBp.version }
   const frameInputs: NonNullable<Frame['inputs']> = {}
-  const ids = new Map<string, string>()
   const base = sig.event === 'join_request' ? fx.JOIN_DRY_RUN : fx.KV_DRY_RUN
   const run = { ...base, error: undefined, commit: body.base, event: sig.event, labels: [], recorded: [], profiles: [] }
   for (const p of sig.inputs ?? []) {
-    ids.set(p.id, p.name)
     const v = inputs[p.id] as Input | undefined
     if (v?.ref !== undefined) {
       const got = evtGot(v.ref.slice(4), reply)
@@ -495,7 +516,7 @@ function dryRunSub(groupId: number, body: DryRunInputBody, key: string, graph: G
     } else if (v?.const !== undefined) frameInputs[p.name] = { value: v.const }
     else frameInputs[p.name] = p.default === undefined ? { nil: true } : { value: p.default }
   }
-  const steps = walkSub(graph, frameInputs, ids, reply)
+  const steps = walkSub(graph, frameInputs, reply)
   const recorded = steps.filter((st) => st.kind === 'record_sink').map((st) => ({ blueprint: key, node: st.node_id }))
   return HttpResponse.json({ trace: { ...run, outcome: 'ok', recorded, main: { blueprint, inputs: frameInputs, steps } } })
 }
@@ -670,7 +691,7 @@ function handlerParts() {
         return h ? h.version !== b.version || h.name !== b.name || h.folder !== b.folder : true
       }
       const changed = [...blueprints.filter(moved).map((b) => b.key), ...[...before.keys()].filter((k) => !old.blueprints.some((b) => b.key === k))]
-      const ref = { id: head.ref.id + 1, changed, committed_by: fx.ME_REF, created_at: new Date().toISOString() }
+      const ref = { id: newCommitId(), changed, committed_by: fx.ME_REF, created_at: new Date().toISOString() }
       list.push({ ref, blueprints, folders: old.folders, parent: head.ref.id, kind: 'restore', message: '', restored_from: old.ref.id })
       return HttpResponse.json({ commit: ref, issues: {}, turned_off: {} }, { status: 201 })
     }),
@@ -719,7 +740,7 @@ function handlerParts() {
       const set = resolve(groupId, body)
       if (!set) return problem(410, 'Gone', 'base_gone')
       const head = headOf(groupId)
-      return HttpResponse.json({ blueprints: checkSet(set, body.folders, changedOf(body), baseKeysOf(groupId, body)), ...(head ? { head: head.ref } : {}) })
+      return HttpResponse.json({ blueprints: checkSet(set, body.folders, changedOf(body), baseKeysOf(groupId, body), Object.keys(body.blueprints)), ...(head ? { head: head.ref } : {}) })
     }),
     pick.commitBlueprints(async ({ params, request }) => {
       const groupId = id(params, 'group_id')
@@ -730,7 +751,7 @@ function handlerParts() {
       const set = resolve(groupId, body)
       if (!set) return problem(410, 'Gone', 'base_gone')
       const demo = head?.ref.id === body.base && !mergeDemoFired.has(groupId) ? mergeDemoOf(body) : null
-      const merged = demo === null || head === null ? null : mergeDemo(demo, head, body)
+      const merged = demo === null || head === null ? null : mergeDemo(demo, head, body, newCommitId)
       if (merged) {
         mergeDemoFired.add(groupId)
         chain(groupId).push(merged.commit)
@@ -739,8 +760,11 @@ function handlerParts() {
       // 不做三方合并：基础不是最新时（演示之外）当作合不上，只给 ErrorModel；前端的 mergeConflictOf 认不出，按一般的冲突提示
       if (body.base !== (head?.ref.id ?? null)) return problem(409, 'Conflict', 'conflict')
       const touched = changedOf(body)
-      const issues = checkSet(set, body.folders, touched, baseKeysOf(groupId, body))
-      if (rejects(issues, blocking(touched))) {
+      // 提交前后端先把图没变的蓝图换回基础的版本（reuseVersions），它们也就只查名字
+      const baseBps = new Map((chain(groupId).find((c) => c.ref.id === body.base)?.blueprints ?? []).map((b) => [b.key, b]))
+      const graphKeys = Object.entries(body.blueprints).filter(([k, b]) => JSON.stringify(baseBps.get(k)?.graph) !== JSON.stringify(b.graph)).map(([k]) => k)
+      const issues = checkSet(set, body.folders, touched, baseKeysOf(groupId, body), graphKeys)
+      if (Object.values(issues).some((i) => i.errors?.length)) {
         return HttpResponse.json({ title: 'Unprocessable Entity', status: 422, issues }, { status: 422, headers: { 'X-Madoumaki-Reason': 'graph_invalid' } })
       }
       const before = new Map((head?.blueprints ?? []).map((b) => [b.key, b]))
@@ -754,7 +778,7 @@ function handlerParts() {
       if (head && !changed.length && !gone.length && JSON.stringify(folders) === JSON.stringify(head.folders)) {
         return HttpResponse.json({ issues: warningsOnly, turned_off: {} })
       }
-      const nextId = (head?.ref.id ?? fx.HEAD_COMMIT_ID - 1) + 1
+      const nextId = newCommitId()
       let fresh = Math.max(fx.BLUEPRINT_ID, ...(head?.blueprints ?? []).map((b) => b.id))
       // 名字、文件夹不进版本：只改了它们的蓝图算进 changed，版本照旧
       const blueprints: CommittedBlueprint[] = [...set].map(([k, b]) => {

@@ -1260,6 +1260,7 @@ const en: Widen<typeof zhCN> = {
     mergedErrors: '{name} committed first; merged into your workspace, but it fails the check',
   },
   blueprintCommit: {
+    errorsHere: 'Not committed: this blueprint has {n} structure error. Fix it, then commit again. | Not committed: this blueprint has {n} structure errors. Fix them, then commit again.',
     rateLimited: 'Checking too often; wait a few seconds before committing',
     whereNode: 'node “{name}”',
     whereFolder: 'Folder {name}',

@@ -555,6 +555,7 @@ function switchStep(over: Partial<Step>): Step {
 }
 
 export const SWITCH_ELSE = switchStep({
+  branch: 'else',
   evals: [
     { branch: 'b_help', value: false, reads: [textRead('加我领福利 速来')] },
     { branch: 'b_report', value: false, reads: [textRead('加我领福利 速来')] },

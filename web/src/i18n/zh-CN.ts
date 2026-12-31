@@ -1256,6 +1256,7 @@ export default {
     mergedErrors: '{name} 先提交过，已合进你的工作区；合并后的检查没通过，改好再提交',
   },
   blueprintCommit: {
+    errorsHere: '提交没有成功：这张蓝图上有 {n} 处结构错误，改好以后再提交。',
     rateLimited: '检查太频繁，稍等几秒再提交',
     whereNode: '节点「{name}」',
     whereFolder: '文件夹「{name}」',

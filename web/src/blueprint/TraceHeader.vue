@@ -5,6 +5,7 @@ import type { Enrichment, Graph, Trace } from '../api/gen/types.gen'
 import { dateTimeSeconds } from '../format'
 import AppIcon from '../components/AppIcon.vue'
 import TraceProfiles from './TraceProfiles.vue'
+import { startInputs } from './workspace'
 import { failedAt, formatMs, KEPT_TONE, MAIN_FRAME, OUTCOME_TONE, RECORDED_TONE, useTraceText, walkTrace } from './trace'
 
 const props = defineProps<{ trace: Trace; graph: Graph | null | undefined; graphs?: Record<string, Graph | null | undefined>; profiles?: boolean; jumpFailed?: boolean }>()
@@ -30,6 +31,16 @@ const verdictIcon = computed(() => {
   return recorded.value ? 'record' : 'check'
 })
 const recordWriteFailed = computed(() => props.trace.error?.reason === 'record_write')
+// 没走到任何节点就失败（试跑子蓝图时必填输入读到空）：原因只在整次执行的 error 上，没有失败的步骤可指。
+// nil_input 的 reason 是子蓝图的输入 ID，换成开始节点里的输入名
+const traceFailure = computed(() => {
+  const e = props.trace.error
+  if (!e || failed.value?.error || recordWriteFailed.value) return ''
+  if (e.category !== 'nil_input') return text.failure(e)
+  const graph = props.graphs?.[props.trace.main.blueprint.key] ?? props.graph ?? undefined
+  const name = startInputs(graph)?.find((x) => x.id === e.reason)?.name || e.reason
+  return `${text.category(e.category)} · ${name}`
+})
 const ENRICH_ITEMS: (keyof Enrichment)[] = ['references', 'public_pages', 'images', 'personal_channel']
 const ENRICH_TONE: Record<string, string> = { on: 'tone-good', off: '', not_granted: 'tone-warning' }
 const enrichment = computed(() => {
@@ -96,6 +107,11 @@ const commitText = computed(() => {
           class="tv-verdict-sub"
           data-testid="trace-failed-at"
         >{{ failedWhere }} · {{ text.stepFailure(failed) }}</span>
+        <span
+          v-else-if="traceFailure"
+          class="tv-verdict-sub"
+          data-testid="trace-failure"
+        >{{ traceFailure }}</span>
         <span
           v-if="recorded"
           class="tv-verdict-sub"

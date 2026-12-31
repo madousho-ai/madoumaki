@@ -2,13 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { defineComponent, h, ref } from 'vue'
-import { createMemoryHistory, createRouter } from 'vue-router'
+import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-router'
 import { i18n } from '../i18n'
 import { groupKey } from '../composables/useGroup'
 import type { BlueprintIssues, BlueprintList, GroupBody } from '../api/gen/types.gen'
 import { useWorkspaceStore } from '../blueprint/workspace'
 import GroupBlueprintsPage from './GroupBlueprintsPage.vue'
-import { usePresenceStore } from '../blueprint/presence'
+import { PRESENCE_SOON_MS, usePresenceStore } from '../blueprint/presence'
+import { router as appRouter } from '../router'
 import { useAuthStore } from '../stores/auth'
 import type { MeBody } from '../api/gen/types.gen'
 
@@ -524,5 +525,101 @@ describe('GroupBlueprintsPage: who is editing (US5)', () => {
     await flushPromises()
     expect(sent()).toEqual([])
     expect(wrapper.find('[data-testid="presence-bar"]').exists()).toBe(false)
+  })
+})
+
+// 子蓝图的地址曾经指向光秃秃的编辑器：没有树、状态条、正在编辑和历史。这里走 router.ts 里真的路由表，
+// 只把要请求群资料的两层布局换成直接渲染 RouterView 的替身
+describe('GroupBlueprintsPage under the app routes', () => {
+  const GRAPH = { schema: 4, nodes: [], edges: [] }
+  const WELCOME = { id: 11, key: 'kwel001', name: 'Welcome', is_main: false, folder: null, description: '', debug_until: null, signature: { event: 'member_join', inputs: [] }, version: 2 }
+  const Outlet = defineComponent({ setup: () => () => h(RouterView) })
+
+  const sent = () => api.reportBlueprintPresence.mock.calls.map((c) => (c[0] as { body: { open: string; dirty: string[] } }).body)
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    i18n.global.locale.value = 'en'
+    vi.useFakeTimers({ now: NOW, toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    for (const fn of Object.values(api)) fn.mockReset()
+    for (const fn of Object.values(api)) fn.mockResolvedValue(res({ items: [] }))
+    api.reportBlueprintPresence.mockResolvedValue(res({ editors: [{ user: { telegram_id: 2, display_name: 'Bob' }, tab: 'tb1', open: 'main', dirty: [], at: '2026-12-19T10:00:00Z' }] }))
+    useAuthStore().me = { telegram_id: 7 } as MeBody
+    const ws = useWorkspaceStore()
+    ws.groupId = 12
+    ws.list = { ...LIST, blueprints: [...(LIST.blueprints ?? []), WELCOME] }
+    ws.committed = { main: { name: 'main', folder: null, graph: GRAPH }, k3f9a2: { name: 'Ad check', folder: null, graph: GRAPH }, kwel001: { name: 'Welcome', folder: null, graph: GRAPH } }
+    ws.head = { id: 31, changed: ['main'], committed_by: { telegram_id: 111, display_name: 'Alice' }, created_at: '2026-12-19T09:00:00Z' }
+    ws.base = 31
+    ws.status = 'ready'
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  async function mountApp(path: string) {
+    const router = createRouter({ history: createMemoryHistory(), routes: appRouter.options.routes })
+    await router.push(path)
+    const wrapper = mount(Outlet, {
+      global: {
+        plugins: [i18n, router],
+        stubs: { AdminLayout: Outlet, GroupLayout: Outlet, BlueprintEditorPage: EditorStub, HistoryPanel: HistoryStub },
+        provide: { [groupKey as symbol]: { group: ref(group(['group.blueprints.manage'])), setGroup: vi.fn(), reload: vi.fn() } },
+      },
+    })
+    await flushPromises()
+    return { wrapper, router }
+  }
+
+  async function go(router: Router, path: string) {
+    await router.push(path)
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(PRESENCE_SOON_MS)
+  }
+
+  it('shows the folder tree, the workspace bar, who is editing and the history around a sub blueprint', async () => {
+    const { wrapper } = await mountApp('/groups/12/blueprints/k3f9a2')
+    expect(wrapper.get('[data-testid="editor"]').attributes('data-key')).toBe('k3f9a2')
+    expect(wrapper.get('[data-testid="tree-link-k3f9a2"]').attributes('aria-current')).toBe('page')
+    expect(wrapper.find('[data-testid="workspace-bar"]').exists()).toBe(true)
+    expect(wrapper.findAll('[data-testid^="presence-editor-"]').map((e) => e.attributes('data-testid'))).toEqual(['presence-editor-2'])
+    await wrapper.get('[data-testid="open-history"]').trigger('click')
+    expect(wrapper.get('[data-testid="history-panel"]').attributes('data-show')).toBe('true')
+  })
+
+  it('keeps one shell while going from the main blueprint to two sub blueprints and back, and reports the one open', async () => {
+    const { wrapper, router } = await mountApp('/groups/12/blueprints')
+    await wrapper.get('[data-testid="open-history"]').trigger('click')
+    const tree = wrapper.get('[data-testid="folder-tree"]').element
+    const opened: string[] = []
+    for (const [path, key] of [
+      ['/groups/12/blueprints/k3f9a2', 'k3f9a2'],
+      ['/groups/12/blueprints/kwel001', 'kwel001'],
+      ['/groups/12/blueprints', 'main'],
+    ]) {
+      await go(router, path)
+      opened.push(wrapper.get('[data-testid="editor"]').attributes('data-key')!)
+      expect(wrapper.get(`[data-testid="tree-link-${key}"]`).attributes('aria-current')).toBe('page')
+    }
+    expect(opened).toEqual(['k3f9a2', 'kwel001', 'main'])
+    expect(sent().map((b) => b.open)).toEqual(['main', 'k3f9a2', 'kwel001', 'main'])
+    expect(wrapper.get('[data-testid="folder-tree"]').element).toBe(tree)
+    expect(wrapper.get('[data-testid="history-panel"]').attributes('data-show')).toBe('true')
+    expect(api.listFailedTraces).toHaveBeenCalledTimes(1)
+  })
+
+  it('turns a blueprint ID in the address into its key for the tree, the editor and the report', async () => {
+    const { wrapper } = await mountApp('/groups/12/blueprints/9')
+    expect(wrapper.get('[data-testid="tree-link-k3f9a2"]').attributes('aria-current')).toBe('page')
+    expect(wrapper.get('[data-testid="tree-link-main"]').attributes('aria-current')).toBeUndefined()
+    expect(wrapper.get('[data-testid="editor"]').attributes('data-key')).toBe('k3f9a2')
+    expect(sent()).toEqual([{ tab: usePresenceStore().tab, open: 'k3f9a2', dirty: [] }])
+  })
+
+  it('says two blueprints are uncommitted on a sub blueprint page too', async () => {
+    const ws = useWorkspaceStore()
+    ws.blueprints = { main: { name: 'main', folder: null, graph: { ...GRAPH, nodes: [] } }, k3f9a2: { name: 'Ad check 2', folder: null, graph: GRAPH } }
+    const { wrapper } = await mountApp('/groups/12/blueprints/kwel001')
+    expect(wrapper.get('[data-testid="workspace-pending"] strong').text()).toBe('2 blueprints have uncommitted changes')
   })
 })

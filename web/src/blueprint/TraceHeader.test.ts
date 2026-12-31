@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { enableAutoUnmount, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { i18n } from '../i18n'
-import type { Trace } from '../api/gen/types.gen'
+import type { Graph, Step, Trace } from '../api/gen/types.gen'
 import TraceHeader from './TraceHeader.vue'
 import TraceView from './TraceView.vue'
 import { PATHS } from '../components/icons'
@@ -156,5 +156,61 @@ describe('TraceHeader commit and failures in sub blueprints', () => {
     const w = header(nestedTrace())
     expect(w.find('[data-testid="trace-failed-at"]').exists()).toBe(false)
     expect(w.find('[data-testid="trace-show-failed"]').exists()).toBe(false)
+  })
+})
+
+// 试跑子蓝图时必填输入读到空：没有走到任何节点，原因只在整次执行的 error 上
+describe('TraceHeader failure without a failed step', () => {
+  beforeEach(() => {
+    i18n.global.locale.value = 'en'
+  })
+
+  const SUB_GRAPH = {
+    schema: 4,
+    nodes: [{ id: 'start', kind: 'start', ref: '', pos: [0, 0], config: { event: 'message', inputs: [{ id: 'i_msg', name: '消息', type: 'message', required: true }], enrich: {} } }],
+    edges: [],
+  } as unknown as Graph
+  const dryRun = (error: Trace['error'], steps: Step[] = []) =>
+    trace({ outcome: 'failed', dry_run: true, workspace: true, trigger: 'dry_run', blueprint: SUB_BLUEPRINT, steps, error })
+  const header = (tr: Trace, graph: Graph | null = SUB_GRAPH) => mount(TraceHeader, { props: { trace: tr, graph }, global: { plugins: [i18n] } })
+
+  it('names the sub blueprint input that read nil, by the name its start node gives it', () => {
+    const w = header(dryRun({ category: 'nil_input', reason: 'i_msg' }))
+    expect(w.get('[data-testid="trace-failure"]').text()).toBe('Data input is nil · 消息')
+  })
+
+  it('names the sub blueprint input of the graphs map before the single graph', () => {
+    const w = mount(TraceHeader, { props: { trace: dryRun({ category: 'nil_input', reason: 'i_msg' }), graph: null, graphs: { [SUB_BLUEPRINT.key]: SUB_GRAPH } }, global: { plugins: [i18n] } })
+    expect(w.get('[data-testid="trace-failure"]').text()).toBe('Data input is nil · 消息')
+  })
+
+  it('falls back to the input ID when the graph has no such input or is not loaded', () => {
+    expect(header(dryRun({ category: 'nil_input', reason: 'i_gone' })).get('[data-testid="trace-failure"]').text()).toBe('Data input is nil · i_gone')
+    expect(header(dryRun({ category: 'nil_input', reason: 'i_msg' }), null).get('[data-testid="trace-failure"]').text()).toBe('Data input is nil · i_msg')
+  })
+
+  it('says any other failure with the usual failure text', () => {
+    expect(header(dryRun({ category: 'upstream', reason: 'invalid_key' })).get('[data-testid="trace-failure"]').text()).toBe('LLM upstream error · Invalid key')
+  })
+
+  it('says it in Chinese', () => {
+    i18n.global.locale.value = 'zh-CN'
+    expect(header(dryRun({ category: 'nil_input', reason: 'i_msg' })).get('[data-testid="trace-failure"]').text()).toBe('数据输入为空 · 消息')
+  })
+
+  it('shows only the failed step when there is one', () => {
+    const w = header(dryRun({ category: 'upstream', reason: 'invalid_key' }, [sourceStep(), step('k1', 'decision', { name: '金钱', status: 'failed', port: null, error: NESTED_ERROR })]))
+    expect(w.get('[data-testid="trace-failed-at"]').text()).toBe('金钱 · LLM upstream error · Invalid key')
+    expect(w.find('[data-testid="trace-failure"]').exists()).toBe(false)
+  })
+
+  it('leaves a failed record write to its own notice', () => {
+    const w = header(trace({ outcome: 'ok', error: { category: 'internal', reason: 'record_write' } }))
+    expect(w.find('[data-testid="trace-record-write"]').exists()).toBe(true)
+    expect(w.find('[data-testid="trace-failure"]').exists()).toBe(false)
+  })
+
+  it('shows nothing when the execution has no error', () => {
+    expect(header(dryRun(undefined)).find('[data-testid="trace-failure"]').exists()).toBe(false)
   })
 })

@@ -3,7 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import type { Bundle, Graph, MergeConflictError } from '../api/gen/types.gen'
 import { conflictValue, mergeConflictOf } from '../blueprint/workspace'
 import { MERGE_DEMO_NAMES } from './merge'
-import { AD_BLUEPRINT_ID, AD_SUB_KEY, BLUEPRINT_ID, BROKEN_SUB_KEY, FOLDER_LIMIT, UNCALLED_SUB_KEY, blueprintList, firstCommit, BYPASS_UNAVAILABLE_GROUP_ID, KV_HIDDEN_GROUP_ID, CALL_NODE_ID, GROUP_ID, HEAD_COMMIT_ID, JOIN_RECORD_ID, ME, PRESENCE_NEW_SUB_KEY, PRESENCE_SELF_TAB, PRESENCE_UNAVAILABLE_GROUP_ID, MAIN_GRAPH, QUICK_NODE_ID, SWITCH_NODE_ID } from './fixtures'
+import { EMPTY_GROUP_ID, SWITCH_ELSE, AD_BLUEPRINT_ID, AD_SUB_KEY, BLUEPRINT_ID, BROKEN_SUB_KEY, FOLDER_LIMIT, UNCALLED_SUB_KEY, blueprintList, firstCommit, BYPASS_UNAVAILABLE_GROUP_ID, KV_HIDDEN_GROUP_ID, CALL_NODE_ID, GROUP_ID, HEAD_COMMIT_ID, JOIN_RECORD_ID, ME, PRESENCE_NEW_SUB_KEY, PRESENCE_SELF_TAB, PRESENCE_UNAVAILABLE_GROUP_ID, MAIN_GRAPH, QUICK_NODE_ID, SWITCH_NODE_ID } from './fixtures'
 import { buildHandlers, fakedOperations, REFUSAL_NAMES } from './handlers'
 import { FIRST_COMMIT_ID, GC_BEFORE, GONE_COMMIT_ID, RESTORE_INVALID_COMMIT_ID, RESTORED_FROM_ID } from './history'
 import { STATIC } from './static'
@@ -331,7 +331,7 @@ describe('mock execution chains, records and dry runs (US6)', () => {
   })
 
   const dry = (over: object) => post('blueprint-dry-run', { base: HEAD_COMMIT_ID, blueprints: {}, deleted: [], folders: { f1: '反垃圾' }, sample: { record_id: 1001 }, target: 'main', ...over })
-  type Dry = { trace: { workspace: boolean; outcome: string; error?: { category: string }; main: { blueprint: { key: string; version: number }; steps: { kind: string; call?: { end: string } }[] } } }
+  type Dry = { trace: { workspace: boolean; outcome: string; error?: { category: string; reason?: string }; main: { blueprint: { key: string; version: number }; steps: { kind: string; call?: { end: string } }[] } } }
   const filled = { i_msg: { ref: 'evt.message' }, i_who: { ref: 'evt.sender' } }
 
   it('dry-runs a sub blueprint alone from its start node, and the main one with the bypass as it is', async () => {
@@ -351,7 +351,8 @@ describe('mock execution chains, records and dry runs (US6)', () => {
     expect((await reason(await dry({ target: AD_SUB_KEY, inputs: filled, sample: { record_id: JOIN_RECORD_ID } }))).slice(0, 2)).toEqual([422, 'sample_invalid'])
     const nil = await dry({ target: AD_SUB_KEY, inputs: { ...filled, i_msg: { ref: 'evt.reply_message' } } })
     const t = (await json<Dry>(nil)).trace
-    expect([nil.status, t.outcome, t.error?.category]).toEqual([200, 'failed', 'nil_input'])
+    // 和后端 dryRunSub 一样：读不到就不进子蓝图，帧里没有步骤，原因是输入 ID
+    expect([nil.status, t.outcome, t.error, t.main.blueprint.key, t.main.steps]).toEqual([200, 'failed', { category: 'nil_input', reason: 'i_msg' }, AD_SUB_KEY, []])
   })
 })
 
@@ -402,7 +403,8 @@ describe('mock folders (US7)', () => {
     const ad = (await json<{ blueprints: { key: string; name: string; graph: object }[] }>(await fetch(url(`blueprint-commits/${String(HEAD_COMMIT_ID)}`)))).blueprints.find((b) => b.key === AD_SUB_KEY)
     const sent = await check({ f2: '欢迎' }, { [AD_SUB_KEY]: { name: ad?.name, folder: 'f1', graph: ad?.graph } })
     expect(sent[AD_SUB_KEY].errors).toEqual([{ location: 'folder', code: 'folder_missing' }])
-    expect((await check({ f2: '欢迎' }))[AD_SUB_KEY].errors).toEqual([])
+    // 没发来、也没有名字问题的子蓝图不在结果里（后端 ValidateSet 的范围）
+    expect((await check({ f2: '欢迎' }))[AD_SUB_KEY]).toBeUndefined()
   })
 
   it('takes the default names of a new sub blueprint and folder, and refuses names with whitespace', async () => {
@@ -667,5 +669,117 @@ describe('mock bundle export / import (US8)', () => {
     expect(r.status).toBe(201)
     expect((await preview({ bundle_id: 'b1' })).imported).toMatchObject([{ bundle_key: 'orig', key: 'kx', name: '导入的' }])
     expect((await preview({ bundle_id: 'b1', keys: ['other'] })).imported).toEqual([])
+  })
+})
+
+describe('mock step data, commit IDs and call inputs', () => {
+  const server = setupServer()
+  beforeEach(async () => {
+    vi.resetModules()
+    const fresh = await import('./handlers')
+    server.resetHandlers(...fresh.buildHandlers())
+  })
+  beforeAll(() => {
+    server.listen()
+  })
+  afterAll(() => {
+    server.close()
+  })
+  const send = (group: number, path: string, body: object) =>
+    fetch(`${location.origin}/api/groups/${String(group)}/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+
+  it('gives every switch step that went on the branch it took, else included', () => {
+    const steps: { kind?: string; status?: string; port?: string | null; branch?: string }[] = []
+    const walk = (v: unknown) => {
+      if (Array.isArray(v)) v.forEach(walk)
+      else if (v && typeof v === 'object') {
+        const o = v as Record<string, unknown>
+        if (o.kind === 'switch' && 'node_id' in o) steps.push(o)
+        Object.values(o).forEach(walk)
+      }
+    }
+    walk([TRACES, RECORD_DETAILS, SWITCH_ELSE])
+    expect(steps.length).toBeGreaterThan(0)
+    for (const st of steps) expect(st.status === 'ok' ? st.branch : (st.branch ?? null)).toBe(st.status === 'ok' ? st.port : null)
+  })
+
+  it('numbers commits across groups, so a first commit never takes an ID another group has', async () => {
+    const r = await send(EMPTY_GROUP_ID, 'blueprint-commits', { base: null, blueprints: {}, deleted: [], folders: { f1: '新的' }, message: '' })
+    expect(r.status).toBe(201)
+    const first = ((await r.json()) as { commit: { id: number } }).commit.id
+    expect(first).toBe(HEAD_COMMIT_ID + 1)
+    const again = await send(GROUP_ID, 'blueprint-commits', { base: HEAD_COMMIT_ID, blueprints: {}, deleted: [], folders: { f1: '反广告', f2: '欢迎' }, message: '' })
+    expect(((await again.json()) as { commit: { id: number } }).commit.id).toBe(first + 1)
+    const other = (await (await fetch(`${location.origin}/api/groups/13/blueprint-commits?limit=1`)).json()) as { items: { id: number }[] }
+    expect(other.items[0].id).toBeLessThan(FIRST_COMMIT_ID)
+  })
+
+  it('reports a required plain input the call node does not fill, and one the callee no longer has', async () => {
+    const { firstCommit: fc } = await import('./fixtures')
+    const ad = fc().blueprints.find((b) => b.key === AD_SUB_KEY)
+    if (!ad) throw new Error('no ad sub')
+    const graph = structuredClone(ad.graph)
+    const start = graph.nodes?.find((n) => n.kind === 'start') as { config: { inputs: { id: string; name: string; required: boolean }[] } } | undefined
+    if (!start) throw new Error('no start')
+    start.config.inputs = [...start.config.inputs.filter((p) => p.id !== 'i_thr'), { id: 'i_new', name: '新输入', type: 'text', required: true, help: '' } as never]
+    const body = { base: HEAD_COMMIT_ID, blueprints: { [AD_SUB_KEY]: { name: ad.name, folder: ad.folder, graph } }, deleted: [], folders: { f1: '反垃圾', f2: '欢迎' }, message: '' }
+    const check = (await (await send(GROUP_ID, 'blueprint-check', body)).json()) as { blueprints: Record<string, { errors: { location: string; code: string; param?: string }[] }> }
+    expect(check.blueprints.main.errors).toEqual([
+      { location: `nodes/${CALL_NODE_ID}/inputs/i_new`, code: 'input_required', param: '新输入' },
+      { location: `nodes/${CALL_NODE_ID}/inputs/i_thr`, code: 'input_unknown' },
+    ])
+    const r = await send(GROUP_ID, 'blueprint-commits', body)
+    expect([r.status, r.headers.get('X-Madoumaki-Reason')]).toEqual([422, 'graph_invalid'])
+  })
+})
+
+describe('mock check and commit scope (ValidateSet)', () => {
+  const server = setupServer()
+  beforeEach(async () => {
+    vi.resetModules()
+    const fresh = await import('./handlers')
+    server.resetHandlers(...fresh.buildHandlers())
+  })
+  beforeAll(() => {
+    server.listen()
+  })
+  afterAll(() => {
+    server.close()
+  })
+  type Issues = Record<string, { errors?: { location: string; code: string }[] }>
+  const send = (path: string, body: object) =>
+    fetch(`${location.origin}/api/groups/${String(GROUP_ID)}/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  const FOLDERS = { f1: '反垃圾', f2: '欢迎' }
+  const adWithRequired = async () => {
+    const { firstCommit: fc } = await import('./fixtures')
+    const ad = fc().blueprints.find((b) => b.key === AD_SUB_KEY)
+    if (!ad) throw new Error('no ad sub')
+    const graph = structuredClone(ad.graph)
+    const start = graph.nodes?.find((n) => n.kind === 'start') as { config: { inputs: object[] } } | undefined
+    start?.config.inputs.push({ id: 'i_new', name: '新输入', type: 'text', required: true, help: '' })
+    return { [AD_SUB_KEY]: { name: ad.name, folder: ad.folder, graph } }
+  }
+
+  it('checks only the sent blueprints and the main one, leaving the unchanged broken sub out', async () => {
+    const issues = ((await (await send('blueprint-check', { base: HEAD_COMMIT_ID, blueprints: await adWithRequired(), folders: FOLDERS })).json()) as { blueprints: Issues }).blueprints
+    expect(Object.keys(issues).sort()).toEqual([AD_SUB_KEY, 'main'].sort())
+    expect(issues.main.errors?.map((e) => e.code)).toEqual(['input_required'])
+    const r = await send('blueprint-commits', { base: HEAD_COMMIT_ID, blueprints: await adWithRequired(), deleted: [], folders: FOLDERS, message: '' })
+    expect([r.status, r.headers.get('X-Madoumaki-Reason')]).toEqual([422, 'graph_invalid'])
+    const refused = ((await r.json()) as { issues: Issues }).issues
+    expect(BROKEN_SUB_KEY in refused).toBe(false)
+    expect(Object.values(refused).flatMap((i) => i.errors ?? [])).toHaveLength(1)
+  })
+
+  it('reports the broken sub once it is sent, and lets a commit through that sends it unchanged', async () => {
+    const { firstCommit: fc } = await import('./fixtures')
+    const broken = fc().blueprints.find((b) => b.key === BROKEN_SUB_KEY)
+    if (!broken) throw new Error('no broken sub')
+    const sent = { [BROKEN_SUB_KEY]: { name: broken.name, folder: broken.folder, graph: broken.graph } }
+    const issues = ((await (await send('blueprint-check', { base: HEAD_COMMIT_ID, blueprints: sent, folders: FOLDERS })).json()) as { blueprints: Issues }).blueprints
+    expect(issues[BROKEN_SUB_KEY].errors?.length).toBeGreaterThan(0)
+    // 图和基础一样：后端提交前换回基础的版本，只查名字
+    const r = await send('blueprint-commits', { base: HEAD_COMMIT_ID, blueprints: { [BROKEN_SUB_KEY]: { ...sent[BROKEN_SUB_KEY], name: '旧的举报处理2' } }, deleted: [], folders: FOLDERS, message: '' })
+    expect(r.status).toBe(201)
   })
 })

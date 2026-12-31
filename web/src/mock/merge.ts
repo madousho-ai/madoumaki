@@ -48,7 +48,7 @@ function condition(id: string, ref: string, pos: [number, number]): Node {
 
 const asBody = (b: CommittedBlueprint): WorkspaceBlueprintBody => ({ name: b.name, folder: b.folder, graph: clone(b.graph) })
 
-function commitOf(head: fx.MockCommit, blueprints: CommittedBlueprint[], folders: fx.MockCommit['folders'], message: string): fx.MockCommit {
+function commitOf(id: number, head: fx.MockCommit, blueprints: CommittedBlueprint[], folders: fx.MockCommit['folders'], message: string): fx.MockCommit {
   const before = new Map(head.blueprints.map((b) => [b.key, b]))
   const out = blueprints.map((b) => {
     const o = before.get(b.key)
@@ -56,7 +56,7 @@ function commitOf(head: fx.MockCommit, blueprints: CommittedBlueprint[], folders
   })
   const changed = [...out.filter((b) => { const o = before.get(b.key); return o ? o.version !== b.version || o.name !== b.name || o.folder !== b.folder : true }).map((b) => b.key), ...[...before.keys()].filter((k) => !out.some((b) => b.key === k))]
   const at = new Date().toISOString()
-  return { ref: { id: head.ref.id + 1, changed, committed_by: BOB, created_at: at }, blueprints: out, folders, parent: head.ref.id, kind: 'normal', message, restored_from: null }
+  return { ref: { id, changed, committed_by: BOB, created_at: at }, blueprints: out, folders, parent: head.ref.id, kind: 'normal', message, restored_from: null }
 }
 
 function response(commit: fx.MockCommit, conflicts: MergeConflictItem[], renamed: MergeRenamed[], issues: MergeConflictError['issues'], workspace: WorkspaceBody): MergeConflictError {
@@ -64,13 +64,13 @@ function response(commit: fx.MockCommit, conflicts: MergeConflictItem[], renamed
 }
 
 // 两边都要用到的节点、子蓝图不在 head 里（例如回到了更早的提交）时返回 null，交给普通的 409
-export function mergeDemo(kind: MergeDemo, head: fx.MockCommit, body: WorkspaceBody): { commit: fx.MockCommit; body: MergeConflictError } | null {
+export function mergeDemo(kind: MergeDemo, head: fx.MockCommit, body: WorkspaceBody, newId: () => number): { commit: fx.MockCommit; body: MergeConflictError } | null {
   const main = head.blueprints.find((b) => b.is_main)
   if (!main) return null
-  return kind === 'conflict' ? conflictDemo(head, main, body) : tooManyDemo(head, main, body)
+  return kind === 'conflict' ? conflictDemo(head, main, body, newId) : tooManyDemo(head, main, body, newId)
 }
 
-function conflictDemo(head: fx.MockCommit, main: CommittedBlueprint, body: WorkspaceBody) {
+function conflictDemo(head: fx.MockCommit, main: CommittedBlueprint, body: WorkspaceBody, newId: () => number) {
   const g = main.graph
   const c0 = node(g, 'c0')
   const sw1 = node(g, fx.SWITCH_NODE_ID)
@@ -97,7 +97,7 @@ function conflictDemo(head: fx.MockCommit, main: CommittedBlueprint, body: Works
   const bobSub: CommittedBlueprint = { id: Math.max(...head.blueprints.map((b) => b.id)) + 1, key: 'kbob001', is_main: false, name: '复读检测', folder: null, version: 0, graph: SUB_GRAPH }
   const blueprints = [...head.blueprints.filter((b) => b.key !== fx.UNCALLED_SUB_KEY && b.key !== fx.BROKEN_SUB_KEY).map((b) => (b.is_main ? { ...b, graph: theirs } : b)), bobSub]
   const folders = head.folders.map((f) => (f.key === f1.key ? { ...f, name: '广告与刷屏' } : f))
-  const commit = commitOf(head, blueprints, folders, '调阈值、整理命令')
+  const commit = commitOf(newId(), head, blueprints, folders, '调阈值、整理命令')
 
   // 合到一半的工作区：在 Bob 的上面放我的值
   const mine = clone(theirs)
@@ -136,13 +136,13 @@ function conflictDemo(head: fx.MockCommit, main: CommittedBlueprint, body: Works
 }
 
 // Bob 把主蓝图加到正好上限，我的工作区再多一个节点：合得上，但合并结果过不了检查
-function tooManyDemo(head: fx.MockCommit, main: CommittedBlueprint, body: WorkspaceBody) {
+function tooManyDemo(head: fx.MockCommit, main: CommittedBlueprint, body: WorkspaceBody, newId: () => number) {
   const limit = STATIC.blueprint_options.limits.nodes
   const theirs = clone(main.graph)
   const have = (theirs.nodes ?? []).length
   if (have >= limit) return null
   theirs.nodes = [...(theirs.nodes ?? []), ...Array.from({ length: limit - have }, (_, i) => condition(`nb${String(i)}`, `cb${String(i)}`, [2400, i * 120]))]
-  const commit = commitOf(head, head.blueprints.map((b) => (b.is_main ? { ...b, graph: theirs } : b)), head.folders, '补一批检查节点')
+  const commit = commitOf(newId(), head, head.blueprints.map((b) => (b.is_main ? { ...b, graph: theirs } : b)), head.folders, '补一批检查节点')
   const mine = clone(theirs)
   mine.nodes = [...(mine.nodes ?? []), condition('nm1', 'cm1', [2660, 0])]
   const workspace: WorkspaceBody = {

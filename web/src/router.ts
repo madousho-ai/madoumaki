@@ -17,6 +17,8 @@ function endProgress() {
   navProgress.value = false
 }
 
+const blueprintsPage = () => import('./pages/GroupBlueprintsPage.vue')
+
 export const router = createRouter({
   // 在线演示放在文档站的静态托管上，没有回退到 index.html 的路由，深链接只能放进 hash
   history: import.meta.env.VITE_DEMO === '1' ? createWebHashHistory(import.meta.env.BASE_URL) : createWebHistory(import.meta.env.BASE_URL),
@@ -42,13 +44,10 @@ export const router = createRouter({
             { path: '', name: 'groupHome', meta: { title: 'groupNav.home' }, component: () => import('./pages/GroupHomePage.vue') },
             { path: 'llm-upstreams', name: 'groupLLMUpstreams', meta: { title: 'groupNav.llmUpstreams' }, component: () => import('./pages/GroupLLMUpstreamsPage.vue') },
             { path: 'usage', name: 'groupUsage', meta: { title: 'groupNav.usage' }, component: () => import('./pages/GroupUsagePage.vue') },
-            { path: 'blueprints', name: 'groupBlueprints', meta: { title: 'groupNav.blueprints', wide: true }, component: () => import('./pages/GroupBlueprintsPage.vue') },
-            {
-              path: 'blueprints/:blueprintId',
-              name: 'blueprintEditor',
-              component: () => import('./pages/BlueprintEditorPage.vue'),
-              meta: { title: 'groupNav.blueprints', wide: true },
-            },
+            { path: 'blueprints', name: 'groupBlueprints', meta: { title: 'groupNav.blueprints', wide: true }, component: blueprintsPage },
+            // 子蓝图也进同一个外壳（树、状态条、正在编辑、历史），外壳按 blueprintId 换里面的编辑器。
+            // 两条指向同一个页面，RouterView 在两条之间切换时只更新它、不重挂，工作区和历史抽屉的状态才留得住
+            { path: 'blueprints/:blueprintId', name: 'blueprintEditor', meta: { title: 'groupNav.blueprints', wide: true }, component: blueprintsPage },
             { path: 'records', name: 'groupRecords', component: () => import('./pages/GroupRecordsPage.vue'), meta: { title: 'groupNav.records', roomy: true, fill: true } },
             {
               path: 'record-exports',

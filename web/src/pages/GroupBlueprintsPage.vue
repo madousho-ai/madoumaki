@@ -30,7 +30,12 @@ const ws = useWorkspaceStore()
 const now = ref(Date.now())
 const groupId = computed(() => group.value.id)
 const actions = computed(() => group.value.allowed_actions ?? [])
-const key = computed(() => (typeof route.params.blueprintId === 'string' ? route.params.blueprintId : MAIN_KEY))
+// 繁忙提示、记录页等处的链接按蓝图 ID 指过来：树的高亮和「正在编辑」要的是键，和编辑器里同一个换法
+const key = computed(() => {
+  const k = typeof route.params.blueprintId === 'string' ? route.params.blueprintId : MAIN_KEY
+  if (k in ws.view || !/^\d+$/.test(k)) return k
+  return ws.list?.blueprints?.find((b) => b.id === Number(k))?.key ?? k
+})
 const treeReady = computed(() => ws.status === 'ready' && ws.groupId === groupId.value)
 const barShown = computed(() => ws.groupId === groupId.value && (ws.status === 'ready' || ws.status === 'base_gone'))
 const canManage = computed(() => actions.value.includes('group.blueprints.manage'))
