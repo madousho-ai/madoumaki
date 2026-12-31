@@ -138,7 +138,6 @@ type GroupDetail struct {
 	Serving          bool
 	NotServingReason string
 	ServiceBot       ServiceBotView
-	SendNodes        SendNodesView
 	Admins           []store.GroupAdmin
 }
 
@@ -147,10 +146,6 @@ type ServiceBotView struct {
 	BotID      *int64
 	Username   *string
 	Implicit   bool
-	Delegation bool
-}
-
-type SendNodesView struct {
 	Delegation bool
 }
 
@@ -184,7 +179,7 @@ func (s *Service) Detail(ctx context.Context, groupID int64) (GroupDetail, error
 		}
 	}
 	return GroupDetail{Group: *g, Serving: st.Serving, NotServingReason: st.Why, ServiceBot: sb,
-		SendNodes: SendNodesView{Delegation: g.SendNodesDelegation}, Admins: admins}, nil
+		Admins: admins}, nil
 }
 
 func (s *Service) GroupByChatID(ctx context.Context, chatID int64) (*store.Group, bool, error) {
