@@ -7,6 +7,9 @@ import ExprInput from '../ExprInput.vue'
 import { changeOp, joinAmount, opsFor, splitAmount } from '../kvOps'
 import KVNode from '../nodes/KVNode.vue'
 import KVInspector from './KVInspector.vue'
+import type { Scope } from '../expr/complete'
+import { STATIC } from '../../mock/static'
+import { EVT_FIELDS, evtFields } from '../../testing/events.fixture'
 
 const LIMITS = { kv_max_wait_min: 2, kv_max_wait_max: 45 }
 
@@ -225,5 +228,33 @@ describe('KVNode', () => {
   it('says the key is empty when there is none', () => {
     const w = mountNode('kv_read', { op: 'get', key: '', max_wait: 10 })
     expect(w.get('[data-testid="node-kv-empty-w1"]').text()).toBe('No key yet')
+  })
+})
+
+describe('KVInspector template scope', () => {
+  const CHECKED: Scope = { kvdb1: { kind: 'struct' } }
+  const SET = { op: 'set', key: 'k', value: 'v', if: 'always', expiry: 'seconds', expires_in: '60', max_wait: 10 }
+  const scopes = (config: Record<string, unknown>, extra: Record<string, unknown>) =>
+    mountInspector('kv_write', config, { scope: CHECKED, ...extra })
+      .findAllComponents(ExprInput)
+      .map((c) => [c.attributes('data-testid'), evtFields(c.props('scope') as Scope)])
+
+  beforeEach(() => {
+    i18n.global.locale.value = 'en'
+  })
+
+  it.each(['message', 'member_join', 'join_request'] as const)('gives every template field evt with the properties of a %s line', (event) => {
+    const got = scopes(SET, { options: STATIC.blueprint_options, event })
+    expect(got.map(([, f]) => f)).toEqual([EVT_FIELDS[event], EVT_FIELDS[event], EVT_FIELDS[event]])
+  })
+
+  it('gives the amount of an increment evt too', () => {
+    const got = scopes({ op: 'incr', key: 'k', amount: '1', max_wait: 10 }, { options: STATIC.blueprint_options, event: 'member_join' })
+    expect(got.map(([, f]) => f)).toEqual([EVT_FIELDS.member_join, EVT_FIELDS.member_join])
+  })
+
+  it('gives no evt on a node that is on no execution line', () => {
+    const got = scopes(SET, { options: STATIC.blueprint_options })
+    expect(got.map(([, f]) => f)).toEqual([null, null, null])
   })
 })

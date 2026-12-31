@@ -12,12 +12,15 @@ import { canvasKey, useCanvasHost, type CanvasPort, type CanvasPorts, type DragS
 import {
   connectionProblem,
   DROP_TYPE,
+  edgeEvent,
+  knownEvents,
   nodeHeight,
   NODE_WIDTH,
   type CanvasEdge,
   type ConnectionLike,
   type ConnectionProblem,
   type CanvasNode,
+  type NodeEvents,
   type NodeKind,
 } from './flow'
 import { EMPTY_PORTS, type NodePorts, type PortLookup } from './ports'
@@ -28,6 +31,7 @@ const props = defineProps<{
   ports: PortLookup
   kindPorts?: (kind: NodeKind) => NodePorts
   unreachable?: Set<string>
+  nodeEvents?: NodeEvents
   edgeErrors?: Set<string>
   edgeWarnings?: Map<string, string>
   walkedEdges?: Set<string>
@@ -96,6 +100,8 @@ watch(
   { immediate: true },
 )
 
+const events = computed(() => knownEvents(nodes.value, props.nodeEvents))
+
 const sourcePort = (e: CanvasEdge) => props.ports(e.source)?.outputs.find((p) => p.name === e.sourceHandle)
 const targetPort = (e: CanvasEdge) => props.ports(e.target)?.inputs.find((p) => p.name === e.targetHandle)
 
@@ -145,7 +151,7 @@ function connOf(d: Drag, node: string, port: string): ConnectionLike {
 }
 
 function problem(c: ConnectionLike) {
-  return connectionProblem(c, edges.value, canvasPorts, { replace: true })
+  return connectionProblem(c, edges.value, canvasPorts, { replace: true, events: events.value })
 }
 
 const dragStates = computed(() => {
@@ -225,7 +231,8 @@ provide(canvasKey, {
 function edgeClass(e: CanvasEdge) {
   const out = sourcePort(e)
   const inp = targetPort(e)
-  const line = `exec${e.sourceHandle === 'no' ? ' branch-no' : ''}`
+  const event = edgeEvent(e, events.value)
+  const line = `exec${e.sourceHandle === 'no' ? ' branch-no' : ''}${event ? ` event-${event}` : ''}`
   const trail = props.walkedEdges ? (props.walkedEdges.has(e.id) ? ' walked' : ' dim') : ''
   const error = !out || !inp || !!out.stray || !!inp.stray || props.edgeErrors?.has(e.id)
   const warning = !error && props.edgeWarnings?.has(e.id)
@@ -251,7 +258,7 @@ function newHeight(kind: NodeKind | undefined): number {
 }
 
 watch(
-  [edges, () => props.ports, () => props.edgeErrors, () => props.edgeWarnings, () => props.walkedEdges],
+  [edges, events, () => props.ports, () => props.edgeErrors, () => props.edgeWarnings, () => props.walkedEdges],
   () => {
     if (edges.value.every((e) => e.class === edgeClass(e))) return
     edges.value = edges.value.map((e) => ({ ...e, class: edgeClass(e) }))
@@ -644,12 +651,12 @@ defineExpose({ fit, reveal, keepVisible, centerPosition })
   fill: none;
 }
 .bp-canvas :deep(.bp-edge.exec .vue-flow__edge-path) {
-  stroke: var(--accent);
-  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--accent) var(--bp-exec-glow), transparent));
+  stroke: var(--bp-exec, var(--accent));
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--bp-exec, var(--accent)) var(--bp-exec-glow), transparent));
 }
 .bp-canvas :deep(.bp-edge-rune) {
   fill: var(--canvas);
-  stroke: var(--accent);
+  stroke: var(--bp-exec, var(--accent));
   stroke-width: 1.3;
   pointer-events: none;
 }

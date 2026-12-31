@@ -68,7 +68,7 @@ import type {
   MyBotsBody,
 } from '../api/gen/types.gen'
 import { STATIC } from './static'
-import { GRAPH_SCHEMA_VERSION, newMainGraph } from '../blueprint/workspace'
+import { newMainGraph } from '../blueprint/workspace'
 
 export const GROUP_ID = 12
 export const BLUEPRINT_ID = 5
@@ -139,7 +139,7 @@ export function group(id: number): GroupBody {
 
 // 主蓝图里三个消息源的节点 ID 就是事件种类，和 workspace.ts 的 newMainGraph 同一份来源
 function sources(enrich: Partial<Record<string, Record<string, boolean>>> = {}, pos: Record<string, [number, number]> = {}): GraphNode[] {
-  return (newMainGraph(STATIC.blueprint_options.events).nodes ?? []).map((n) => {
+  return (newMainGraph(STATIC.blueprint_options).nodes ?? []).map((n) => {
     const id = n.id ?? ''
     const base = (n.config as { enrich?: Record<string, boolean> } | undefined)?.enrich ?? {}
     return { ...n, pos: pos[id] ?? n.pos, config: { enrich: { ...base, ...enrich[id] } } } as GraphNode
@@ -167,7 +167,7 @@ const KV_NODES = [
 
 // 示例群提交过的主蓝图：消息事件判广告、删封，不是广告的记警告次数；入群事件发欢迎；入群申请先看一眼再批准
 export const MAIN_GRAPH: Graph = {
-  schema: GRAPH_SCHEMA_VERSION,
+  schema: STATIC.blueprint_options.schema_version,
   nodes: [
     ...sources({ join_request: { references: true, personal_channel: true } }, { message: [0, 0], member_join: [0, 420], join_request: [0, 640] }),
     {
@@ -291,7 +291,10 @@ export function firstCommit(): MockCommit {
   }
 }
 
-export function blueprintList(head: MockCommit | null): BlueprintList {
+// 演示「主蓝图停用」的群；主演示群保持启用
+export const MAIN_DISABLED_GROUP_ID = 13
+
+export function blueprintList(head: MockCommit | null, mainDisabled = false): BlueprintList {
   const items: BlueprintItem[] = head
     ? head.blueprints.map((b) => ({
         id: b.id,
@@ -314,7 +317,7 @@ export function blueprintList(head: MockCommit | null): BlueprintList {
     folders: head?.folders ?? [],
     folder_limit: 10,
     bypasses: [],
-    main_disabled: false,
+    main_disabled: mainDisabled,
   }
 }
 

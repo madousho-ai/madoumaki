@@ -1092,6 +1092,8 @@ export default {
   },
   blueprintEditor: {
     unreachable: '不会执行',
+    mainDisabledBanner: '主蓝图已停用：本群事件都不处理',
+    mainDisabledOpen: '取消停用',
     mainName: '主蓝图',
     versionGone: '这个版本已被清理',
     uncommitted: '未提交',
@@ -1221,7 +1223,6 @@ export default {
       handle: '端口',
     },
     source: {
-      senderProfileHint: '关着时任何参与者的简介都是空的。',
       joinRequestHint: 'Bot 要有「邀请成员」的权限才收得到入群申请。',
       enrich: '材料增强',
       references: '提及与链接的资料',
@@ -1553,6 +1554,7 @@ export default {
       port_unknown: '这里接不上',
       output_taken: '这个执行输出已经连了一条线',
       cycle: '不能连成环',
+      event_mixed: '不同事件种类的执行线不能汇合',
     },
     condition: {
       expr: '条件表达式',
@@ -2396,6 +2398,18 @@ export default {
     botId: 'Bot ID {id}',
     registrant: '登记人 {name}',
   },
+  blueprintSettings: {
+    mainSection: '主蓝图',
+    mainDisabled: '主蓝图停用',
+    mainDisabledOn: '已停用',
+    mainDisabledHint: '停用期间本群事件都不处理，之后也不补跑；立即生效，不生成提交',
+    disableTitle: '停用主蓝图？',
+    disableConfirm: '停用后本群所有事件都不处理，停用期间来的事件之后也不会补跑。',
+    disable: '停用',
+    disabledDone: '已停用主蓝图',
+    enabledDone: '已取消主蓝图停用',
+    mainDisabledFailed: '没改成，开关已恢复',
+  },
   graphError: {
     input_unconnected: '必接，未连接',
     schema: '图的格式版本不受支持',
@@ -2433,6 +2447,7 @@ export default {
     preset_not_found: '模型预设不存在，或者不属于这个LLM上游',
     edge_endpoint_invalid: '连线两端的节点或端口不存在，或者方向反了',
     cycle: '节点在执行线或数据线的环上',
+    event_mixed: '不同事件种类的执行线汇到了同一个节点',
     unreachable: '从消息源顺着执行线走不到这个节点',
     edge_type_mismatch: '需要{want}，这里是{have}',
     ref_invalid: '蓝图引用名不合规：1–32 个字符，只能有文字、数字和下划线，不能以数字开头',

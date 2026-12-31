@@ -58,6 +58,19 @@ type BlueprintItem struct {
 	Version     int                `json:"version" doc:"Version in the head commit; 0 for the main blueprint of a group that never committed"`
 }
 
+type MainBlueprintDisabledBody struct {
+	Disabled bool `json:"disabled" doc:"While true, events are dropped at intake and queued tasks at dequeue; nothing is run later"`
+}
+
+type SetMainBlueprintDisabledInput struct {
+	GroupPathInput
+	Body MainBlueprintDisabledBody
+}
+
+type MainBlueprintDisabledOutput struct {
+	Body MainBlueprintDisabledBody
+}
+
 type BlueprintList struct {
 	Head                 *BlueprintCommitRef   `json:"head" required:"false" doc:"null until the group's first commit"`
 	Folders              []BlueprintFolderItem `json:"folders"`
@@ -215,11 +228,12 @@ type BlueprintPort struct {
 }
 
 type BlueprintNodeKind struct {
-	Kind      string          `json:"kind"`
-	Placement string          `json:"placement" enum:"main,sub,both" doc:"Which blueprints the node kind may be placed in"`
-	Macro     bool            `json:"macro" doc:"Listed apart in the node panel as a macro node"`
-	RefPrefix string          `json:"ref_prefix"`
-	Ports     []BlueprintPort `json:"ports" doc:"Ports that do not depend on the node config"`
+	Kind      string                       `json:"kind"`
+	Placement string                       `json:"placement" enum:"main,sub,both" doc:"Which blueprints the node kind may be placed in"`
+	Macro     bool                         `json:"macro" doc:"Listed apart in the node panel as a macro node"`
+	RefPrefix string                       `json:"ref_prefix"`
+	Ports     []BlueprintPort              `json:"ports" doc:"Ports that do not depend on the node config"`
+	Prefill   map[string]map[string]string `json:"prefill,omitempty" doc:"Event kind to data input to the reference filled in when the node is placed; a missing input is left empty"`
 }
 
 type BlueprintVar struct {
@@ -288,6 +302,8 @@ type BlueprintLimits struct {
 }
 
 type BlueprintOptions struct {
+	SchemaVersion int                         `json:"schema_version" doc:"Graph document schema version the editor must write"`
+	TypeShapes    []blueprint.RefType         `json:"type_shapes" doc:"Fields of each data type, for completing evt.x. paths; run is in a check result scope"`
 	NodeKinds     []BlueprintNodeKind         `json:"node_kinds"`
 	Events        []BlueprintEvent            `json:"events"`
 	TypeGroups    map[string][]string         `json:"type_groups"`
@@ -407,8 +423,10 @@ func turnedOff(m map[string][]blueprint.TurnedOff) map[string][]BlueprintTurnedO
 
 func blueprintOptions(v *blueprint.EditorOptions) BlueprintOptions {
 	out := BlueprintOptions{
-		NodeKinds: make([]BlueprintNodeKind, len(v.NodeKinds)),
-		Events:    make([]BlueprintEvent, len(v.Events)),
+		SchemaVersion: v.SchemaVersion,
+		TypeShapes:    v.TypeShapes,
+		NodeKinds:     make([]BlueprintNodeKind, len(v.NodeKinds)),
+		Events:        make([]BlueprintEvent, len(v.Events)),
 		LLMUpstreams: BlueprintLLMUpstreamOptions{
 			Platform: make([]BlueprintPlatformLLMUpstream, len(v.PlatformUpstreams)),
 			Group:    make([]BlueprintGroupLLMUpstream, len(v.GroupUpstreams)),
@@ -431,7 +449,7 @@ func blueprintOptions(v *blueprint.EditorOptions) BlueprintOptions {
 		for j, p := range k.Ports {
 			ps[j] = BlueprintPort{Name: p.Name, Kind: p.Kind, Type: p.Type, Required: p.Required}
 		}
-		out.NodeKinds[i] = BlueprintNodeKind{Kind: k.Kind, Placement: k.Placement, Macro: k.Macro, RefPrefix: k.RefPrefix, Ports: ps}
+		out.NodeKinds[i] = BlueprintNodeKind{Kind: k.Kind, Placement: k.Placement, Macro: k.Macro, RefPrefix: k.RefPrefix, Prefill: k.Prefill, Ports: ps}
 	}
 	out.Grants = grantSet(v.Grants)
 	for i, e := range v.Events {
@@ -533,6 +551,14 @@ func RegisterBlueprints(api huma.API, svc *blueprint.Service, recs *records.Serv
 				return nil, mapErr(err)
 			}
 			return &BlueprintListOutput{Body: blueprintList(v)}, nil
+		})
+
+	huma.Register(api, op("setMainBlueprintDisabled", http.MethodPut, "/api/groups/{group_id}/main-blueprint/disabled", "Disable or enable the main blueprint without a commit", 0, authz.ActionGroupBlueprintsManage),
+		func(ctx context.Context, in *SetMainBlueprintDisabledInput) (*MainBlueprintDisabledOutput, error) {
+			if err := svc.SetMainDisabled(ctx, grantedGroupID(ctx, in.GroupID), callerID(ctx), in.Body.Disabled); err != nil {
+				return nil, mapErr(err)
+			}
+			return &MainBlueprintDisabledOutput{Body: MainBlueprintDisabledBody{Disabled: in.Body.Disabled}}, nil
 		})
 
 	huma.Register(api, op("listQuotaFailures", http.MethodGet, "/api/groups/{group_id}/quota-failures", "List the blueprints whose decision node last failed because a platform LLM upstream's quota ran out, newest first", 0, authz.ActionGroupBlueprintsView),

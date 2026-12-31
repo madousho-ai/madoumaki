@@ -1,5 +1,184 @@
 {
   "blueprint_options": {
+    "schema_version": 4,
+    "type_shapes": [
+      {
+        "type": "join_request",
+        "fields": [
+          {
+            "name": "bio",
+            "shape": {
+              "kind": "string"
+            }
+          },
+          {
+            "name": "invite_link_name",
+            "shape": {
+              "kind": "string"
+            }
+          }
+        ]
+      },
+      {
+        "type": "member_join",
+        "fields": [
+          {
+            "name": "method",
+            "shape": {
+              "kind": "string",
+              "values": [
+                "self",
+                "invite_link",
+                "join_request",
+                "added"
+              ]
+            }
+          },
+          {
+            "name": "invite_link_name",
+            "shape": {
+              "kind": "string"
+            }
+          }
+        ]
+      },
+      {
+        "type": "message",
+        "fields": [
+          {
+            "name": "id",
+            "shape": {
+              "kind": "number"
+            }
+          },
+          {
+            "name": "text",
+            "shape": {
+              "kind": "string"
+            }
+          },
+          {
+            "name": "date",
+            "shape": {
+              "kind": "number"
+            }
+          },
+          {
+            "name": "link",
+            "shape": {
+              "kind": "string"
+            }
+          },
+          {
+            "name": "is_forward",
+            "shape": {
+              "kind": "bool"
+            }
+          },
+          {
+            "name": "is_edited",
+            "shape": {
+              "kind": "bool"
+            }
+          },
+          {
+            "name": "has_media",
+            "shape": {
+              "kind": "bool"
+            }
+          },
+          {
+            "name": "links",
+            "shape": {
+              "kind": "list"
+            }
+          },
+          {
+            "name": "mentions",
+            "shape": {
+              "kind": "list"
+            }
+          }
+        ]
+      },
+      {
+        "type": "participant",
+        "fields": [
+          {
+            "name": "id",
+            "shape": {
+              "kind": "number"
+            }
+          },
+          {
+            "name": "name",
+            "shape": {
+              "kind": "string"
+            }
+          },
+          {
+            "name": "username",
+            "shape": {
+              "kind": "string"
+            }
+          },
+          {
+            "name": "is_bot",
+            "shape": {
+              "kind": "bool"
+            }
+          },
+          {
+            "name": "is_premium",
+            "shape": {
+              "kind": "bool"
+            }
+          },
+          {
+            "name": "is_channel",
+            "shape": {
+              "kind": "bool"
+            }
+          },
+          {
+            "name": "is_admin",
+            "shape": {
+              "kind": "bool"
+            }
+          },
+          {
+            "name": "bio",
+            "shape": {
+              "kind": "string"
+            }
+          },
+          {
+            "name": "personal_channel",
+            "shape": {
+              "kind": "struct",
+              "fields": {
+                "description": {
+                  "kind": "string"
+                },
+                "id": {
+                  "kind": "number"
+                },
+                "subscribers": {
+                  "kind": "number"
+                },
+                "title": {
+                  "kind": "string"
+                },
+                "username": {
+                  "kind": "string"
+                }
+              },
+              "nullable": true
+            }
+          }
+        ]
+      }
+    ],
     "node_kinds": [
       {
         "kind": "event_source",
@@ -90,7 +269,18 @@
             "name": "out",
             "kind": "exec_out"
           }
-        ]
+        ],
+        "prefill": {
+          "join_request": {
+            "material": "evt.join_request"
+          },
+          "member_join": {
+            "material": "evt.member_join"
+          },
+          "message": {
+            "material": "evt.message"
+          }
+        }
       },
       {
         "kind": "record_sink",
@@ -152,7 +342,12 @@
             "type": "message",
             "required": true
           }
-        ]
+        ],
+        "prefill": {
+          "message": {
+            "message": "evt.message"
+          }
+        }
       },
       {
         "kind": "kick",
@@ -175,7 +370,18 @@
             "type": "participant",
             "required": true
           }
-        ]
+        ],
+        "prefill": {
+          "join_request": {
+            "participant": "evt.applicant"
+          },
+          "member_join": {
+            "participant": "evt.member"
+          },
+          "message": {
+            "participant": "evt.sender"
+          }
+        }
       },
       {
         "kind": "ban",
@@ -198,7 +404,18 @@
             "type": "participant",
             "required": true
           }
-        ]
+        ],
+        "prefill": {
+          "join_request": {
+            "participant": "evt.applicant"
+          },
+          "member_join": {
+            "participant": "evt.member"
+          },
+          "message": {
+            "participant": "evt.sender"
+          }
+        }
       },
       {
         "kind": "mute",
@@ -221,7 +438,18 @@
             "type": "participant",
             "required": true
           }
-        ]
+        ],
+        "prefill": {
+          "join_request": {
+            "participant": "evt.applicant"
+          },
+          "member_join": {
+            "participant": "evt.member"
+          },
+          "message": {
+            "participant": "evt.sender"
+          }
+        }
       },
       {
         "kind": "approve_join_request",
@@ -244,7 +472,12 @@
             "type": "join_request",
             "required": true
           }
-        ]
+        ],
+        "prefill": {
+          "join_request": {
+            "join_request": "evt.join_request"
+          }
+        }
       },
       {
         "kind": "decline_join_request",
@@ -267,7 +500,12 @@
             "type": "join_request",
             "required": true
           }
-        ]
+        ],
+        "prefill": {
+          "join_request": {
+            "join_request": "evt.join_request"
+          }
+        }
       },
       {
         "kind": "send_message",

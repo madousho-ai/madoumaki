@@ -18,12 +18,15 @@ import TraceView from '../blueprint/TraceView.vue'
 import DryRunDialog from '../blueprint/DryRunDialog.vue'
 import DryRunDrawer from '../blueprint/DryRunDrawer.vue'
 import CommitDialog, { type Committed } from '../blueprint/commit/CommitDialog.vue'
+import SettingsDrawer from '../blueprint/SettingsDrawer.vue'
 import { formatMs, OUTCOME_TONE, RECORDED_TONE, useTraceText, walkedEdges } from '../blueprint/trace'
 import { defaultConfig, type AddLabelsConfig, type ConditionConfig, type DecisionConfig, type EventKind, type KVConfig, type RecordConfig, type SourceConfig } from '../blueprint/config'
 import { linkDescriptions } from '../blueprint/describe'
 import { canvasHostKey, pendingInputKey, revealKey, type RevealRequest, CATEGORY, ICON, isActionKind, KIND_ORDER, type Category, type NodeWalk } from '../blueprint/context'
 import {
   connectionProblem,
+  deriveEvents,
+  withPrefill,
   DROP_TYPE,
   edgeId,
   flowToGraph,
@@ -117,6 +120,7 @@ const highlighted = ref<string | null>(null)
 const dryDialog = ref<InstanceType<typeof DryRunDialog> | null>(null)
 const commitOpen = ref(false)
 const shortcutsOpen = ref(false)
+const settingsDrawer = ref<InstanceType<typeof SettingsDrawer> | null>(null)
 const history = reactive(new GraphHistory())
 let nextKey: string | null = null
 let refEdit: { id: string; nodes: CanvasNode[] } | null = null
@@ -135,11 +139,14 @@ const entry = computed(() => (loaded.value ? ws.view[key.value] : undefined))
 const item = computed(() => ws.list?.blueprints?.find((b) => b.key === key.value) ?? null)
 const blueprintId = computed(() => item.value?.id ?? 0)
 const isMain = computed(() => key.value === MAIN_KEY)
+const mainDisabled = computed(() => loaded.value && !!ws.list?.main_disabled)
 const title = computed(() => (isMain.value ? t('blueprintEditor.mainName') : (entry.value?.name ?? '')))
 const options = computed(() => ws.options)
 const canManage = computed(() => (group.value.allowed_actions ?? []).includes(MANAGE))
 const readonly = computed(() => !canManage.value)
-const graphString = computed(() => JSON.stringify(flowToGraph(nodes.value, edges.value)))
+// 画布转回的图沿用这张蓝图自己的结构版本：若取 options 的，options 先到、图后到时 graphString 会单独变一次，把空画布写进工作区
+const schema = computed(() => entry.value?.graph.schema ?? 0)
+const graphString = computed(() => JSON.stringify(flowToGraph(nodes.value, edges.value, schema.value)))
 const uncommitted = computed(() => ws.changedKeys.includes(key.value))
 const canUndo = computed(() => canManage.value && history.canUndo)
 const canRedo = computed(() => canManage.value && history.canRedo)
@@ -153,6 +160,9 @@ const errorMap = computed(() => byEdge(locate(checked.value.errors)))
 const warningMap = computed(() => byEdge(locate(checked.value.warnings.filter((w) => w.code !== 'unreachable'))))
 const unreachable = computed(() => unreachableNodes(checked.value.warnings))
 const nodeEvents = computed(() => ws.nodeEvents(key.value))
+const events = computed(() => deriveEvents(nodes.value, edges.value, (options.value?.events ?? []).map((e) => e.event), nodeEvents.value))
+// 一个节点一生只预填一次：只给本次会话里新放下、还没预填过的节点。标记不进图文档；撤销再重做放下的节点 ID 不变，还算同一个
+const prefillPending = new Set<string>()
 const scope = computed(() => ws.scope(key.value))
 const checkErrors = computed(() => Object.fromEntries(Object.entries(check.result.value?.blueprints ?? {}).map(([k, r]) => [k, r.errors])))
 
@@ -292,7 +302,7 @@ function duration(ms: number) {
 
 function normalized(graph: Graph): string {
   const flow = graphToFlow(graph)
-  return JSON.stringify(flowToGraph(flow.nodes, flow.edges))
+  return JSON.stringify(flowToGraph(flow.nodes, flow.edges, graph.schema))
 }
 
 function shapeKey(graph: Graph): string {
@@ -539,6 +549,7 @@ function addNode(kind: NodeKind, position?: { x: number; y: number }) {
     },
     deletable: !FIXED_KINDS.includes(kind),
   }
+  prefillPending.add(node.id)
   nodes.value = [...nodes.value.map((n) => ({ ...n, selected: false })), { ...node, selected: true }]
   selection.value = { node: node.id, edge: null }
   void focusInInspector('[data-testid="node-name"]')
@@ -574,6 +585,11 @@ function onConnect(c: Connection) {
   if (readonly.value || !c.sourceHandle) return
   const old = replacedEdge(c, edges.value, ports.value)
   if (old) message.info(t('blueprintEditor.connectReplaced', { from: nodeName(old.source), to: nodeName(old.target) }))
+  const event = events.value[c.source]
+  if (prefillPending.has(c.target) && event) {
+    prefillPending.delete(c.target)
+    nodes.value = nodes.value.map((n) => (n.id === c.target ? withPrefill(n, options.value?.node_kinds, event) : n))
+  }
   edges.value = [
     ...edges.value.filter((e) => e !== old),
     { id: edgeId(c.source, c.sourceHandle), source: c.source, sourceHandle: c.sourceHandle, target: c.target, targetHandle: c.targetHandle },
@@ -656,7 +672,7 @@ const connectTargets = computed(() => {
       for (const i of ports.value(n.id)?.inputs ?? []) {
         const conn = { source: from.id, sourceHandle: o.name, target: n.id, targetHandle: i.name }
         if (edges.value.some((e) => e.source === conn.source && e.sourceHandle === conn.sourceHandle && e.target === conn.target)) continue
-        if (connectionProblem(conn, edges.value, ports.value, { replace: true })) continue
+        if (connectionProblem(conn, edges.value, ports.value, { replace: true, events: events.value })) continue
         list.push({ value: JSON.stringify(conn), label: `${portText.name(o.name)} → ${nodeName(n.id)}` })
       }
     }
@@ -839,7 +855,7 @@ async function runDryRun(sample: DryRunSample, images: string[], runAt?: number)
   const gen = ++dryRunGeneration
   const abort = new AbortController()
   dryAbort = abort
-  const graph = flowToGraph(nodes.value, edges.value)
+  const graph = flowToGraph(nodes.value, edges.value, schema.value)
   const body = ws.toBody()
   const sent = liveKey.value
   dryRunning.value = true
@@ -908,6 +924,11 @@ let tracesGeneration = 0
 function openSettings() {
   settingError.value = null
   settingsOpen.value = true
+}
+
+function openMainDisabled() {
+  openSettings()
+  void settingsDrawer.value?.focusMainDisabled()
 }
 
 function descriptionError(err: unknown) {
@@ -1176,6 +1197,26 @@ watch([groupId, userId], () => void load(), { immediate: true })
     </section>
 
     <template v-else>
+      <div
+        v-if="mainDisabled"
+        class="rg-notice tone-red"
+        role="status"
+        data-testid="main-disabled-banner"
+      >
+        <AppIcon
+          name="warn"
+          :size="16"
+        /><span>{{ t('blueprintEditor.mainDisabledBanner') }}</span>
+        <NButton
+          v-if="canManage"
+          size="tiny"
+          class="rg-subtle"
+          data-testid="main-disabled-open"
+          @click="openMainDisabled"
+        >
+          {{ t('blueprintEditor.mainDisabledOpen') }}
+        </NButton>
+      </div>
       <header
         class="bp-head"
       >
@@ -1490,7 +1531,10 @@ watch([groupId, userId], () => void load(), { immediate: true })
           </div>
         </aside>
 
-        <div class="bp-stage">
+        <div
+          class="bp-stage"
+          :class="{ halted: mainDisabled }"
+        >
           <BlueprintCanvas
             ref="canvas"
             v-model:nodes="nodes"
@@ -1499,6 +1543,7 @@ watch([groupId, userId], () => void load(), { immediate: true })
             :ports="ports"
             :kind-ports="newPorts"
             :unreachable="unreachable"
+            :node-events="events"
             :edge-errors="edgeErrors"
             :edge-warnings="edgeWarnings"
             :walked-nodes="walkedNodeMap"
@@ -1751,6 +1796,8 @@ watch([groupId, userId], () => void load(), { immediate: true })
                   :issues="selectedIssues"
                   :warnings="selectedWarnings.filter((w) => w.path === 'config/expr')"
                   :scope="scope"
+                  :options="options"
+                  :event="selectedEvent"
                   :readonly="readonly"
                   @update="(c) => updateNode(selectedNode!.id, { config: c })"
                 />
@@ -1804,6 +1851,8 @@ watch([groupId, userId], () => void load(), { immediate: true })
                   :scope="scope"
                   :readonly="readonly"
                   :limits="options.limits"
+                  :options="options"
+                  :event="selectedEvent"
                   @update="(c) => updateNode(selectedNode!.id, { config: c })"
                 />
                 <StopInspector
@@ -2273,158 +2322,145 @@ watch([groupId, userId], () => void load(), { immediate: true })
         @clear="clearDryRun"
       />
 
-      <NDrawer
+      <SettingsDrawer
+        ref="settingsDrawer"
         v-model:show="settingsOpen"
-        width="min(360px, 100vw)"
-        placement="right"
-        :auto-focus="false"
+        :can-manage="canManage"
+        :is-main="isMain"
       >
-        <NDrawerContent
-          :title="t('blueprintEditor.settings')"
-          closable
-        >
-          <div
-            class="bp-config"
-            data-testid="settings"
+        <section class="bp-config-section">
+          <form
+            v-if="canManage"
+            class="rg-field"
+            data-testid="description-form"
+            @submit.prevent="saveDescription"
           >
-            <p class="bp-config-desc">
-              {{ t('blueprintEditor.settingsDesc') }}
-            </p>
-            <section class="bp-config-section">
-              <form
-                v-if="canManage"
-                class="rg-field"
-                data-testid="description-form"
-                @submit.prevent="saveDescription"
-              >
-                <span class="bp-config-label">
-                  <label
-                    for="bp-description"
-                    class="label"
-                  >{{ t('blueprintEditor.description') }}</label>
-                  <span
-                    v-if="descChanged"
-                    class="badge compact tone-warning"
-                    data-testid="description-unsaved"
-                  >{{ t('blueprintEditor.unsaved') }}</span>
-                  <span
-                    class="mono bp-config-count"
-                    :class="{ full: descLength >= descLimit }"
-                    data-testid="description-count"
-                  >{{ t('blueprintEditor.descriptionCount', { n: descLength, limit: descLimit }) }}</span>
-                </span>
-                <input
-                  id="bp-description"
-                  v-model="descDraft"
-                  class="rg-input"
-                  :maxlength="descLimit"
-                  autocomplete="off"
-                  :aria-invalid="!!descError"
-                  aria-describedby="bp-description-help"
-                  data-testid="description-input"
-                  @keydown.esc.stop="revertDescription"
-                >
-                <span
-                  v-if="descError"
-                  id="bp-description-help"
-                  class="error"
-                  role="alert"
-                  data-testid="description-error"
-                >{{ descError }}</span>
-                <span
-                  v-else
-                  id="bp-description-help"
-                  class="hint"
-                >{{ t('blueprintEditor.descriptionHint') }}</span>
-                <span class="bp-config-actions">
-                  <NButton
-                    v-if="descChanged"
-                    size="small"
-                    class="rg-subtle"
-                    :disabled="patching === 'description'"
-                    data-testid="description-revert"
-                    @click="revertDescription"
-                  >
-                    {{ t('blueprintEditor.descriptionRevert') }}
-                  </NButton>
-                  <NButton
-                    size="small"
-                    type="primary"
-                    attr-type="submit"
-                    :loading="patching === 'description'"
-                    :disabled="!descChanged"
-                    data-testid="description-save"
-                  >
-                    {{ t('blueprintEditor.descriptionSave') }}
-                  </NButton>
-                </span>
-              </form>
-              <div
-                v-else
-                class="rg-field"
-              >
-                <span class="label">{{ t('blueprintEditor.description') }}</span>
-                <p
-                  v-if="description"
-                  class="bp-config-text"
-                  data-testid="description-text"
-                >
-                  {{ description }}
-                </p>
-                <p
-                  v-else
-                  class="bp-config-text muted"
-                  data-testid="description-text"
-                >
-                  {{ t('blueprintEditor.descriptionNone') }}
-                </p>
-              </div>
-            </section>
-            <section class="bp-config-section">
-              <h3>{{ t('blueprintEditor.settingsRun') }}</h3>
-              <div class="bp-config-row">
-                <label class="rg-toggle bp-config-switch">
-                  <input
-                    type="checkbox"
-                    role="switch"
-                    class="rg-switch"
-                    :checked="debugLeft > 0"
-                    :disabled="!canManage || !blueprintId || patching === 'debug'"
-                    aria-describedby="bp-debug-hint"
-                    data-testid="toggle-debug"
-                    @change="applySwitch($event, () => debugLeft > 0, (v) => patch({ debug: v }))"
-                  >
-                  <span>
-                    {{ t('blueprintEditor.debug') }}
-                    <span
-                      v-if="debugLeft > 0"
-                      class="badge compact tone-warning mono"
-                      data-testid="debug-left"
-                    >{{ t('blueprintEditor.debugRemaining', { time: duration(debugLeft) }) }}</span>
-                  </span>
-                </label>
-                <p
-                  id="bp-debug-hint"
-                  class="hint"
-                >
-                  {{ blueprintId ? t('blueprintEditor.debugHint') : t('blueprintEditor.needsCommit') }}
-                </p>
-              </div>
-            </section>
-            <div
-              v-if="settingError"
-              class="rg-notice tone-red"
-              role="alert"
-              data-testid="settings-notice"
+            <span class="bp-config-label">
+              <label
+                for="bp-description"
+                class="label"
+              >{{ t('blueprintEditor.description') }}</label>
+              <span
+                v-if="descChanged"
+                class="badge compact tone-warning"
+                data-testid="description-unsaved"
+              >{{ t('blueprintEditor.unsaved') }}</span>
+              <span
+                class="mono bp-config-count"
+                :class="{ full: descLength >= descLimit }"
+                data-testid="description-count"
+              >{{ t('blueprintEditor.descriptionCount', { n: descLength, limit: descLimit }) }}</span>
+            </span>
+            <input
+              id="bp-description"
+              v-model="descDraft"
+              class="rg-input"
+              :maxlength="descLimit"
+              autocomplete="off"
+              :aria-invalid="!!descError"
+              aria-describedby="bp-description-help"
+              data-testid="description-input"
+              @keydown.esc.stop="revertDescription"
             >
-              <AppIcon
-                name="warn"
-                :size="16"
-              /><span>{{ settingError }}</span>
-            </div>
+            <span
+              v-if="descError"
+              id="bp-description-help"
+              class="error"
+              role="alert"
+              data-testid="description-error"
+            >{{ descError }}</span>
+            <span
+              v-else
+              id="bp-description-help"
+              class="hint"
+            >{{ t('blueprintEditor.descriptionHint') }}</span>
+            <span class="bp-config-actions">
+              <NButton
+                v-if="descChanged"
+                size="small"
+                class="rg-subtle"
+                :disabled="patching === 'description'"
+                data-testid="description-revert"
+                @click="revertDescription"
+              >
+                {{ t('blueprintEditor.descriptionRevert') }}
+              </NButton>
+              <NButton
+                size="small"
+                type="primary"
+                attr-type="submit"
+                :loading="patching === 'description'"
+                :disabled="!descChanged"
+                data-testid="description-save"
+              >
+                {{ t('blueprintEditor.descriptionSave') }}
+              </NButton>
+            </span>
+          </form>
+          <div
+            v-else
+            class="rg-field"
+          >
+            <span class="label">{{ t('blueprintEditor.description') }}</span>
+            <p
+              v-if="description"
+              class="bp-config-text"
+              data-testid="description-text"
+            >
+              {{ description }}
+            </p>
+            <p
+              v-else
+              class="bp-config-text muted"
+              data-testid="description-text"
+            >
+              {{ t('blueprintEditor.descriptionNone') }}
+            </p>
           </div>
-        </NDrawerContent>
-      </NDrawer>
+        </section>
+        <section class="bp-config-section">
+          <h3>{{ t('blueprintEditor.settingsRun') }}</h3>
+          <div class="bp-config-row">
+            <label class="rg-toggle bp-config-switch">
+              <input
+                type="checkbox"
+                role="switch"
+                class="rg-switch"
+                :checked="debugLeft > 0"
+                :disabled="!canManage || !blueprintId || patching === 'debug'"
+                aria-describedby="bp-debug-hint"
+                data-testid="toggle-debug"
+                @change="applySwitch($event, () => debugLeft > 0, (v) => patch({ debug: v }))"
+              >
+              <span>
+                {{ t('blueprintEditor.debug') }}
+                <span
+                  v-if="debugLeft > 0"
+                  class="badge compact tone-warning mono"
+                  data-testid="debug-left"
+                >{{ t('blueprintEditor.debugRemaining', { time: duration(debugLeft) }) }}</span>
+              </span>
+            </label>
+            <p
+              id="bp-debug-hint"
+              class="hint"
+            >
+              {{ blueprintId ? t('blueprintEditor.debugHint') : t('blueprintEditor.needsCommit') }}
+            </p>
+          </div>
+        </section>
+        <div
+          v-if="settingError"
+          class="rg-notice tone-red"
+          role="alert"
+          data-testid="settings-notice"
+        >
+          <AppIcon
+            name="warn"
+            :size="16"
+          /><span>{{ settingError }}</span>
+        </div>
+      </SettingsDrawer>
 
       <CommitDialog
         v-if="canManage"
@@ -2461,3 +2497,11 @@ watch([groupId, userId], () => void load(), { immediate: true })
     </template>
   </div>
 </template>
+
+<style scoped>
+/* 停用只停执行：画布照常能改、能提交，只把图压暗；画布控件、小地图不在 viewport 里，不受影响 */
+.bp-stage.halted :deep(.vue-flow__viewport) {
+  filter: grayscale(1);
+  opacity: 0.55;
+}
+</style>

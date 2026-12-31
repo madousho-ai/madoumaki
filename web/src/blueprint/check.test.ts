@@ -25,7 +25,7 @@ const LIST = {
 }
 
 function graph(expr: string, x = 0): Graph {
-  const g = newMainGraph(STATIC.blueprint_options.events)
+  const g = newMainGraph(STATIC.blueprint_options)
   return {
     ...g,
     nodes: [...(g.nodes ?? []), { id: 'c1', kind: 'condition', name: '条件', ref: 'c1', pos: [x, 0], config: { expr } }],

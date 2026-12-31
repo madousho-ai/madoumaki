@@ -15,10 +15,18 @@ import {
   renameNodeRef,
   uniqueName,
   unreachableNodes,
+  deriveEvents,
+  edgeEvent,
+  knownEvents,
+  prefillOf,
+  withPrefill,
   type CanvasNode,
 } from './flow'
 import { portLookup, portTable } from './ports'
 import { OPTIONS } from '../testing/ports.fixture'
+import { STATIC } from '../mock/static'
+
+const SCHEMA = STATIC.blueprint_options.schema_version
 
 const GRAPH: Graph = {
   schema: 4,
@@ -55,9 +63,9 @@ describe('graphToFlow / flowToGraph', () => {
 
   it('round-trips a graph without losing fields', () => {
     const { nodes, edges } = graphToFlow(GRAPH, table)
-    expect(flowToGraph(nodes, edges)).toEqual(GRAPH)
+    expect(flowToGraph(nodes, edges, SCHEMA)).toEqual(GRAPH)
     const bare = graphToFlow(GRAPH)
-    expect(flowToGraph(bare.nodes, bare.edges)).toEqual(GRAPH)
+    expect(flowToGraph(bare.nodes, bare.edges, SCHEMA)).toEqual(GRAPH)
   })
 
   it('maps nodes and edges onto the canvas shape, the edge landing on the target execution input', () => {
@@ -76,7 +84,7 @@ describe('graphToFlow / flowToGraph', () => {
     nodes[1].data.inputs!.material = { ref: 'evt.reply_message' }
     expect(GRAPH.nodes![2].config).toEqual({ image_storage: 'metadata' })
     expect(GRAPH.nodes![1].inputs).toEqual({ material: { ref: 'evt.message' } })
-    const back = flowToGraph(nodes, edges)
+    const back = flowToGraph(nodes, edges, SCHEMA)
     ;(nodes[2].data.config as { image_storage: string }).image_storage = 'metadata'
     expect(back.nodes![2].config).toEqual({ image_storage: 'stored' })
   })
@@ -84,7 +92,7 @@ describe('graphToFlow / flowToGraph', () => {
   it('writes schema 4, keeps a missing ref empty and leaves out empty inputs', () => {
     const { nodes, edges } = graphToFlow({ schema: 4, nodes: [{ id: 'x', kind: 'add_labels', name: 'n', pos: [0, 0], config: { labels: [] }, inputs: {} }], edges: [] })
     expect(nodes[0].data.ref).toBe('')
-    const out = flowToGraph(nodes, edges)
+    const out = flowToGraph(nodes, edges, SCHEMA)
     expect(out.schema).toBe(4)
     expect('inputs' in out.nodes![0]).toBe(false)
   })
@@ -92,27 +100,27 @@ describe('graphToFlow / flowToGraph', () => {
   it('ignores canvas-only node and edge state', () => {
     const { nodes, edges } = graphToFlow(GRAPH, table)
     const decorated = nodes.map((n) => ({ ...n, selected: true, dragging: false, measured: { width: 168, height: 107 }, class: 'bp-unreachable' }))
-    expect(flowToGraph(decorated, edges.map((e) => ({ ...e, selected: true, class: 'x' })))).toEqual(GRAPH)
+    expect(flowToGraph(decorated, edges.map((e) => ({ ...e, selected: true, class: 'x' })), SCHEMA)).toEqual(GRAPH)
   })
 
   it('leaves the description out of nodes that have none', () => {
     const { nodes, edges } = graphToFlow(GRAPH)
     expect(nodes.every((n) => !n.data.description)).toBe(true)
-    expect(flowToGraph(nodes, edges).nodes!.some((n) => 'description' in n)).toBe(false)
+    expect(flowToGraph(nodes, edges, SCHEMA).nodes!.some((n) => 'description' in n)).toBe(false)
   })
 
   it('carries a node description both ways', () => {
     const described: Graph = { ...GRAPH, nodes: GRAPH.nodes!.map((n) => (n.id === 'k3f9a2' ? { ...n, description: '看消息里有没有谈钱' } : n)) }
     const { nodes, edges } = graphToFlow(described)
     expect(nodes[1].data.description).toBe('看消息里有没有谈钱')
-    expect(flowToGraph(nodes, edges)).toEqual(described)
+    expect(flowToGraph(nodes, edges, SCHEMA)).toEqual(described)
   })
 
   it('drops the key once the description is cleared', () => {
     const described: Graph = { ...GRAPH, nodes: GRAPH.nodes!.map((n) => (n.id === 'r1a2b3' ? { ...n, description: '留个底' } : n)) }
     const { nodes, edges } = graphToFlow(described)
     const cleared = nodes.map((n) => (n.id === 'r1a2b3' ? { ...n, data: { ...n.data, description: '' } } : n))
-    const out = flowToGraph(cleared, edges)
+    const out = flowToGraph(cleared, edges, SCHEMA)
     expect('description' in out.nodes!.find((n) => n.id === 'r1a2b3')!).toBe(false)
     expect(out).toEqual(GRAPH)
   })
@@ -206,7 +214,7 @@ describe('connectionProblem', () => {
   const edge = ([source, sourceHandle, target, targetHandle]: E) => ({ id: edgeId(source, sourceHandle), source, sourceHandle, target, targetHandle })
   const ports = portLookup(nodes, table)
 
-  const rows: { name: string; conn: E; edges?: E[]; want: ReturnType<typeof connectionProblem> }[] = [
+  const rows: { name: string; conn: E; edges?: E[]; events?: Record<string, string>; want: ReturnType<typeof connectionProblem> }[] = [
     { name: 'a node to itself', conn: ['k1', 'out', 'k1', 'in'], want: { code: 'self' } },
     { name: 'a port that does not exist', conn: ['k1', 'ghost', 'k2', 'in'], want: { code: 'port_unknown' } },
     { name: 'an input to an input', conn: ['k1', 'in', 'k2', 'in'], want: { code: 'port_unknown' } },
@@ -215,12 +223,17 @@ describe('connectionProblem', () => {
     { name: 'two condition no outputs into one decision in', conn: ['c2', 'no', 'k3', 'in'], edges: [['c1', 'no', 'k3', 'in']], want: null },
     { name: 'd1 out back to d1 in through d2', conn: ['k2', 'out', 'k1', 'in'], edges: [['k1', 'out', 'k2', 'in']], want: { code: 'cycle' } },
     { name: 'the source out to a decision in', conn: ['message', 'out', 'k1', 'in'], want: null },
+    { name: 'a message line into a node on a join request line', conn: ['k1', 'out', 'k2', 'in'], events: { k1: 'message', k2: 'join_request' }, want: { code: 'event_mixed' } },
+    { name: 'a message line into a node on another message line', conn: ['k1', 'out', 'k2', 'in'], events: { k1: 'message', k2: 'message' }, want: null },
+    { name: 'a message line into a node with no event yet', conn: ['k1', 'out', 'k2', 'in'], events: { k1: 'message' }, want: null },
+    { name: 'a line with no event yet into a node on a message line', conn: ['k1', 'out', 'k2', 'in'], events: { k2: 'member_join' }, want: null },
   ]
 
-  it.each(rows)('$name', ({ conn, edges = [], want }) => {
+  it.each(rows)('$name', ({ conn, edges = [], events, want }) => {
     const list = edges.map(edge)
     const [source, sourceHandle, target, targetHandle] = conn
-    expect(connectionProblem({ source, sourceHandle, target, targetHandle }, list, ports)).toEqual(want)
+    expect(connectionProblem({ source, sourceHandle, target, targetHandle }, list, ports, { events })).toEqual(want)
+    if (events) return
     expect(isValidConnection({ source, sourceHandle, target, targetHandle }, list, ports)).toBe(want === null)
   })
 
@@ -276,7 +289,7 @@ describe('renameNodeRef', () => {
 
   it('renames d1 referenced by two condition nodes to jev in the expressions, leaving the edges and inputs alone', () => {
     const { nodes, edges } = graphToFlow(REFERENCED)
-    const out = flowToGraph(renameNodeRef(nodes, 'k3f9a2', 'jev'), edges)
+    const out = flowToGraph(renameNodeRef(nodes, 'k3f9a2', 'jev'), edges, SCHEMA)
     expect(out.nodes!.find((n) => n.id === 'k3f9a2')!.ref).toBe('jev')
     expect(out.nodes!.find((n) => n.id === 'k3f9a2')!.inputs).toEqual({ material: { ref: 'evt.message' } })
     expect(exprs(out)).toEqual({
@@ -304,7 +317,7 @@ describe('renameNodeRef', () => {
       edges: [{ from: 'k3f9a2', port: 'out', to: 'w1' }],
     }
     const { nodes, edges } = graphToFlow(g)
-    const out = flowToGraph(renameNodeRef(nodes, 'k3f9a2', 'jev'), edges)
+    const out = flowToGraph(renameNodeRef(nodes, 'k3f9a2', 'jev'), edges, SCHEMA)
     expect(out.nodes!.find((n) => n.id === 'w1')!.config).toEqual({ op: 'hash_set', key: 'd1:{{ jev.money.answer }}', field: 'f', value: '{{ jev.money.prob }} d1', max_wait: 10 })
   })
 
@@ -328,7 +341,7 @@ describe('renameNodeRef', () => {
       edges: [],
     }
     const { nodes, edges } = graphToFlow(g)
-    const out = flowToGraph(renameNodeRef(nodes, 'k3f9a2', 'jev'), edges)
+    const out = flowToGraph(renameNodeRef(nodes, 'k3f9a2', 'jev'), edges, SCHEMA)
     expect((out.nodes!.find((n) => n.id === 'c1')!.config as { expr: string }).expr).toBe('jev.money.prob >= 0.5')
     expect((out.nodes!.find((n) => n.id === 'm1')!.config as { text: string }).text).toBe('d1 说：{{ jev.money.answer }}')
     expect(out.nodes!.find((n) => n.id === 'm1')!.inputs).toEqual({ '@mention': { ref: 'evt.sender' } })
@@ -337,11 +350,11 @@ describe('renameNodeRef', () => {
   it('follows an intermediate name and comes back to a consistent graph', () => {
     const { nodes, edges } = graphToFlow(REFERENCED)
     const invalid = renameNodeRef(nodes, 'k3f9a2', '1a')
-    expect(exprs(flowToGraph(invalid, edges)).c1).toBe('1a.money.prob >= 0.5 and evt.reply_sender != nil')
+    expect(exprs(flowToGraph(invalid, edges, SCHEMA)).c1).toBe('1a.money.prob >= 0.5 and evt.reply_sender != nil')
     const half = renameNodeRef(nodes, 'k3f9a2', 'd')
-    expect(exprs(flowToGraph(half, edges)).c2).toBe('d.d1x.answer == "d1" or d10.money.prob > 0.5')
+    expect(exprs(flowToGraph(half, edges, SCHEMA)).c2).toBe('d.d1x.answer == "d1" or d10.money.prob > 0.5')
     const back = renameNodeRef(half, 'k3f9a2', 'd1')
-    expect(flowToGraph(back, edges)).toEqual(REFERENCED)
+    expect(flowToGraph(back, edges, SCHEMA)).toEqual(REFERENCED)
   })
 
   it('only sets the ref when the old name is empty, and returns the same list when nothing changes', () => {
@@ -349,8 +362,105 @@ describe('renameNodeRef', () => {
     const blank = nodes.map((n) => (n.id === 'k3f9a2' ? { ...n, data: { ...n.data, ref: '' } } : n))
     const r = renameNodeRef(blank, 'k3f9a2', 'jev')
     expect(r.find((n) => n.id === 'k3f9a2')!.data.ref).toBe('jev')
-    expect(exprs(flowToGraph(r, edges))).toEqual(exprs(REFERENCED))
+    expect(exprs(flowToGraph(r, edges, SCHEMA))).toEqual(exprs(REFERENCED))
     expect(renameNodeRef(nodes, 'k3f9a2', 'd1')).toBe(nodes)
     expect(renameNodeRef(nodes, 'ghost', 'x')).toBe(nodes)
+  })
+})
+
+describe('event kinds of execution lines', () => {
+  const nodes = [
+    { id: 'message', type: 'event_source' },
+    { id: 'join_request', type: 'event_source' },
+    { id: 'k1', type: 'decision' },
+    { id: 'k2', type: 'decision' },
+  ]
+
+  it('takes a source event from its ID, the rest from the check, and colours an edge by its source', () => {
+    const events = knownEvents(nodes, { k1: 'message', ghost: 'member_join' })
+    expect(events).toEqual({ message: 'message', join_request: 'join_request', k1: 'message' })
+    expect(knownEvents(nodes, null)).toEqual({ message: 'message', join_request: 'join_request' })
+    expect(edgeEvent({ source: 'k1' }, events)).toBe('message')
+    expect(edgeEvent({ source: 'join_request' }, events)).toBe('join_request')
+    expect(edgeEvent({ source: 'k2' }, events)).toBeUndefined()
+  })
+
+  it('blocks a join request source joining a message line, also when the edge would replace one', () => {
+    const ports = portLookup(nodes, portTable(OPTIONS))
+    const events = knownEvents(nodes, { k1: 'message' })
+    const conn = { source: 'join_request', sourceHandle: 'out', target: 'k1', targetHandle: 'in' }
+    expect(connectionProblem(conn, [], ports, { events })).toEqual({ code: 'event_mixed' })
+    expect(connectionProblem(conn, [], ports, { replace: true, events })?.code).toBe('event_mixed')
+    expect(connectionProblem(conn, [], ports)).toBeNull()
+  })
+})
+
+describe('prefill', () => {
+  const kinds = STATIC.blueprint_options.node_kinds
+  const events = STATIC.blueprint_options.events.map((e) => e.event)
+  const node = (kind: string, inputs?: CanvasNode['data']['inputs']): CanvasNode =>
+    ({ id: 'n1', type: kind, position: { x: 0, y: 0 }, data: { name: '', ref: '', config: {}, ...(inputs ? { inputs } : {}) } }) as CanvasNode
+
+  it.each(kinds.flatMap((k) => events.map((e) => [k.kind, e] as const)))('writes the prefill of %s on a %s line', (kind, event) => {
+    const want = kinds.find((k) => k.kind === kind)?.prefill?.[event] ?? {}
+    const got = withPrefill(node(kind), kinds, event).data.inputs ?? {}
+    expect(Object.fromEntries(Object.entries(got).map(([k, v]) => [k, v.ref]))).toEqual(want)
+  })
+
+  it('prefills ban by the event of the line', () => {
+    expect(prefillOf(kinds, 'ban', 'message')).toEqual({ participant: { ref: 'evt.sender' } })
+    expect(prefillOf(kinds, 'ban', 'join_request')).toEqual({ participant: { ref: 'evt.applicant' } })
+    expect(prefillOf(kinds, 'record_sink', 'message')).toEqual({})
+  })
+
+  it('does nothing without an event, and keeps what is filled', () => {
+    const bare = node('ban')
+    expect(withPrefill(bare, kinds, undefined)).toBe(bare)
+    const filled = node('ban', { participant: { ref: 'evt.reply_sender' } })
+    expect(withPrefill(filled, kinds, 'message')).toBe(filled)
+    const other = withPrefill(node('ban', { x: { const: 1 } }), kinds, 'message')
+    expect(other.data.inputs).toEqual({ x: { const: 1 }, participant: { ref: 'evt.sender' } })
+  })
+})
+
+describe('deriveEvents', () => {
+  const order = STATIC.blueprint_options.events.map((e) => e.event)
+  const nodes = [
+    { id: 'message', type: 'event_source' },
+    { id: 'member_join', type: 'event_source' },
+    { id: 'join_request', type: 'event_source' },
+    { id: 'c1', type: 'condition' },
+    { id: 'b1', type: 'ban' },
+    { id: 'k1', type: 'kick' },
+    { id: 'x1', type: 'add_labels' },
+  ]
+  const e = (source: string, target: string) => ({ source, target })
+
+  it('pushes the event down a chain of execution lines', () => {
+    const got = deriveEvents(nodes, [e('message', 'c1'), e('c1', 'b1')], order, {})
+    expect(got).toEqual({ message: 'message', member_join: 'member_join', join_request: 'join_request', c1: 'message', b1: 'message' })
+  })
+
+  it('keeps the event that comes first in the options order where lines merge', () => {
+    const got = deriveEvents(nodes, [e('join_request', 'k1'), e('member_join', 'k1'), e('message', 'k1'), e('k1', 'x1')], order, {})
+    expect(got.k1).toBe('message')
+    expect(got.x1).toBe('message')
+    expect(deriveEvents(nodes, [e('join_request', 'k1'), e('member_join', 'k1')], order, {}).k1).toBe('member_join')
+  })
+
+  it('prefers the check result', () => {
+    expect(deriveEvents(nodes, [e('message', 'c1')], order, { c1: 'join_request' }).c1).toBe('join_request')
+  })
+
+  it('gives an unconnected node no event', () => {
+    const got = deriveEvents(nodes, [e('c1', 'b1')], order, null)
+    expect(got.c1).toBeUndefined()
+    expect(got.b1).toBeUndefined()
+  })
+
+  it('stops on a cycle', () => {
+    const got = deriveEvents(nodes, [e('message', 'c1'), e('c1', 'b1'), e('b1', 'c1')], order, {})
+    expect(got.c1).toBe('message')
+    expect(got.b1).toBe('message')
   })
 })

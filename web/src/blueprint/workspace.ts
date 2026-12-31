@@ -15,7 +15,6 @@ import type {
 import { unwrap } from '../api/result'
 
 export const MAIN_KEY = 'main'
-export const GRAPH_SCHEMA_VERSION = 4
 const STORAGE_VERSION = 1
 
 export interface BundleSource {
@@ -49,14 +48,14 @@ export function storageKey(userId: number, groupId: number, blueprint?: string):
 }
 
 // 从没提交过的群，后端不给主蓝图的图；照 Go 的 NewMainGraph 按 blueprint-options 的事件补消息源，节点 ID 就是事件种类
-export function newMainGraph(events: readonly BlueprintEvent[]): Graph {
-  const nodes: EventSourceNode[] = events.map((ev, i) => ({
+export function newMainGraph(options: { events: readonly BlueprintEvent[] | null; schema_version: number }): Graph {
+  const nodes: EventSourceNode[] = (options.events ?? []).map((ev, i) => ({
     id: ev.event,
     kind: 'event_source',
     pos: [0, 160 * i],
     config: { enrich: Object.fromEntries((ev.config_fields ?? []).map((f) => [f, false])) },
   }))
-  return { schema: GRAPH_SCHEMA_VERSION, nodes, edges: [] }
+  return { schema: options.schema_version, nodes, edges: [] }
 }
 
 function clone<T>(v: T): T {
@@ -201,7 +200,7 @@ export const useWorkspaceStore = defineStore('blueprint-workspace', {
           this.committedFolders = c.folders
         } else {
           const main = (list.blueprints ?? []).find((b) => b.is_main)
-          this.committed = { [MAIN_KEY]: { name: main?.name ?? '', folder: null, graph: newMainGraph(options.events ?? []) } }
+          this.committed = { [MAIN_KEY]: { name: main?.name ?? '', folder: null, graph: newMainGraph(options) } }
           this.committedFolders = {}
         }
         this.folders = clone(stored?.folders ?? this.committedFolders)
@@ -225,7 +224,8 @@ export const useWorkspaceStore = defineStore('blueprint-workspace', {
     // 改回和基础提交一样时就不算改动，「未提交」才准
     setBlueprint(key: string, patch: Partial<WorkspaceBlueprint>) {
       const cur = this.view[key] as WorkspaceBlueprint | undefined
-      const next = { ...(cur ?? { name: '', folder: null, graph: { schema: GRAPH_SCHEMA_VERSION, nodes: [], edges: [] } }), ...clone(patch) }
+      if (!cur && !patch.graph && !this.options) throw new Error('blueprint options not loaded')
+      const next = { ...(cur ?? { name: '', folder: null, graph: { schema: this.options?.schema_version ?? 0, nodes: [], edges: [] } }), ...clone(patch) }
       const base = this.committed[key] as WorkspaceBlueprint | undefined
       if (base && same(next, base)) {
         // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
@@ -284,6 +284,11 @@ export const useWorkspaceStore = defineStore('blueprint-workspace', {
 
     applyCheck(blueprints: Record<string, BlueprintIssues>) {
       this.checks = blueprints
+    },
+
+    // 停用不生成提交、不算改动，只跟着服务器改列表里的这一项，不写 localStorage
+    setMainDisabled(disabled: boolean) {
+      if (this.list) this.list.main_disabled = disabled
     },
 
     toBody(): WorkspaceBody {

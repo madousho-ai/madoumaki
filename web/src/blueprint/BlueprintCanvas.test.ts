@@ -10,6 +10,9 @@ import ConnectionWatch from './ConnectionWatch.vue'
 import { flowToGraph, graphToFlow, type CanvasEdge, type CanvasNode } from './flow'
 import { portLookup, portTable } from './ports'
 import { OPTIONS } from '../testing/ports.fixture'
+import { STATIC } from '../mock/static'
+
+const SCHEMA = STATIC.blueprint_options.schema_version
 
 const GRAPH: Graph = {
   schema: 4,
@@ -93,7 +96,7 @@ describe('BlueprintCanvas', () => {
     const { wrapper, nodes, edges } = mountCanvas(readonly)
     await flushPromises()
     expect(edges.value.map((e) => e.id)).toEqual(['message/out', 'k1/ghost'])
-    expect(flowToGraph(nodes.value, edges.value)).toEqual(GRAPH)
+    expect(flowToGraph(nodes.value, edges.value, SCHEMA)).toEqual(GRAPH)
     expect(wrapper.find('[data-testid="canvas-counts"]').text()).toContain('2')
   })
 
@@ -185,7 +188,7 @@ describe('BlueprintCanvas', () => {
     expect(nodes.value.find((n) => n.id === 'c1')!.class).toBe('bp-unreachable')
     expect(nodes.value.find((n) => n.id === 'k1')!.class).toBeUndefined()
     expect(wrapper.get('.bp-canvas').attributes('style')).toContain(`--bp-unreachable-label: ${JSON.stringify(i18n.global.t('blueprintEditor.unreachable'))}`)
-    expect(flowToGraph(nodes.value, []).nodes).toEqual(CONDITION.nodes)
+    expect(flowToGraph(nodes.value, [], SCHEMA).nodes).toEqual(CONDITION.nodes)
   })
 
   describe('right-drag box selection', () => {
@@ -389,5 +392,122 @@ describe('BlueprintCanvas', () => {
       await nextTick()
       expect(wrapper.find('[data-testid="connect-hint"]').exists()).toBe(false)
     })
+  })
+})
+
+describe('BlueprintCanvas execution lines by event', () => {
+  // 三个消息源各接一个节点；n1 没接上任何消息源，它引出的那条线没有事件种类
+  const THREE: Graph = {
+    schema: 4,
+    nodes: [
+      { id: 'message', kind: 'event_source', name: '', ref: '', pos: [0, 0], config: { enrich: {} } },
+      { id: 'member_join', kind: 'event_source', name: '', ref: '', pos: [0, 160], config: { enrich: {} } },
+      { id: 'join_request', kind: 'event_source', name: '', ref: '', pos: [0, 320], config: { enrich: {} } },
+      { id: 'a', kind: 'add_labels', name: 'a', ref: 'l1', pos: [240, 0], config: { labels: [] } },
+      { id: 'b', kind: 'add_labels', name: 'b', ref: 'l2', pos: [240, 160], config: { labels: [] } },
+      { id: 'c', kind: 'add_labels', name: 'c', ref: 'l3', pos: [240, 320], config: { labels: [] } },
+      { id: 'a2', kind: 'add_labels', name: 'a2', ref: 'l4', pos: [480, 0], config: { labels: [] } },
+      { id: 'n1', kind: 'add_labels', name: 'n1', ref: 'l5', pos: [240, 480], config: { labels: [] } },
+      { id: 'n2', kind: 'add_labels', name: 'n2', ref: 'l6', pos: [480, 480], config: { labels: [] } },
+    ],
+    edges: [
+      { from: 'message', port: 'out', to: 'a' },
+      { from: 'member_join', port: 'out', to: 'b' },
+      { from: 'join_request', port: 'out', to: 'c' },
+      { from: 'a', port: 'out', to: 'a2' },
+      { from: 'n1', port: 'out', to: 'n2' },
+    ],
+  }
+  const CHECKED = { a: 'message', a2: 'message', b: 'member_join', c: 'join_request' }
+
+  function mountEvents(nodeEvents: Record<string, string> | undefined) {
+    const table = portTable(OPTIONS)
+    const flow = graphToFlow(THREE, table)
+    const nodes = ref<CanvasNode[]>(flow.nodes)
+    const edges = ref<CanvasEdge[]>(flow.edges)
+    const Host = defineComponent(() => () =>
+      h('div', { style: 'width: 800px; height: 600px' }, [
+        h(BlueprintCanvas, {
+          nodes: nodes.value,
+          edges: edges.value,
+          readonly: false,
+          ports: portLookup(nodes.value, table),
+          nodeEvents,
+          'onUpdate:nodes': (v: CanvasNode[]) => (nodes.value = v),
+          'onUpdate:edges': (v: CanvasEdge[]) => (edges.value = v),
+        }),
+      ]),
+    )
+    const wrapper = mount(Host, { global: { plugins: [i18n] }, attachTo: document.body })
+    return { wrapper, edges }
+  }
+
+  const events = (edges: CanvasEdge[]) =>
+    Object.fromEntries(edges.map((e) => [e.id, edgeClass(e).split(' ').filter((c) => c.startsWith('event-'))]))
+
+  const cell = (w: ReturnType<typeof mountEvents>['wrapper'], node: string, port: string) =>
+    w.get(`[data-testid="node-${node}"]`).get(`.bp-port[data-handleid="${port}"]`).element.closest('.bp-port-cell')!.classList
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    )
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('marks each line with the event of the node it leaves, and leaves a line without one unmarked', async () => {
+    const { edges } = mountEvents(CHECKED)
+    await flushPromises()
+    expect(events(edges.value)).toEqual({
+      'message/out': ['event-message'],
+      'member_join/out': ['event-member_join'],
+      'join_request/out': ['event-join_request'],
+      'a/out': ['event-message'],
+      'n1/out': [],
+    })
+  })
+
+  it('knows the lines leaving the event sources before any check has come back', async () => {
+    const { edges } = mountEvents(undefined)
+    await flushPromises()
+    expect(events(edges.value)).toEqual({
+      'message/out': ['event-message'],
+      'member_join/out': ['event-member_join'],
+      'join_request/out': ['event-join_request'],
+      'a/out': [],
+      'n1/out': [],
+    })
+  })
+
+  it('blocks dragging the join request line onto a node already on the message line, and says why', async () => {
+    const { wrapper } = mountEvents(CHECKED)
+    await flushPromises()
+    wrapper.findComponent(VueFlow).vm.$emit('connectStart', { nodeId: 'join_request', handleId: 'out', handleType: 'source' })
+    await nextTick()
+    expect(cell(wrapper, 'a', 'in')).toContain('drag-blocked')
+    expect(cell(wrapper, 'a2', 'in')).toContain('drag-blocked')
+    expect(cell(wrapper, 'b', 'in')).toContain('drag-blocked')
+    expect(cell(wrapper, 'c', 'in')).toContain('drag-ok')
+    expect(cell(wrapper, 'n2', 'in')).toContain('drag-ok')
+
+    wrapper.findComponent(ConnectionWatch).vm.$emit('change', { inProgress: true, isValid: false, toHandle: { nodeId: 'a', id: 'in', type: 'target' }, pointer: { x: 120, y: 60 } })
+    await nextTick()
+    expect(wrapper.get('[data-testid="connect-hint"]').text()).toBe(i18n.global.t('blueprintEditor.connect.event_mixed'))
+  })
+
+  it('lets a line of the same event join a node already on it', async () => {
+    const { wrapper } = mountEvents(CHECKED)
+    await flushPromises()
+    wrapper.findComponent(VueFlow).vm.$emit('connectStart', { nodeId: 'a2', handleId: 'in', handleType: 'target' })
+    await nextTick()
+    expect(cell(wrapper, 'message', 'out')).toContain('drag-ok')
+    expect(cell(wrapper, 'member_join', 'out')).toContain('drag-blocked')
+    expect(cell(wrapper, 'n1', 'out')).toContain('drag-ok')
   })
 })

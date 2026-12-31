@@ -13,6 +13,9 @@ import { storageKey, useWorkspaceStore } from '../blueprint/workspace'
 import { useAuthStore } from '../stores/auth'
 import { dateTime } from '../format'
 import BlueprintEditorPage from './BlueprintEditorPage.vue'
+import ConditionInspector from '../blueprint/inspector/ConditionInspector.vue'
+import KVInspector from '../blueprint/inspector/KVInspector.vue'
+import { EVT_FIELDS } from '../testing/events.fixture'
 import { STATIC } from '../mock/static'
 
 const api = vi.hoisted(() => ({
@@ -26,6 +29,7 @@ const api = vi.hoisted(() => ({
   clearBlueprintTraces: vi.fn(),
   getBlueprintTrace: vi.fn(),
   runBlueprintDryRun: vi.fn(),
+  setMainBlueprintDisabled: vi.fn(),
 }))
 const toast = vi.hoisted(() => ({ success: vi.fn(), warning: vi.fn(), info: vi.fn() }))
 const canvasApi = vi.hoisted(() => ({ keepVisible: vi.fn() }))
@@ -2049,6 +2053,266 @@ describe('BlueprintEditorPage', () => {
       byId.unmount()
       const byKey = await mountPage(MANAGE, { path: '/groups/12/blueprints/k3f9a2' })
       expect(byKey.get('[data-testid="editor-title"]').text()).toBe('Ad check')
+    })
+  })
+
+  describe('main blueprint disabled', () => {
+    beforeEach(() => {
+      api.listBlueprints.mockImplementation(() => Promise.resolve(res(list({ main_disabled: true }))))
+    })
+
+    it('says so above the canvas and marks the stage as halted', async () => {
+      const wrapper = await mountPage(MANAGE)
+      expect(wrapper.get('[data-testid="main-disabled-banner"]').text()).toContain(t('blueprintEditor.mainDisabledBanner'))
+      expect(wrapper.get('.bp-stage').classes()).toContain('halted')
+    })
+
+    it('does not show the notice while the main blueprint runs', async () => {
+      api.listBlueprints.mockImplementation(() => Promise.resolve(res(list())))
+      const wrapper = await mountPage(MANAGE)
+      expect(wrapper.find('[data-testid="main-disabled-banner"]').exists()).toBe(false)
+      expect(wrapper.get('.bp-stage').classes()).not.toContain('halted')
+    })
+
+    it('opens the settings from the notice with the focus on the switch, and drops the notice once enabled again', async () => {
+      api.setMainBlueprintDisabled.mockResolvedValue(res({ disabled: false }))
+      const wrapper = await mountPage(MANAGE, { attach: true })
+      expect(wrapper.find('[data-testid="settings"]').exists()).toBe(false)
+      await wrapper.get('[data-testid="main-disabled-open"]').trigger('click')
+      await flushPromises()
+      const toggle = wrapper.get('[data-testid="toggle-main-disabled"]')
+      expect(document.activeElement).toBe(toggle.element)
+      expect((toggle.element as HTMLInputElement).checked).toBe(true)
+
+      await toggle.setValue(false)
+      await flushPromises()
+      expect(api.setMainBlueprintDisabled.mock.calls).toEqual([[{ path: { group_id: 12 }, body: { disabled: false } }]])
+      expect(wrapper.find('[data-testid="main-disabled-banner"]').exists()).toBe(false)
+      expect(wrapper.get('.bp-stage').classes()).not.toContain('halted')
+      expect(state(wrapper)).toBe(t('blueprintEditor.committed'))
+    })
+
+    it('shows the notice to a read-only user without the button', async () => {
+      const wrapper = await mountPage([])
+      expect(wrapper.get('[data-testid="main-disabled-banner"]').text()).toContain(t('blueprintEditor.mainDisabledBanner'))
+      expect(wrapper.find('[data-testid="main-disabled-open"]').exists()).toBe(false)
+    })
+
+    it('still lets the main blueprint be edited and committed', async () => {
+      accept()
+      const wrapper = await mountPage(MANAGE)
+      await rename(wrapper, 'r1', 'ads')
+      expect(wrapper.get('[data-testid="commit"]').attributes('disabled')).toBeUndefined()
+      await commit(wrapper)
+      expect(api.commitBlueprints).toHaveBeenCalledTimes(1)
+      expect(sentNode('r1').name).toBe('ads')
+    })
+  })
+
+  describe('execution lines by event', () => {
+    const SOURCES: GraphNode[] = [
+      { id: 'message', kind: 'event_source', name: 'msg', pos: [0, 0], config: { enrich: {} } },
+      { id: 'member_join', kind: 'event_source', name: 'join', pos: [0, 160], config: { enrich: {} } },
+      { id: 'join_request', kind: 'event_source', name: 'request', pos: [0, 320], config: { enrich: {} } },
+    ]
+    const THREE: Graph = { schema: 4, nodes: SOURCES, edges: [] }
+
+    function nodeEventsCheck(nodeEvents: Record<string, string>, errors: BlueprintProblem[] = []) {
+      return res({ blueprints: { main: { errors, warnings: [], node_events: nodeEvents, scope: {} } }, head: HEAD })
+    }
+
+    const canvasNodes = (w: Wrapper) => w.getComponent(CanvasStub).props('nodes')
+    const inputsOf = (w: Wrapper, id: string) => canvasNodes(w).find((n) => n.id === id)!.data.inputs ?? {}
+
+    async function place(w: Wrapper, kind: string) {
+      const before = new Set(canvasNodes(w).map((n) => n.id))
+      await w.get(`[data-testid="palette-${kind}"]`).trigger('click')
+      await flushPromises()
+      return canvasNodes(w).find((n) => !before.has(n.id))!.id
+    }
+
+    async function connect(w: Wrapper, from: string, to: string, port = 'out') {
+      await w.get(`[data-testid="pick-${from}"]`).trigger('click')
+      await w.get('[data-testid="connect-to"]').setValue(JSON.stringify({ source: from, sourceHandle: port, target: to, targetHandle: 'in' }))
+      await flushPromises()
+    }
+
+    async function disconnect(w: Wrapper, edge: string) {
+      const canvas = w.getComponent(CanvasStub)
+      const edges = canvas.vm.$attrs.edges as { id: string }[]
+      canvas.vm.$emit('update:edges', edges.filter((e) => e.id !== edge))
+      await flushPromises()
+    }
+
+    async function typeRef(w: Wrapper, node: string, port: string, value: string) {
+      await w.get(`[data-testid="pick-${node}"]`).trigger('click')
+      await w.get(`[data-testid="ref-${port}"] textarea`).setValue(value)
+      await flushPromises()
+    }
+
+    const targetsFrom = (w: Wrapper) =>
+      w.findAll('[data-testid="connect-to"] option').map((o) => o.attributes('value')).filter((v): v is string => !!v).map((v) => (JSON.parse(v) as { target: string }).target)
+
+    describe('prefill', () => {
+      beforeEach(() => {
+        commits.set(31, commitDetail(THREE))
+      })
+
+      it.each([
+        ['ban', 'message', { participant: { ref: 'evt.sender' } }],
+        ['ban', 'member_join', { participant: { ref: 'evt.member' } }],
+        ['ban', 'join_request', { participant: { ref: 'evt.applicant' } }],
+        ['kick', 'member_join', { participant: { ref: 'evt.member' } }],
+        ['delete_message', 'message', { message: { ref: 'evt.message' } }],
+        ['delete_message', 'member_join', {}],
+        ['decision', 'join_request', { material: { ref: 'evt.join_request' } }],
+        ['record_sink', 'message', {}],
+      ])('fills the inputs of a %s node first put on the %s line', async (kind, event, want) => {
+        const wrapper = await mountPage(MANAGE)
+        const id = await place(wrapper, kind)
+        expect(inputsOf(wrapper, id)).toEqual({})
+        await connect(wrapper, event, id)
+        expect(inputsOf(wrapper, id)).toEqual(want)
+      })
+
+      it('commits the prefilled input', async () => {
+        accept()
+        const wrapper = await mountPage(MANAGE)
+        const id = await place(wrapper, 'ban')
+        await connect(wrapper, 'message', id)
+        await commit(wrapper)
+        expect(sentNode(id).inputs).toEqual({ participant: { ref: 'evt.sender' } })
+        expect(sent().blueprints.main.graph.edges).toEqual([{ from: 'message', port: 'out', to: id }])
+      })
+
+      it('does not overwrite an input the user filled before connecting', async () => {
+        const wrapper = await mountPage(MANAGE)
+        const id = await place(wrapper, 'ban')
+        await typeRef(wrapper, id, 'participant', 'evt.reply_sender')
+        expect(inputsOf(wrapper, id)).toEqual({ participant: { ref: 'evt.reply_sender' } })
+        await connect(wrapper, 'message', id)
+        expect(inputsOf(wrapper, id)).toEqual({ participant: { ref: 'evt.reply_sender' } })
+      })
+
+      it('does not change the input when the node is moved to a line of another event', async () => {
+        const wrapper = await mountPage(MANAGE)
+        const id = await place(wrapper, 'ban')
+        await connect(wrapper, 'message', id)
+        await disconnect(wrapper, 'message/out')
+        await connect(wrapper, 'member_join', id)
+        expect(inputsOf(wrapper, id)).toEqual({ participant: { ref: 'evt.sender' } })
+      })
+
+      it('does not fill an input the user emptied when a second line of the same event joins', async () => {
+        fakeCheckTimers()
+        api.checkBlueprintSet.mockImplementation(({ body }: { body: WorkspaceBody }) =>
+          Promise.resolve(nodeEventsCheck(Object.fromEntries((body.blueprints.main?.graph.nodes ?? []).map((n) => [n.id!, n.id === 'member_join' || n.id === 'join_request' ? n.id : 'message'])))),
+        )
+        const wrapper = await mountPage(MANAGE)
+        const c = await place(wrapper, 'condition')
+        const id = await place(wrapper, 'ban')
+        await connect(wrapper, 'message', c)
+        await checked()
+        await connect(wrapper, c, id, 'yes')
+        expect(inputsOf(wrapper, id)).toEqual({ participant: { ref: 'evt.sender' } })
+        await typeRef(wrapper, id, 'participant', '')
+        await checked()
+        expect(inputsOf(wrapper, id)).toEqual({})
+        await connect(wrapper, c, id, 'no')
+        expect(wrapper.getComponent(CanvasStub).vm.$attrs.edges).toHaveLength(3)
+        expect(inputsOf(wrapper, id)).toEqual({})
+      })
+
+      // 事件种类要等检查回来（800 毫秒防抖 + 请求）；检查前接到下游，这次没补上，之后有入线也不会再补
+      it('fills the input of a node put behind a condition on the message line before the check comes back', async () => {
+        fakeCheckTimers()
+        const wrapper = await mountPage(MANAGE)
+        const c = await place(wrapper, 'condition')
+        const id = await place(wrapper, 'ban')
+        await connect(wrapper, 'message', c)
+        await connect(wrapper, c, id, 'yes')
+        expect(inputsOf(wrapper, id)).toEqual({ participant: { ref: 'evt.sender' } })
+      })
+
+      // graph.md §3.2 只给「新放节点」预填，withPrefill 的注释也说只在第一次接上执行线时补；接过线的节点不再是新放的
+      it('does not fill an input the user emptied once the node was disconnected and connected again', async () => {
+        const wrapper = await mountPage(MANAGE)
+        const id = await place(wrapper, 'ban')
+        await connect(wrapper, 'message', id)
+        await typeRef(wrapper, id, 'participant', '')
+        await disconnect(wrapper, 'message/out')
+        await connect(wrapper, 'member_join', id)
+        expect(inputsOf(wrapper, id)).toEqual({})
+      })
+    })
+
+    describe('with a checked graph', () => {
+      const LINES: Graph = {
+        schema: 4,
+        nodes: [
+          ...SOURCES,
+          { id: 'b1', kind: 'add_labels', name: 'b1', ref: 'l1', pos: [240, 0], config: { labels: ['x'] } },
+          { id: 'b2', kind: 'add_labels', name: 'b2', ref: 'l2', pos: [480, 0], config: { labels: ['y'] } },
+          { id: 'n1', kind: 'add_labels', name: 'n1', ref: 'l3', pos: [240, 480], config: { labels: ['z'] } },
+          { id: 'c1', kind: 'condition', name: 'c1', ref: 'c1', pos: [240, 160], config: { expr: 'true' } },
+          { id: 'w1', kind: 'kv_write', name: 'w1', ref: 'kvdb1', pos: [240, 320], config: { op: 'set', key: 'k', value: 'v', if: 'always', expiry: 'clear', max_wait: 10 } },
+        ],
+        edges: [
+          { from: 'message', port: 'out', to: 'b1' },
+          { from: 'b1', port: 'out', to: 'b2' },
+          { from: 'member_join', port: 'out', to: 'c1' },
+          { from: 'join_request', port: 'out', to: 'w1' },
+        ],
+      }
+      const EVENTS = { message: 'message', member_join: 'member_join', join_request: 'join_request', b1: 'message', b2: 'message', c1: 'member_join', w1: 'join_request' }
+
+      beforeEach(() => {
+        fakeCheckTimers()
+        commits.set(31, commitDetail(LINES))
+        api.checkBlueprintSet.mockResolvedValue(nodeEventsCheck(EVENTS))
+      })
+
+      it('hands the canvas the event of each node from the check', async () => {
+        const wrapper = await mountPage(MANAGE)
+        await checked()
+        const attrs = wrapper.getComponent(CanvasStub).vm.$attrs
+        expect(attrs['node-events'] ?? attrs.nodeEvents).toEqual(EVENTS)
+      })
+
+      it('offers in the inspector only the targets that would not mix events', async () => {
+        const wrapper = await mountPage(MANAGE)
+        await checked()
+        await wrapper.get('[data-testid="pick-member_join"]').trigger('click')
+        expect(targetsFrom(wrapper)).toEqual(['n1'])
+        await wrapper.get('[data-testid="pick-message"]').trigger('click')
+        expect(targetsFrom(wrapper)).toEqual(['b2', 'n1'])
+      })
+
+      it('marks the line the check says mixes events as an error', async () => {
+        api.checkBlueprintSet.mockResolvedValue(nodeEventsCheck(EVENTS, [{ location: 'edges/b1/out', code: 'event_mixed' }]))
+        const wrapper = await mountPage(MANAGE)
+        await checked()
+        const errors = wrapper.getComponent(CanvasStub).vm.$attrs
+        expect([...((errors['edge-errors'] ?? errors.edgeErrors) as Set<string>)]).toEqual(['b1/out'])
+        await wrapper.get('[data-testid="open-issues"]').trigger('click')
+        expect(wrapper.find('[data-testid="flagged-edge-b1/out"]').exists()).toBe(true)
+      })
+
+      it('hands a selected condition node the event of its line, with evt in its scope', async () => {
+        const wrapper = await mountPage(MANAGE)
+        await checked()
+        await wrapper.get('[data-testid="pick-c1"]').trigger('click')
+        expect(wrapper.getComponent(ConditionInspector).props('event')).toBe('member_join')
+        const scope = JSON.parse(wrapper.get('[data-testid="condition-expr"]').attributes('data-scope')!) as { evt: { fields: Record<string, unknown> } }
+        expect(Object.keys(scope.evt.fields)).toEqual(Object.keys(EVT_FIELDS.member_join))
+      })
+
+      it('hands a selected KV node the event of its line', async () => {
+        const wrapper = await mountPage(MANAGE)
+        await checked()
+        await wrapper.get('[data-testid="pick-w1"]').trigger('click')
+        expect(wrapper.getComponent(KVInspector).props('event')).toBe('join_request')
+      })
     })
   })
 })

@@ -21,6 +21,7 @@ import (
 
 const (
 	ReasonNotServing    = "not_serving"
+	ReasonMainDisabled  = "main_disabled"
 	ReasonNotWired      = "not_wired"
 	ReasonDuplicate     = "duplicate"
 	ReasonStageFailed   = "stage_failed"
@@ -86,18 +87,9 @@ func (s *Service) Accept(ctx context.Context, src Source, chatID int64, snap mat
 	ctx, cancel := context.WithTimeout(ctx, s.o.Timeout)
 	defer cancel()
 
-	var (
-		evID int64
-		seen string
-	)
-	switch {
-	case snap.Event == material.EventMessage && snap.Message != nil:
-		evID = int64(snap.Message.ID)
-	case snap.Event == material.EventMemberJoin && snap.Join != nil:
-		evID = snap.Join.Member.ID
-	case snap.Event == material.EventJoinRequest && snap.JoinRequest != nil:
-		evID = snap.JoinRequest.Applicant.ID
-	default:
+	var seen string
+	evID, ok := EventID(snap)
+	if !ok {
 		return nil
 	}
 	g, err := store.GetGroupByChatID(ctx, s.o.DB, chatID)
@@ -117,6 +109,11 @@ func (s *Service) Accept(ctx context.Context, src Source, chatID int64, snap mat
 		return nil
 	}
 
+	// Checked before wiring: while disabled every event reports main_disabled, and none is run later.
+	if g.MainBlueprintDisabled {
+		s.drop(chatID, g.ID, evID, ReasonMainDisabled)
+		return nil
+	}
 	wired, err := s.wired(ctx, g, snap.Event)
 	if err != nil {
 		return err
@@ -164,6 +161,19 @@ func (s *Service) Accept(ctx context.Context, src Source, chatID int64, snap mat
 		s.fail(ctx, seen, g.ID, evID, ReasonEnqueueFailed, err)
 	}
 	return nil
+}
+
+// EventID is the ID drop logs identify an event by: the message ID, or the joining / applying user's ID.
+func EventID(snap material.Snapshot) (int64, bool) {
+	switch {
+	case snap.Event == material.EventMessage && snap.Message != nil:
+		return int64(snap.Message.ID), true
+	case snap.Event == material.EventMemberJoin && snap.Join != nil:
+		return snap.Join.Member.ID, true
+	case snap.Event == material.EventJoinRequest && snap.JoinRequest != nil:
+		return snap.JoinRequest.Applicant.ID, true
+	}
+	return 0, false
 }
 
 // wired reports whether the head commit's main blueprint has anything after this event's source; the

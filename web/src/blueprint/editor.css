@@ -1075,3 +1075,13 @@ textarea.rg-input.bp-short {
   margin-left: auto;
   color: var(--muted);
 }
+/* 执行线按起点的事件种类着色；类名里的事件种类来自检查结果，和 blueprint-options 的事件同名 */
+.bp-edge.exec.event-message {
+  --bp-exec: var(--wire-message);
+}
+.bp-edge.exec.event-member_join {
+  --bp-exec: var(--good);
+}
+.bp-edge.exec.event-join_request {
+  --bp-exec: var(--violet);
+}

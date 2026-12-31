@@ -266,6 +266,12 @@ func (r *Runner) process(ctx context.Context, x *execution, taskID string, p que
 		log.WarnContext(ctx, "runner read group failed", "err", err)
 		return
 	}
+	// Disabled after the event was queued: dropped without a trace, like intake drops it.
+	if g.MainBlueprintDisabled {
+		evID, _ := intake.EventID(st.Snapshot)
+		r.o.Log.DebugContext(ctx, "runner dropped task", "task_id", taskID, "group_id", g.ID, "event_id", evID, "reason", intake.ReasonMainDisabled)
+		return
+	}
 	owner, err := r.o.Bots.Resolve(ctx, g.ID, p.BotID, p.Epoch)
 	if err != nil {
 		log.DebugContext(ctx, "runner drop task", "reason", err)

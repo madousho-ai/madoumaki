@@ -6,6 +6,9 @@ import ActionInspector from './ActionInspector.vue'
 import { pendingInputKey } from '../context'
 import { STATIC } from '../../mock/static'
 import RefInput from '../RefInput.vue'
+import ExprInput from '../ExprInput.vue'
+import type { Scope } from '../expr/complete'
+import { EVT_FIELDS, evtFields } from '../../testing/events.fixture'
 
 const ADMINS: GroupAdminItem[] = [
   { telegram_id: 1, display_name: 'Owner', admin_type: 'owner', username: 'boss' },
@@ -176,5 +179,32 @@ describe('ActionInspector data inputs', () => {
 
   it('has no data inputs without node kinds', () => {
     expect(mountInspector('ban', {}).find('[data-testid="node-inputs"]').exists()).toBe(false)
+  })
+})
+
+describe('ActionInspector text scope', () => {
+  const CHECKED: Scope = { d1: { kind: 'struct' } }
+  const textScope = (kind: string, extra: Record<string, unknown>) =>
+    mountInspector(kind, { text: 'hi', to: 'admins', selected: [], mention_admins: false, mentions: [], delete_after: 0 }, { scope: CHECKED, ...extra })
+      .findAllComponents(ExprInput)
+      .find((c) => c.attributes('data-testid') === 'action-text')!
+      .props('scope') as Scope
+
+  beforeEach(() => {
+    i18n.global.locale.value = 'en'
+  })
+
+  it.each([
+    ['send_message', 'message'],
+    ['send_message', 'member_join'],
+    ['dm_admins', 'join_request'],
+  ] as const)('gives the %s text evt with the properties of a %s line', (kind, event) => {
+    const scope = textScope(kind, { options: FULL, event })
+    expect(evtFields(scope)).toEqual(EVT_FIELDS[event])
+    expect(scope.d1).toEqual({ kind: 'struct' })
+  })
+
+  it('gives the text no evt on a node that is on no execution line', () => {
+    expect(textScope('send_message', { options: FULL })).toEqual(CHECKED)
   })
 })

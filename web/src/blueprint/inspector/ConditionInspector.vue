@@ -4,13 +4,23 @@ import { useI18n } from 'vue-i18n'
 import type { ConditionConfig } from '../config'
 import AppIcon from '../../components/AppIcon.vue'
 import ExprInput from '../ExprInput.vue'
-import type { Scope } from '../expr/complete'
+import type { BlueprintOptions } from '../../api/gen/types.gen'
+import { exprScope, type Scope } from '../expr/complete'
 import { fieldIssues, type Issue } from '../issues'
 import { useIssueText } from '../text'
 import FieldIssues from './FieldIssues.vue'
 
-const props = defineProps<{ config: ConditionConfig; issues?: Issue[]; warnings?: Issue[]; scope?: Scope; readonly?: boolean }>()
+const props = defineProps<{
+  config: ConditionConfig
+  issues?: Issue[]
+  warnings?: Issue[]
+  scope?: Scope
+  readonly?: boolean
+  options?: BlueprintOptions | null
+  event?: string
+}>()
 const emit = defineEmits<{ update: [config: ConditionConfig] }>()
+const fullScope = computed(() => exprScope(props.scope, props.options, props.event))
 const { t } = useI18n()
 const issueText = useIssueText()
 const id = useId()
@@ -39,7 +49,7 @@ function setExpr(v: string) {
       <ExprInput
         ref="input"
         :model-value="config.expr ?? ''"
-        :scope="scope"
+        :scope="fullScope"
         :errors="exprIssues"
         :warnings="warnings"
         :readonly="readonly"

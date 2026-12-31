@@ -64,6 +64,9 @@ function chain(groupId: number): fx.MockCommit[] {
 
 const headOf = (groupId: number) => chain(groupId).at(-1) ?? null
 
+const mainDisabled = new Set([fx.MAIN_DISABLED_GROUP_ID])
+const manages = (groupId: number) => fx.MY_GROUPS.some((g) => g.id === groupId && g.admin_type)
+
 function detail(c: fx.MockCommit): BlueprintCommitDetail {
   return { commit: c.ref, blueprints: c.blueprints, folders: c.folders }
 }
@@ -75,7 +78,7 @@ function resolve(groupId: number, body: WorkspaceBody): Resolved | null {
   if (base === undefined) return null
   const out: Resolved = new Map()
   if (base) for (const b of base.blueprints) out.set(b.key, { name: b.name, folder: b.folder, graph: b.graph, main: b.is_main })
-  else out.set('main', { name: fx.MAIN_KEY_NAME, folder: null, graph: newMainGraph(STATIC.blueprint_options.events), main: true })
+  else out.set('main', { name: fx.MAIN_KEY_NAME, folder: null, graph: newMainGraph(STATIC.blueprint_options), main: true })
   for (const [k, b] of Object.entries(body.blueprints)) out.set(k, { name: b.name, folder: b.folder, graph: b.graph, main: k === 'main' })
   for (const k of body.deleted ?? []) if (k !== 'main') out.delete(k)
   return out
@@ -89,17 +92,30 @@ const typeGroups = STATIC.blueprint_options.type_groups
 function checkGraph(graph: Graph, main: boolean): BlueprintIssues {
   const nodes = graph.nodes ?? []
   const events: Record<string, string> = {}
-  const queue = nodes.filter((n) => n.kind === 'event_source').map((n) => n.id ?? '')
-  for (const id of queue) events[id] = id
-  while (queue.length) {
-    const from = queue.shift() ?? ''
-    for (const e of graph.edges ?? []) {
-      if (e.from !== from || e.to in events) continue
-      events[e.to] = events[from]
-      queue.push(e.to)
+  const edges = graph.edges ?? []
+  // 和后端一样：按事件顺序逐个入口走，先到的事件占住节点，下游跟着它
+  const order: string[] = STATIC.blueprint_options.events.map((e) => e.event)
+  const sources = nodes.filter((n) => n.kind === 'event_source').map((n) => n.id ?? '')
+  sources.sort((a, b) => order.indexOf(a) - order.indexOf(b))
+  for (const src of sources) {
+    const seen = new Set([src])
+    const queue = [src]
+    while (queue.length) {
+      const from = queue.shift() ?? ''
+      events[from] ??= src
+      for (const e of edges) {
+        if (e.from !== from || seen.has(e.to)) continue
+        seen.add(e.to)
+        queue.push(e.to)
+      }
     }
   }
   const errors: BlueprintProblem[] = []
+  for (const e of edges) {
+    const from = events[e.from] as string | undefined
+    const to = events[e.to] as string | undefined
+    if (from && to && from !== to) errors.push({ location: `edges/${e.from}/${e.port}`, code: 'event_mixed' })
+  }
   const warnings: BlueprintProblem[] = []
   for (const n of nodes) {
     const id = n.id ?? ''
@@ -162,7 +178,18 @@ function handlerParts() {
     pick.listMyGroups({ body: { items: fx.MY_GROUPS } }),
     pick.getGroup(({ params }) => HttpResponse.json(fx.group(id(params, 'group_id')))),
     pick.getGroupRetention({ body: fx.RETENTION }),
-    pick.listBlueprints(({ params }) => HttpResponse.json(fx.blueprintList(headOf(id(params, 'group_id'))))),
+    pick.listBlueprints(({ params }) => {
+      const groupId = id(params, 'group_id')
+      return HttpResponse.json(fx.blueprintList(headOf(groupId), mainDisabled.has(groupId)))
+    }),
+    pick.setMainBlueprintDisabled(async ({ params, request }) => {
+      const groupId = id(params, 'group_id')
+      if (!manages(groupId)) return problem(404, 'Not Found')
+      const { disabled } = await request.json()
+      if (disabled) mainDisabled.add(groupId)
+      else mainDisabled.delete(groupId)
+      return HttpResponse.json({ disabled })
+    }),
     pick.getBlueprintCommit(({ params }) => {
       const c = chain(id(params, 'group_id')).find((x) => x.ref.id === id(params, 'commit_id'))
       return c ? HttpResponse.json(detail(c)) : problem(404, 'Not Found')

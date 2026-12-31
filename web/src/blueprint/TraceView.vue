@@ -12,7 +12,6 @@ import TraceSteps from './TraceSteps.vue'
 import { graphToFlow, type CanvasEdge, type CanvasNode } from './flow'
 import { EMPTY_PORTS, portTable, type PortLookup } from './ports'
 import { failedStep, tracePorts, walkedEdges } from './trace'
-import { GRAPH_SCHEMA_VERSION } from './workspace'
 
 const props = defineProps<{ trace: Trace; graph: Graph | null | undefined; nodeKinds?: BlueprintNodeKind[] | null; events?: BlueprintEvent[] | null }>()
 
@@ -42,7 +41,7 @@ const ports = computed<PortLookup>(() => {
 watch(
   () => [props.graph, props.trace] as const,
   ([graph]) => {
-    const flow = graphToFlow(graph ?? { schema: GRAPH_SCHEMA_VERSION, nodes: [], edges: [] })
+    const flow = graph ? graphToFlow(graph) : { nodes: [], edges: [] }
     nodes.value = flow.nodes.map((n) => {
       const i = stepIndex.value.get(n.id)
       const step = i === undefined ? undefined : steps.value[i]

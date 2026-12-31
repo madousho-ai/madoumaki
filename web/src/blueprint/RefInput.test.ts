@@ -1,6 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { EditorView } from '@codemirror/view'
+import { startCompletion } from '@codemirror/autocomplete'
 import { i18n } from '../i18n'
 import { STATIC } from '../mock/static'
 import ExprInput from './ExprInput.vue'
@@ -90,5 +91,25 @@ describe('RefInput', () => {
   it('is read-only on request', () => {
     const w = mountRef({ modelValue: 'evt', readonly: true })
     expect(w.get('.cm-content').attributes('contenteditable')).toBe('false')
+  })
+
+  it('shows the event properties a data input does not take dimmed and last in the completion list', async () => {
+    vi.useFakeTimers()
+    const w = mountRef({ type: 'participant', typeGroups: STATIC.blueprint_options.type_groups })
+    const v = view(w)
+    v.dispatch({ changes: { from: 0, insert: 'evt.' }, selection: { anchor: 4 } })
+    v.focus()
+    startCompletion(v)
+    await vi.advanceTimersByTimeAsync(200)
+    const items = [...document.querySelectorAll('.cm-tooltip-autocomplete li')]
+    // CodeMirror 在同一档里按字母排，所以灰掉的整体在后、每档内部是字母序
+    expect(items.map((li) => [li.querySelector('.cm-completionLabel')?.textContent, li.classList.contains('bp-x-dim')])).toEqual([
+      ['reply_sender', false],
+      ['sender', false],
+      ['message', true],
+      ['reply_message', true],
+    ])
+    expect(w.emitted('update:modelValue')).toBeUndefined()
+    vi.useRealTimers()
   })
 })

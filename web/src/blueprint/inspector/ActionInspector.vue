@@ -5,7 +5,7 @@ import type { BlueprintLimits, BlueprintOptions, GroupAdminItem } from '../../ap
 import AppIcon from '../../components/AppIcon.vue'
 import { duration, MUTE_PRESETS, type DmAdminsConfig, type Mention, type MuteConfig, type SendMessageConfig } from '../config'
 import ExprInput from '../ExprInput.vue'
-import type { Scope } from '../expr/complete'
+import { exprScope, type Scope } from '../expr/complete'
 import type { NodeKind } from '../flow'
 import { fieldIssues, issuesUnder, type Issue } from '../issues'
 import { useIssueText } from '../text'
@@ -30,6 +30,7 @@ const props = defineProps<{
   event?: string
 }>()
 const emit = defineEmits<{ update: [config: Record<string, unknown>]; 'update-inputs': [inputs: NodeInputValues] }>()
+const fullScope = computed(() => exprScope(props.scope, props.options, props.event))
 const { t } = useI18n()
 const issueText = useIssueText()
 const id = useId()
@@ -281,7 +282,7 @@ const notes = computed(() =>
         <ExprInput
           :model-value="text"
           template
-          :scope="scope"
+          :scope="fullScope"
           :errors="textIssues"
           :warnings="textWarnings"
           :readonly="readonly"

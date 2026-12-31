@@ -147,3 +147,17 @@ func (s *Service) GroupLimitsFor(ctx context.Context, groupIDs []int64) (map[int
 	}
 	return out, nil
 }
+
+// SetMainDisabled only flips the group column: disabling is not part of the blueprint content, so it makes no
+// commit. by is unused because no other group switch keeps an operation log either.
+func (s *Service) SetMainDisabled(ctx context.Context, groupID, by int64, disabled bool) error {
+	_ = by
+	res := s.o.DB.WithContext(ctx).Model(&store.Group{}).Where("id = ?", groupID).UpdateColumn("main_blueprint_disabled", disabled)
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return store.ErrNotFound
+	}
+	return nil
+}

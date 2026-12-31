@@ -64,6 +64,8 @@ function set(name: string, ref: string) {
         :event="event"
         :events="options?.events"
         :scope="scope"
+        :type="p.type"
+        :type-groups="options?.type_groups"
         :errors="fieldIssues(issues, `inputs/${p.name}`)"
         :warnings="fieldIssues(warnings, `inputs/${p.name}`)"
         :readonly="readonly"

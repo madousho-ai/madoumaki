@@ -336,7 +336,23 @@ type KindInfo struct {
 	Name      string
 	Placement string
 	Macro     bool
-	impl      Kind
+	// Event kind → data input → reference path the editor fills in when the
+	// node is dropped. A missing key means "leave empty"; never store "",
+	// the editor would write {"ref": ""} and Bind rejects it.
+	Prefill map[string]map[string]string
+	impl    Kind
+}
+
+func evtRef(v string) string { return RootEvt + "." + v }
+
+var participantPrefill = map[string]map[string]string{
+	EventMessage:     {PortParticipant: evtRef(VarSender)},
+	EventMemberJoin:  {PortParticipant: evtRef(VarMember)},
+	EventJoinRequest: {PortParticipant: evtRef(VarApplicant)},
+}
+
+var joinRequestPrefill = map[string]map[string]string{
+	EventJoinRequest: {PortJoinRequest: evtRef(VarJoinRequest)},
 }
 
 // Rows with a nil impl are kinds whose configuration and execution are not
@@ -349,15 +365,19 @@ var table = []KindInfo{
 	{Name: KindSwitch, Placement: PlacementBoth, Macro: true},
 	{Name: KindQuickCondition, Placement: PlacementBoth, Macro: true},
 	{Name: KindCondition, Placement: PlacementBoth, impl: condition{}},
-	{Name: KindDecision, Placement: PlacementBoth, impl: decision{}},
+	{Name: KindDecision, Placement: PlacementBoth, impl: decision{}, Prefill: map[string]map[string]string{
+		EventMessage:     {PortMaterial: evtRef(VarMessage)},
+		EventMemberJoin:  {PortMaterial: evtRef(VarMemberJoin)},
+		EventJoinRequest: {PortMaterial: evtRef(VarJoinRequest)},
+	}},
 	{Name: KindRecordSink, Placement: PlacementBoth, impl: recordSink{}},
 	{Name: KindAddLabels, Placement: PlacementBoth, impl: addLabels{}},
-	{Name: KindDeleteMessage, Placement: PlacementBoth, impl: actionNode{kind: KindDeleteMessage, input: PortMessage, typ: TypeMessage}},
-	{Name: KindKick, Placement: PlacementBoth, impl: actionNode{kind: KindKick, input: PortParticipant, typ: TypeParticipant}},
-	{Name: KindBan, Placement: PlacementBoth, impl: actionNode{kind: KindBan, input: PortParticipant, typ: TypeParticipant}},
-	{Name: KindMute, Placement: PlacementBoth, impl: actionNode{kind: KindMute, input: PortParticipant, typ: TypeParticipant}},
-	{Name: KindApproveJoinRequest, Placement: PlacementBoth, impl: actionNode{kind: KindApproveJoinRequest, input: PortJoinRequest, typ: TypeJoinRequest}},
-	{Name: KindDeclineJoinRequest, Placement: PlacementBoth, impl: actionNode{kind: KindDeclineJoinRequest, input: PortJoinRequest, typ: TypeJoinRequest}},
+	{Name: KindDeleteMessage, Placement: PlacementBoth, impl: actionNode{kind: KindDeleteMessage, input: PortMessage, typ: TypeMessage}, Prefill: map[string]map[string]string{EventMessage: {PortMessage: evtRef(VarMessage)}}},
+	{Name: KindKick, Placement: PlacementBoth, impl: actionNode{kind: KindKick, input: PortParticipant, typ: TypeParticipant}, Prefill: participantPrefill},
+	{Name: KindBan, Placement: PlacementBoth, impl: actionNode{kind: KindBan, input: PortParticipant, typ: TypeParticipant}, Prefill: participantPrefill},
+	{Name: KindMute, Placement: PlacementBoth, impl: actionNode{kind: KindMute, input: PortParticipant, typ: TypeParticipant}, Prefill: participantPrefill},
+	{Name: KindApproveJoinRequest, Placement: PlacementBoth, impl: actionNode{kind: KindApproveJoinRequest, input: PortJoinRequest, typ: TypeJoinRequest}, Prefill: joinRequestPrefill},
+	{Name: KindDeclineJoinRequest, Placement: PlacementBoth, impl: actionNode{kind: KindDeclineJoinRequest, input: PortJoinRequest, typ: TypeJoinRequest}, Prefill: joinRequestPrefill},
 	{Name: KindSendMessage, Placement: PlacementBoth, impl: sendMessage{}},
 	{Name: KindDMAdmins, Placement: PlacementBoth, impl: dmAdmins{}},
 	{Name: KindKVRead, Placement: PlacementBoth, impl: kvNode{kind: KindKVRead}},

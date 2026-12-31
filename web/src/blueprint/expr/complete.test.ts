@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { STATIC } from '../../mock/static'
-import { complete, completeTemplate, isRefPath, refScope, type Scope } from './complete'
+import { complete, completeRef, completeTemplate, eventVars, exprScope, isRefPath, refScope, typeAccepts, type Scope } from './complete'
 
 const SCOPE: Scope = {
   d1: {
@@ -204,5 +204,55 @@ describe('reference paths', () => {
 
   it('has no roots without an event or inputs', () => {
     expect(refScope(undefined, { input: { kind: 'struct', fields: {} } })).toEqual({})
+  })
+})
+
+describe('evt in expressions and reference inputs (US1 scenario 4)', () => {
+  const O = STATIC.blueprint_options
+  const labels = (r: ReturnType<typeof complete>) => r?.options.map((o) => o.label) ?? []
+
+  it('lists only the properties of the exec line of the node after evt.', () => {
+    expect(labels(complete('evt.', 4, exprScope({}, O, 'message')))).toEqual(['message', 'sender', 'reply_message', 'reply_sender'])
+    expect(labels(complete('evt.', 4, exprScope({}, O, 'member_join')))).toEqual(['member_join', 'member', 'inviter'])
+    expect(labels(complete('evt.', 4, exprScope({}, O, 'join_request')))).toEqual(['join_request', 'applicant'])
+  })
+
+  it('lists the fields of the property type from type_shapes after evt.message.', () => {
+    const scope = exprScope({ run: { kind: 'struct' } }, O, 'message')
+    const fields = O.type_shapes!.find((t) => t.type === 'message')!.fields!
+    const r = complete('evt.message.', 12, scope)!
+    expect(r.options.map((o) => o.label)).toEqual(fields.map((f) => f.name))
+    for (const f of fields) expect(r.options.find((o) => o.label === f.name)!.kind, f.name).toBe(f.shape.kind)
+    expect(labels(complete('evt.message.', 12, scope))).toEqual(expect.arrayContaining(['text', 'is_edited']))
+    expect(r.options.find((o) => o.label === 'text')!.kind).toBe('string')
+    expect(scope.evt.fields?.sender.nullable).toBe(true)
+    expect(Object.keys(scope)).toEqual(['run', 'evt'])
+  })
+
+  it('has no evt for a node that no exec line reaches', () => {
+    expect(exprScope({ d1: { kind: 'struct' } }, O, undefined)).toEqual({ d1: { kind: 'struct' } })
+    expect(labels(complete('', 0, exprScope({ d1: { kind: 'struct' } }, O, undefined)))).toEqual(['d1'])
+    expect(complete('evt.', 4, exprScope({}, O, undefined))).toBeNull()
+  })
+
+  it('dims the properties a data input does not take, keeps them choosable and puts them last', () => {
+    const vars = eventVars(O, 'message')
+    const ban = completeRef('evt.', 4, { vars, want: 'participant', groups: O.type_groups })!
+    expect(ban.options.map((o) => [o.label, o.dim ?? false])).toEqual([
+      ['sender', false],
+      ['reply_sender', false],
+      ['message', true],
+      ['reply_message', true],
+    ])
+    const record = completeRef('evt.', 4, { vars, want: 'event', groups: O.type_groups })!
+    expect(record.options.map((o) => [o.label, o.dim ?? false])).toEqual([
+      ['message', false],
+      ['reply_message', false],
+      ['sender', true],
+      ['reply_sender', true],
+    ])
+    expect(completeRef('', 0, { vars, want: 'participant', groups: O.type_groups })!.options).toEqual([{ label: 'evt', kind: 'struct', dim: true }])
+    expect(typeAccepts('event', 'join_request', O.type_groups)).toBe(true)
+    expect(typeAccepts('participant', 'message', O.type_groups)).toBe(false)
   })
 })

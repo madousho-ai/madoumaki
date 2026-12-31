@@ -108,7 +108,7 @@ import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { setDiagnostics, type Diagnostic } from '@codemirror/lint'
 import { Compartment, EditorState, type Extension } from '@codemirror/state'
 import { EditorView, keymap } from '@codemirror/view'
-import { complete, completeTemplate, type Scope } from './expr/complete'
+import { complete, completeTemplate, type Completion, type Scope } from './expr/complete'
 import type { Issue } from './issues'
 import { useIssueText } from './text'
 
@@ -117,6 +117,7 @@ const props = defineProps<{
   template?: boolean
   single?: boolean
   scope?: Scope
+  completer?: (text: string, pos: number) => Completion | null
   errors?: Issue[]
   warnings?: Issue[]
   readonly?: boolean
@@ -136,7 +137,7 @@ const attrs = new Compartment()
 
 function source(ctx: CompletionContext): CompletionResult | null {
   const text = ctx.state.doc.toString()
-  const r = (props.template ? completeTemplate : complete)(text, ctx.pos, props.scope ?? {})
+  const r = props.completer ? props.completer(text, ctx.pos) : (props.template ? completeTemplate : complete)(text, ctx.pos, props.scope ?? {})
   if (!r?.options.length) return null
   const before = text.slice(r.from - 1, r.from)
   if (!ctx.explicit && r.from === r.to && before !== '.' && before !== r.quote) return null
@@ -145,13 +146,13 @@ function source(ctx: CompletionContext): CompletionResult | null {
     from: r.from,
     to: r.to,
     validFor: /^[\p{L}\p{N}_$]*$/u,
-    options: r.options.map((o) => ({ label: o.label, type: TYPE[o.kind], detail: r.quote ? undefined : o.nullable ? `${o.kind} · ${t('blueprintEditor.condition.maybeNil')}` : o.kind, apply: o.label + close })),
+    options: r.options.map((o) => ({ label: o.label, type: TYPE[o.kind], detail: r.quote ? undefined : o.nullable ? `${o.kind} · ${t('blueprintEditor.condition.maybeNil')}` : o.kind, apply: o.label + close, ...(o.dim ? { boost: -1, dim: true } : {}) })),
   }
 }
 
 function editingExtensions(): Extension {
   if (props.readonly) return [EditorState.readOnly.of(true), EditorView.editable.of(false)]
-  return [history(), keymap.of([...defaultKeymap, ...historyKeymap]), autocompletion({ override: [source], icons: false })]
+  return [history(), keymap.of([...defaultKeymap, ...historyKeymap]), autocompletion({ override: [source], icons: false, optionClass: (c) => ((c as { dim?: boolean }).dim ? 'bp-x-dim' : '') })]
 }
 
 function contentAttrs(): Extension {
@@ -360,6 +361,9 @@ defineExpose({ focus: () => view?.focus() })
 .bp-expr-input .cm-tooltip-autocomplete > ul > li[aria-selected] {
   background: var(--accent-soft);
   color: var(--ink);
+}
+.bp-expr-input .cm-tooltip-autocomplete > ul > li.bp-x-dim {
+  color: var(--muted);
 }
 .bp-expr-input .cm-completionMatchedText {
   color: var(--accent);

@@ -22,6 +22,7 @@ type NodeKindOption struct {
 	Macro     bool
 	RefPrefix string
 	Ports     []PortOption
+	Prefill   map[string]map[string]string
 }
 
 type VarOption struct {
@@ -76,6 +77,8 @@ type Limits struct {
 }
 
 type EditorOptions struct {
+	TypeShapes        []RefType
+	SchemaVersion     int
 	NodeKinds         []NodeKindOption
 	Events            []EventOption
 	PlatformUpstreams []LLMUpstreamOption
@@ -136,7 +139,7 @@ func eventOptions() []EventOption {
 func nodeKindOptions() []NodeKindOption {
 	out := []NodeKindOption{}
 	for _, info := range nodes.Kinds() {
-		o := NodeKindOption{Kind: info.Name, Placement: info.Placement, Macro: info.Macro, Ports: []PortOption{}}
+		o := NodeKindOption{Kind: info.Name, Placement: info.Placement, Macro: info.Macro, Prefill: info.Prefill, Ports: []PortOption{}}
 		if k, ok := nodes.Get(info.Name); ok {
 			o.RefPrefix, o.Ports = k.RefPrefix(), portOptions(k.Ports(nil))
 		}
@@ -147,6 +150,8 @@ func nodeKindOptions() []NodeKindOption {
 
 func StaticOptions() *EditorOptions {
 	return &EditorOptions{
+		SchemaVersion:     GraphSchemaVersion,
+		TypeShapes:        refTypes(),
 		NodeKinds:         nodeKindOptions(),
 		PlatformUpstreams: []LLMUpstreamOption{},
 		GroupUpstreams:    []LLMUpstreamOption{},

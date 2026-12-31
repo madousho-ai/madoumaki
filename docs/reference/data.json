@@ -83,7 +83,18 @@
           "name": "out",
           "kind": "exec_out"
         }
-      ]
+      ],
+      "prefill": {
+        "join_request": {
+          "material": "evt.join_request"
+        },
+        "member_join": {
+          "material": "evt.member_join"
+        },
+        "message": {
+          "material": "evt.message"
+        }
+      }
     },
     {
       "kind": "record_sink",
@@ -142,7 +153,12 @@
           "type": "message",
           "required": true
         }
-      ]
+      ],
+      "prefill": {
+        "message": {
+          "message": "evt.message"
+        }
+      }
     },
     {
       "kind": "kick",
@@ -164,7 +180,18 @@
           "type": "participant",
           "required": true
         }
-      ]
+      ],
+      "prefill": {
+        "join_request": {
+          "participant": "evt.applicant"
+        },
+        "member_join": {
+          "participant": "evt.member"
+        },
+        "message": {
+          "participant": "evt.sender"
+        }
+      }
     },
     {
       "kind": "ban",
@@ -186,7 +213,18 @@
           "type": "participant",
           "required": true
         }
-      ]
+      ],
+      "prefill": {
+        "join_request": {
+          "participant": "evt.applicant"
+        },
+        "member_join": {
+          "participant": "evt.member"
+        },
+        "message": {
+          "participant": "evt.sender"
+        }
+      }
     },
     {
       "kind": "mute",
@@ -208,7 +246,18 @@
           "type": "participant",
           "required": true
         }
-      ]
+      ],
+      "prefill": {
+        "join_request": {
+          "participant": "evt.applicant"
+        },
+        "member_join": {
+          "participant": "evt.member"
+        },
+        "message": {
+          "participant": "evt.sender"
+        }
+      }
     },
     {
       "kind": "approve_join_request",
@@ -230,7 +279,12 @@
           "type": "join_request",
           "required": true
         }
-      ]
+      ],
+      "prefill": {
+        "join_request": {
+          "join_request": "evt.join_request"
+        }
+      }
     },
     {
       "kind": "decline_join_request",
@@ -252,7 +306,12 @@
           "type": "join_request",
           "required": true
         }
-      ]
+      ],
+      "prefill": {
+        "join_request": {
+          "join_request": "evt.join_request"
+        }
+      }
     },
     {
       "kind": "send_message",

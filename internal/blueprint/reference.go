@@ -18,11 +18,12 @@ type RefPort struct {
 }
 
 type RefNodeKind struct {
-	Kind      string    `json:"kind"`
-	Placement string    `json:"placement"`
-	Macro     bool      `json:"macro,omitempty"`
-	RefPrefix string    `json:"ref_prefix"`
-	Ports     []RefPort `json:"ports"`
+	Kind      string                       `json:"kind"`
+	Placement string                       `json:"placement"`
+	Macro     bool                         `json:"macro,omitempty"`
+	RefPrefix string                       `json:"ref_prefix"`
+	Ports     []RefPort                    `json:"ports"`
+	Prefill   map[string]map[string]string `json:"prefill,omitempty"`
 }
 
 type RefVar struct {
@@ -128,7 +129,7 @@ func BuildReference() Reference {
 		Decision:      decisionAnswers(),
 	}
 	for _, k := range nodeKindOptions() {
-		rk := RefNodeKind{Kind: k.Kind, Placement: k.Placement, Macro: k.Macro, RefPrefix: k.RefPrefix, Ports: []RefPort{}}
+		rk := RefNodeKind{Kind: k.Kind, Placement: k.Placement, Macro: k.Macro, RefPrefix: k.RefPrefix, Prefill: k.Prefill, Ports: []RefPort{}}
 		for _, p := range k.Ports {
 			rk.Ports = append(rk.Ports, RefPort(p))
 		}
@@ -141,18 +142,7 @@ func BuildReference() Reference {
 		}
 		out.Events = append(out.Events, re)
 	}
-	types := make([]string, 0, len(nodes.FieldTable))
-	for t := range nodes.FieldTable {
-		types = append(types, t)
-	}
-	sort.Strings(types)
-	for _, t := range types {
-		rt := RefType{Type: t, Fields: []RefField{}}
-		for _, f := range nodes.FieldTable[t] {
-			rt.Fields = append(rt.Fields, RefField{Name: f.Name, Shape: f.Shape})
-		}
-		out.Types = append(out.Types, rt)
-	}
+	out.Types = refTypes()
 	l := limits()
 	out.Limits = map[string]int{
 		"nodes": l.Nodes, "questions": l.Questions, "options": l.Options, "instructions": l.Instructions,
@@ -161,6 +151,23 @@ func BuildReference() Reference {
 		"expr": l.Expr, "mute_seconds": l.MuteSeconds, "template": l.Template, "delete_after": l.DeleteAfter,
 		"mentions": l.Mentions, "dm_recipients": l.DMRecipients, "node_description": l.NodeDescription,
 		"kv_max_wait_min": l.KVMaxWaitMin, "kv_max_wait_max": l.KVMaxWaitMax,
+	}
+	return out
+}
+
+func refTypes() []RefType {
+	types := make([]string, 0, len(nodes.FieldTable))
+	for t := range nodes.FieldTable {
+		types = append(types, t)
+	}
+	sort.Strings(types)
+	out := []RefType{}
+	for _, t := range types {
+		rt := RefType{Type: t, Fields: []RefField{}}
+		for _, f := range nodes.FieldTable[t] {
+			rt.Fields = append(rt.Fields, RefField{Name: f.Name, Shape: f.Shape})
+		}
+		out = append(out, rt)
 	}
 	return out
 }

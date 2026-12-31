@@ -1095,6 +1095,8 @@ const en: Widen<typeof zhCN> = {
     failed: 'The commit failed; try again later',
   },
   blueprintEditor: {
+    mainDisabledBanner: 'The main blueprint is disabled: no event in this group is handled',
+    mainDisabledOpen: 'Turn it back on',
     unreachable: 'Won\'t run',
     mainName: 'Main blueprint',
     versionGone: 'This version has been cleaned up',
@@ -1225,7 +1227,6 @@ const en: Widen<typeof zhCN> = {
       handle: 'Port',
     },
     source: {
-      senderProfileHint: 'When off, every participant\'s bio is empty.',
       joinRequestHint: 'The bot needs the “Invite users” right to receive join requests.',
       enrich: 'Material enrichment',
       references: 'Mentioned and linked profiles',
@@ -1557,6 +1558,7 @@ const en: Widen<typeof zhCN> = {
       port_unknown: 'Cannot connect here',
       output_taken: 'This execution output already has an edge',
       cycle: 'This would make a cycle',
+      event_mixed: 'Execution lines of different event kinds cannot merge',
     },
     condition: {
       expr: 'Condition expression',
@@ -2400,6 +2402,18 @@ const en: Widen<typeof zhCN> = {
     botId: 'Bot ID {id}',
     registrant: 'Registered by {name}',
   },
+  blueprintSettings: {
+    mainSection: 'Main blueprint',
+    mainDisabled: 'Disable the main blueprint',
+    mainDisabledOn: 'Disabled',
+    mainDisabledHint: 'While disabled, no event in this group is handled, and missed events are not handled later. Takes effect right away and makes no commit.',
+    disableTitle: 'Disable the main blueprint?',
+    disableConfirm: 'Once disabled, no event in this group is handled, and events that arrive meanwhile are not handled later.',
+    disable: 'Disable',
+    disabledDone: 'The main blueprint is disabled',
+    enabledDone: 'The main blueprint is enabled again',
+    mainDisabledFailed: "Couldn't change it; the switch was put back",
+  },
   graphError: {
     input_unconnected: 'Required, not connected',
     schema: 'This graph format version is not supported',
@@ -2437,6 +2451,7 @@ const en: Widen<typeof zhCN> = {
     preset_not_found: 'The model preset does not exist or does not belong to this LLM upstream',
     edge_endpoint_invalid: 'A node or port at either end does not exist, or the direction is reversed',
     cycle: 'The node is on a cycle of execution edges or data edges',
+    event_mixed: 'Execution lines of different event kinds merge into this node',
     unreachable: 'Cannot be reached from the event source along execution edges',
     edge_type_mismatch: 'Needs {want}, this is {have}',
     ref_invalid: 'Invalid blueprint ref name: 1–32 characters, only letters, digits and underscores, not starting with a digit',

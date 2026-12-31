@@ -456,6 +456,14 @@ export type BlueprintNodeKind = {
      * Ports that do not depend on the node config
      */
     ports: Array<BlueprintPort> | null;
+    /**
+     * Event kind to data input to the reference filled in when the node is placed; a missing input is left empty
+     */
+    prefill?: {
+        [key: string]: {
+            [key: string]: string;
+        };
+    };
     ref_prefix: string;
 };
 
@@ -473,12 +481,20 @@ export type BlueprintOptions = {
      */
     reserved_roots: Array<string> | null;
     /**
+     * Graph document schema version the editor must write
+     */
+    schema_version: number;
+    /**
      * Service message kinds, in display order
      */
     service_kinds: Array<string> | null;
     type_groups: {
         [key: string]: Array<string> | null;
     };
+    /**
+     * Fields of each data type, for completing evt.x. paths; run is in a check result scope
+     */
+    type_shapes: Array<RefType> | null;
 };
 
 export type BlueprintPatched = {
@@ -2123,6 +2139,13 @@ export type LookupBudgetOverride = {
     window_seconds: number | null;
 };
 
+export type MainBlueprintDisabledBody = {
+    /**
+     * While true, events are dropped at intake and queued tasks at dequeue; nothing is run later
+     */
+    disabled: boolean;
+};
+
 export type MeBody = {
     display_name: string;
     is_root: boolean;
@@ -2677,6 +2700,16 @@ export type RecordedAt = {
      */
     blueprint: string;
     node: string;
+};
+
+export type RefField = {
+    name: string;
+    shape: Shape;
+};
+
+export type RefType = {
+    fields: Array<RefField> | null;
+    type: string;
 };
 
 export type RefreshBody = {
@@ -5219,6 +5252,64 @@ export type TestGroupLlmUpstreamResponses = {
 };
 
 export type TestGroupLlmUpstreamResponse = TestGroupLlmUpstreamResponses[keyof TestGroupLlmUpstreamResponses];
+
+export type SetMainBlueprintDisabledData = {
+    body: MainBlueprintDisabledBody;
+    path: {
+        /**
+         * Internal group ID; stays the same when a group is upgraded to a supergroup
+         */
+        group_id: number;
+    };
+    query?: never;
+    url: '/api/groups/{group_id}/main-blueprint/disabled';
+};
+
+export type SetMainBlueprintDisabledErrors = {
+    /**
+     * Bad Request
+     */
+    400: ErrorModel;
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type SetMainBlueprintDisabledError = SetMainBlueprintDisabledErrors[keyof SetMainBlueprintDisabledErrors];
+
+export type SetMainBlueprintDisabledResponses = {
+    /**
+     * OK
+     */
+    200: MainBlueprintDisabledBody;
+};
+
+export type SetMainBlueprintDisabledResponse = SetMainBlueprintDisabledResponses[keyof SetMainBlueprintDisabledResponses];
 
 export type ListQuotaFailuresData = {
     body?: never;

@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { BlueprintEvent } from '../api/gen/types.gen'
+import type { BlueprintEvent, BlueprintOptions } from '../api/gen/types.gen'
 import ExprInput from './ExprInput.vue'
-import { isRefPath, refScope, type Scope } from './expr/complete'
+import { completeRef, isRefPath, refScope, type Scope } from './expr/complete'
 import type { Issue } from './issues'
 
 const props = defineProps<{
@@ -11,6 +11,8 @@ const props = defineProps<{
   event?: string
   events?: readonly BlueprintEvent[] | null
   scope?: Scope
+  type?: string
+  typeGroups?: BlueprintOptions['type_groups']
   errors?: Issue[]
   warnings?: Issue[]
   readonly?: boolean
@@ -32,6 +34,7 @@ watch(
 
 const vars = computed(() => props.events?.find((e) => e.event === props.event)?.vars)
 const completions = computed(() => refScope(vars.value, props.scope))
+const completer = (text: string, pos: number) => completeRef(text, pos, { vars: vars.value ?? [], scope: props.scope, want: props.type, groups: props.typeGroups })
 const malformed = computed(() => draft.value !== '' && !isRefPath(draft.value))
 
 function onInput(v: string) {
@@ -49,6 +52,7 @@ function onInput(v: string) {
       :model-value="draft"
       single
       :scope="completions"
+      :completer="completer"
       :errors="errors"
       :warnings="warnings"
       :readonly="readonly"

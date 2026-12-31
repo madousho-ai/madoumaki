@@ -1,8 +1,7 @@
 import type { Edge as FlowEdge, Node as FlowNode } from '@xyflow/vue'
-import type { Graph } from '../api/gen/types.gen'
+import type { BlueprintNodeKind, Graph } from '../api/gen/types.gen'
 import { renameRef, renameTemplateRef } from './expr/rename'
 import { isExec, REF_INPUT, execInput, type PortLookup, type PortSpec, type PortTable } from './ports'
-import { GRAPH_SCHEMA_VERSION } from './workspace'
 
 export type GraphNode = NonNullable<Graph['nodes']>[number]
 export type GraphEdge = NonNullable<Graph['edges']>[number]
@@ -67,9 +66,9 @@ export function graphToFlow(graph: Graph, table?: PortTable): { nodes: CanvasNod
   return { nodes, edges }
 }
 
-export function flowToGraph(nodes: CanvasNode[], edges: CanvasEdge[]): Graph {
+export function flowToGraph(nodes: CanvasNode[], edges: CanvasEdge[], schema: number): Graph {
   return {
-    schema: GRAPH_SCHEMA_VERSION,
+    schema,
     nodes: nodes.map(
       (n) =>
         ({
@@ -142,7 +141,7 @@ function portOf(list: PortSpec[] | undefined, name: string): PortSpec | undefine
 
 export type ConnectionLike = Pick<CanvasEdge, 'source' | 'sourceHandle' | 'target' | 'targetHandle'>
 
-export const CONNECTION_REASONS = ['self', 'port_unknown', 'output_taken', 'cycle'] as const
+export const CONNECTION_REASONS = ['self', 'port_unknown', 'output_taken', 'event_mixed', 'cycle'] as const
 
 export type ConnectionReason = (typeof CONNECTION_REASONS)[number]
 
@@ -156,7 +155,58 @@ export function replacedEdge<E extends EdgeLike>(conn: ConnectionLike, edges: E[
   return edges.find((e) => e.source === conn.source && e.sourceHandle === (conn.sourceHandle ?? ''))
 }
 
-export function connectionProblem(conn: ConnectionLike, all: EdgeLike[], ports: PortLookup, opts: { replace?: boolean } = {}): ConnectionProblem | null {
+export type NodeEvents = Readonly<Record<string, string | undefined>>
+
+// 检查结果里的事件种类要等下一次检查回来；消息源的事件种类就是它的节点 ID，不用等
+export function knownEvents(nodes: readonly { id: string; type?: string }[], checked: NodeEvents | null | undefined): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const n of nodes) {
+    const e = n.type === 'event_source' ? n.id : checked?.[n.id]
+    if (e) out[n.id] = e
+  }
+  return out
+}
+
+// 检查要防抖再等请求，刚接上的线等不起：没在检查结果里的节点先沿画布上的执行线从消息源往下推。
+// 规则和后端一致：按事件顺序逐个入口走，先到的事件种类保留；检查结果里有的以检查结果为准
+export function deriveEvents(
+  nodes: readonly { id: string; type?: string }[],
+  edges: readonly Pick<CanvasEdge, 'source' | 'target'>[],
+  order: readonly string[],
+  checked: NodeEvents | null | undefined,
+): Record<string, string> {
+  const next = new Map<string, string[]>()
+  for (const e of edges) next.set(e.source, [...(next.get(e.source) ?? []), e.target])
+  const local: Record<string, string> = {}
+  const sources = new Set(nodes.filter((n) => n.type === 'event_source').map((n) => n.id))
+  for (const event of order) {
+    if (!sources.has(event) || local[event]) continue
+    const stack = [event]
+    while (stack.length) {
+      const cur = stack.pop()
+      if (cur === undefined || local[cur]) continue
+      local[cur] = event
+      stack.push(...(next.get(cur) ?? []))
+    }
+  }
+  const out: Record<string, string> = {}
+  for (const n of nodes) {
+    const e = n.type === 'event_source' ? n.id : (checked?.[n.id] ?? local[n.id])
+    if (e) out[n.id] = e
+  }
+  return out
+}
+
+export function edgeEvent(edge: Pick<CanvasEdge, 'source'>, events: NodeEvents | null | undefined): string | undefined {
+  return events?.[edge.source]
+}
+
+export function connectionProblem(
+  conn: ConnectionLike,
+  all: EdgeLike[],
+  ports: PortLookup,
+  opts: { replace?: boolean; events?: NodeEvents | null } = {},
+): ConnectionProblem | null {
   const old = opts.replace ? replacedEdge(conn, all, ports) : undefined
   const edges = old ? all.filter((e) => e !== old) : all
   const { source, target } = conn
@@ -166,6 +216,9 @@ export function connectionProblem(conn: ConnectionLike, all: EdgeLike[], ports: 
   const inp = portOf(ports(target)?.inputs, conn.targetHandle ?? '')
   if (!out || !inp || out.stray || inp.stray || !isExec(out) || !isExec(inp)) return { code: 'port_unknown' }
   if (edges.some((e) => e.source === source && e.sourceHandle === sourceHandle)) return { code: 'output_taken' }
+  const from = opts.events?.[source]
+  const to = opts.events?.[target]
+  if (from && to && from !== to) return { code: 'event_mixed' }
   return reaches(target, source, edges) ? { code: 'cycle' } : null
 }
 
@@ -191,4 +244,18 @@ export function uniqueName(base: string, taken: Iterable<string>): string {
     const name = `${base} ${i}`
     if (!used.has(name)) return name
   }
+}
+
+export type PrefillKinds = readonly Pick<BlueprintNodeKind, 'kind' | 'prefill'>[] | null | undefined
+
+export function prefillOf(kinds: PrefillKinds, kind: string | undefined, event: string | undefined): NodeInputs {
+  const table = event ? kinds?.find((k) => k.kind === kind)?.prefill?.[event] : undefined
+  return Object.fromEntries(Object.entries(table ?? {}).map(([name, ref]) => [name, { ref }]))
+}
+
+// 只补还没有键的输入：填过的不覆盖。用户清空过的输入也是「没有键」，分不出来，所以页面只在放下时和第一次接上执行线时调它
+export function withPrefill(node: CanvasNode, kinds: PrefillKinds, event: string | undefined): CanvasNode {
+  const add = Object.entries(prefillOf(kinds, node.type, event)).filter(([name]) => !(name in (node.data.inputs ?? {})))
+  if (!add.length) return node
+  return { ...node, data: { ...node.data, inputs: { ...node.data.inputs, ...Object.fromEntries(add) } } }
 }
