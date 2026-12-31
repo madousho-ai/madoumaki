@@ -16,6 +16,7 @@ import (
 
 	"github.com/madousho-ai/madoumaki/internal/actions"
 	"github.com/madousho-ai/madoumaki/internal/blueprint"
+	"github.com/madousho-ai/madoumaki/internal/condexpr"
 	"github.com/madousho-ai/madoumaki/internal/enrich"
 	"github.com/madousho-ai/madoumaki/internal/grants"
 	"github.com/madousho-ai/madoumaki/internal/groupkv"
@@ -566,6 +567,30 @@ func recordStepOutput(step *records.Step, res nodes.Result, ok bool, tr *records
 	if k := res.Step.KV; k != nil {
 		step.KV = kvStep(k)
 	}
+	if q := res.Step.Quick; q != nil {
+		step.Result, step.Unmet = nodes.PortNo, q.Unmet
+		if q.Result {
+			step.Result = nodes.PortYes
+		}
+	}
+	if s := res.Step.Switch; s != nil {
+		step.Branch = s.Branch
+		step.Evals = make([]records.SwitchEval, len(s.Evals))
+		for i, ev := range s.Evals {
+			step.Evals[i] = records.SwitchEval{Branch: ev.Branch, Value: ev.Value, Reads: reads(ev.Reads)}
+			if e := ev.Error; e != nil {
+				step.Evals[i].Error = &records.ExprIssue{Code: e.Code, From: e.From, To: e.To, Param: e.Param, Detail: e.Detail}
+			}
+		}
+	}
+}
+
+func reads(rs []condexpr.Read) []records.Read {
+	out := make([]records.Read, len(rs))
+	for i, r := range rs {
+		out[i] = records.Read{Path: r.Path, Nil: r.Nil, NilAt: r.NilAt, Value: r.Value}
+	}
+	return out
 }
 
 // failNode records a failed step. Quota and group KV busy marks go on the blueprint the node is in.

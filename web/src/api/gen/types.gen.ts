@@ -308,6 +308,10 @@ export type BlueprintEvent = {
     config_fields: Array<string> | null;
     default_blocks: Array<string> | null;
     event: 'message' | 'member_join' | 'join_request';
+    /**
+     * Boxes of a quick condition on this event, in display order
+     */
+    quick_items: Array<BlueprintQuickItem> | null;
     vars: Array<BlueprintVar> | null;
 };
 
@@ -431,6 +435,10 @@ export type BlueprintLimits = {
     plain_inputs: number;
     questions: number;
     ref: number;
+    /**
+     * Max branches on a switch node, not counting else
+     */
+    switch_branches: number;
     /**
      * Max code points in a message template
      */
@@ -585,6 +593,18 @@ export type BlueprintProblem = {
      * Exclusive UTF-16 code unit offset in the condition expression
      */
     to?: number;
+};
+
+export type BlueprintQuickItem = {
+    /**
+     * Ticked on a newly placed quick condition
+     */
+    default: boolean;
+    /**
+     * Equivalent condition expression shown in the inspector; the box itself is judged in Go
+     */
+    expr: string;
+    key: string;
 };
 
 export type BlueprintSettings = {
@@ -1403,7 +1423,7 @@ export type GrantSet = {
 
 export type Graph = {
     edges: Array<Edge> | null;
-    nodes: Array<EventSourceNode | StartNode | CallBlueprintNode | StopNode | ConditionNode | DecisionNode | RecordSinkNode | AddLabelsNode | DeleteMessageNode | KickNode | BanNode | MuteNode | ApproveJoinRequestNode | DeclineJoinRequestNode | SendMessageNode | DmAdminsNode | KvReadNode | KvWriteNode> | null;
+    nodes: Array<EventSourceNode | StartNode | CallBlueprintNode | StopNode | SwitchNode | QuickConditionNode | ConditionNode | DecisionNode | RecordSinkNode | AddLabelsNode | DeleteMessageNode | KickNode | BanNode | MuteNode | ApproveJoinRequestNode | DeclineJoinRequestNode | SendMessageNode | DmAdminsNode | KvReadNode | KvWriteNode> | null;
     schema: number;
 };
 
@@ -2526,6 +2546,31 @@ export type ProgramIdentityInput = {
     title?: string;
 };
 
+export type QuickConditionNode = {
+    config?: {
+        not_added_by_admin?: boolean;
+        not_admin?: boolean;
+        not_auto_forward?: boolean;
+        not_bot?: boolean;
+        not_edited?: boolean;
+    };
+    description?: string;
+    id?: string;
+    inputs?: {
+        [key: string]: {
+            const?: unknown;
+            ref?: string;
+        };
+    };
+    kind: 'quick_condition';
+    name?: string;
+    pos?: [
+        number,
+        number
+    ];
+    ref?: string;
+};
+
 export type QuotaFailureItem = {
     at: string;
     blueprint_id: number;
@@ -3122,11 +3167,13 @@ export type StartNode = {
 
 export type Step = {
     action?: ActionStep;
+    branch?: string;
     call?: Call;
     condition?: ConditionStep;
     decision?: DecisionStep;
     duration_ms: number;
     error?: StepError;
+    evals?: Array<SwitchEval> | null;
     inputs?: {
         [key: string]: StepInput;
     };
@@ -3137,9 +3184,11 @@ export type Step = {
     node_id: string;
     port: string | null;
     record?: StepRecord;
+    result?: '' | 'yes' | 'no';
     started_at: string;
     status: string;
     stop?: 'would_stop';
+    unmet?: Array<string> | null;
 };
 
 export type StepError = {
@@ -3200,6 +3249,38 @@ export type Summary = {
     failed?: FailedSummary;
     link: string | null;
     subject: Subject;
+};
+
+export type SwitchEval = {
+    branch: string;
+    error?: ExprIssue;
+    reads: Array<Read> | null;
+    value: boolean | null;
+};
+
+export type SwitchNode = {
+    config?: {
+        branches: Array<{
+            expr?: string;
+            id?: string;
+            name?: string;
+        }>;
+    };
+    description?: string;
+    id?: string;
+    inputs?: {
+        [key: string]: {
+            const?: unknown;
+            ref?: string;
+        };
+    };
+    kind: 'switch';
+    name?: string;
+    pos?: [
+        number,
+        number
+    ];
+    ref?: string;
 };
 
 export type Trace = {

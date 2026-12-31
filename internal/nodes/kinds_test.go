@@ -69,28 +69,36 @@ func TestInfo(t *testing.T) {
 	}
 }
 
-// switch and quick_condition only have their table rows so far; Get must not
-// hand out a kind that has no configuration or execution behind it.
-func TestGetSkipsKindsWithoutImplementation(t *testing.T) {
-	cases := []struct {
-		kind   string
-		wantOK bool
-	}{
-		{"switch", false},
-		{"quick_condition", false},
-		{"start", true},
-		{"call_blueprint", true},
-		{"stop", true},
-		{"event_source", true},
-		{"decision", true},
-		{"ban", true},
+// Every kind of the table has its configuration and execution behind it, so
+// Get hands out the implementation of that very kind and All lists them all.
+func TestGetFindsTheImplementationOfEveryKind(t *testing.T) {
+	kinds := []string{
+		"add_labels", "approve_join_request", "ban", "call_blueprint", "condition",
+		"decision", "decline_join_request", "delete_message", "dm_admins", "event_source",
+		"kick", "kv_read", "kv_write", "mute", "quick_condition",
+		"record_sink", "send_message", "start", "stop", "switch",
 	}
-	for _, c := range cases {
-		t.Run(c.kind, func(t *testing.T) {
-			if _, ok := Get(c.kind); ok != c.wantOK {
-				t.Fatalf("Get(%q) ok = %v, want %v", c.kind, ok, c.wantOK)
+	for _, kind := range kinds {
+		t.Run(kind, func(t *testing.T) {
+			k, ok := Get(kind)
+			if !ok {
+				t.Fatalf("Get(%q) not found", kind)
+			}
+			if k.Name() != kind {
+				t.Fatalf("Get(%q).Name() = %q", kind, k.Name())
 			}
 		})
+	}
+	var all []string
+	for _, k := range All() {
+		all = append(all, k.Name())
+	}
+	sort.Strings(all)
+	if !reflect.DeepEqual(all, kinds) {
+		t.Fatalf("All() =\n  %v\nwant\n  %v", all, kinds)
+	}
+	if k, ok := Get("nosuch"); ok {
+		t.Fatalf(`Get("nosuch") = %v, want not found`, k)
 	}
 }
 

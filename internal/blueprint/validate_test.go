@@ -1308,3 +1308,268 @@ func TestStaticOptionsReportThePlainInputLimitsAndTypes(t *testing.T) {
 		t.Errorf("plain_types = %v, want %v", o.PlainTypes, want)
 	}
 }
+
+const allQuick = `{"not_admin":true,"not_bot":true,"not_auto_forward":true,"not_edited":true}`
+
+func quickNode(id, cfg string) GraphNode {
+	return GraphNode{ID: id, Kind: nodes.KindQuickCondition, Name: id, Ref: id, Config: json.RawMessage(cfg)}
+}
+
+// switchNode has one branch per ID, each testing the message text against that ID.
+func switchNode(id string, branchIDs ...string) GraphNode {
+	bs := make([]map[string]string, len(branchIDs))
+	for i, b := range branchIDs {
+		bs[i] = map[string]string{"id": b, "expr": `evt.message.text == "` + b + `"`}
+	}
+	cfg, err := json.Marshal(map[string]any{"branches": bs})
+	if err != nil {
+		panic(err)
+	}
+	return GraphNode{ID: id, Kind: nodes.KindSwitch, Name: id, Ref: id, Config: cfg}
+}
+
+func condNode(id, expr string) GraphNode {
+	cfg, err := json.Marshal(map[string]string{"expr": expr})
+	if err != nil {
+		panic(err)
+	}
+	return GraphNode{ID: id, Kind: nodes.KindCondition, Name: id, Ref: id, Config: cfg}
+}
+
+// kvExists is a KV read node whose blueprint variable kvdb1 has the bool field value.
+func kvExists(id string) GraphNode {
+	cfg, err := json.Marshal(map[string]any{"op": "exists", "key": "k", "max_wait": nodes.KVMaxWaitMin})
+	if err != nil {
+		panic(err)
+	}
+	return GraphNode{ID: id, Kind: nodes.KindKVRead, Name: id, Ref: "kvdb1", Config: cfg}
+}
+
+func branchIDs(n int) []string {
+	out := make([]string, n)
+	for i := range out {
+		out[i] = fmt.Sprintf("b%d", i+1)
+	}
+	return out
+}
+
+// G15 and FR-037: at most 20 branches, IDs unique in the node.
+func TestValidateSetChecksTheBranchesOfASwitch(t *testing.T) {
+	cases := []struct {
+		name string
+		s1   GraphNode
+		want []issue
+	}{
+		{"20 branches", switchNode("s1", branchIDs(20)...), []issue{}},
+		{"G15 21 branches", switchNode("s1", branchIDs(21)...), []issue{{sevError, "nodes/s1/config/branches", "too_many"}}},
+		{"a branch ID used twice", switchNode("s1", "b1", "b1"), []issue{{sevError, "nodes/s1/config/branches/1/id", "duplicate"}}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			res := validateSet(mainSet(mainGraph([]GraphNode{c.s1}, edge("message", "out", "s1"))))
+
+			assertIssues(t, "main issues", issuesOf(res, "main"), c.want)
+		})
+	}
+}
+
+func TestValidateSetGivesASwitchOneOutputPerBranchAndElse(t *testing.T) {
+	cases := []struct {
+		name string
+		port string
+		want []issue
+	}{
+		{"a branch", "b2", []issue{}},
+		{"else", "else", []issue{}},
+		{"a branch the switch does not have", "b9", []issue{
+			{sevError, "edges/s1/b9", "edge_endpoint_invalid"},
+			{sevWarning, "nodes/d1", "unreachable"},
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			g := mainGraph([]GraphNode{switchNode("s1", "b1", "b2"), del("d1", "a1")},
+				edge("message", "out", "s1"), edge("s1", c.port, "d1"))
+
+			res := validateSet(mainSet(g))
+
+			assertIssues(t, "main issues", issuesOf(res, "main"), c.want)
+		})
+	}
+}
+
+// G18, G19 (research R6): evt.sender may be nil (an anonymous admin) unless
+// every path to the reader passes the yes of a quick condition with not_admin
+// ticked.
+func TestValidateSetNarrowsEvtSenderOnlyBehindNotAdmin(t *testing.T) {
+	maybeNil := []issue{{sevWarning, "nodes/b1/inputs/participant", "maybe_nil"}}
+	cases := []struct {
+		name  string
+		nodes []GraphNode
+		edges []Edge
+		want  []issue
+	}{
+		{"G18 behind the yes of not_admin", []GraphNode{quickNode("q1", allQuick), ban("b1", "evt.sender")},
+			[]Edge{edge("message", "out", "q1"), edge("q1", "yes", "b1")}, []issue{}},
+		{"G18 behind two quick conditions in a row", []GraphNode{quickNode("q1", `{"not_bot":true}`), quickNode("q2", `{"not_admin":true}`), ban("b1", "evt.sender")},
+			[]Edge{edge("message", "out", "q1"), edge("q1", "yes", "q2"), edge("q2", "yes", "b1")}, []issue{}},
+		{"G19 one path through yes, one through no", []GraphNode{quickNode("q1", allQuick), ban("b1", "evt.sender")},
+			[]Edge{edge("message", "out", "q1"), edge("q1", "yes", "b1"), edge("q1", "no", "b1")}, maybeNil},
+		{"G19 one path around the quick condition", []GraphNode{condNode("c0", `evt.message.text == "a"`), quickNode("q1", allQuick), ban("b1", "evt.sender")},
+			[]Edge{edge("message", "out", "c0"), edge("c0", "yes", "q1"), edge("q1", "yes", "b1"), edge("c0", "no", "b1")}, maybeNil},
+		{"behind the no of not_admin", []GraphNode{quickNode("q1", allQuick), ban("b1", "evt.sender")},
+			[]Edge{edge("message", "out", "q1"), edge("q1", "no", "b1")}, maybeNil},
+		{"behind a quick condition without not_admin", []GraphNode{quickNode("q1", `{"not_bot":true,"not_edited":true}`), ban("b1", "evt.sender")},
+			[]Edge{edge("message", "out", "q1"), edge("q1", "yes", "b1")}, maybeNil},
+		{"behind a quick condition with not_admin unticked", []GraphNode{quickNode("q1", `{"not_admin":false,"not_bot":true}`), ban("b1", "evt.sender")},
+			[]Edge{edge("message", "out", "q1"), edge("q1", "yes", "b1")}, maybeNil},
+		{"no quick condition", []GraphNode{ban("b1", "evt.sender")}, []Edge{edge("message", "out", "b1")}, maybeNil},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			res := validateSet(mainSet(mainGraph(c.nodes, c.edges...)))
+
+			assertIssues(t, "main issues", issuesOf(res, "main"), c.want)
+		})
+	}
+}
+
+// The same narrowing for an expression reading evt.sender. Without it the
+// expression check's own expr_maybe_nil stays.
+func TestValidateSetNarrowsEvtSenderInExpressionsBehindNotAdmin(t *testing.T) {
+	cases := []struct {
+		name string
+		q1   string
+		want []issue
+	}{
+		{"behind not_admin", allQuick, []issue{}},
+		{"behind a quick condition without not_admin", `{"not_bot":true}`, []issue{{sevWarning, "nodes/cd/config/expr", "expr_maybe_nil"}}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			g := mainGraph([]GraphNode{quickNode("q1", c.q1), condNode("cd", `evt.sender.is_premium`)},
+				edge("message", "out", "q1"), edge("q1", "yes", "cd"))
+
+			res := validateSet(mainSet(g))
+
+			assertIssues(t, "main issues", issuesOf(res, "main"), c.want)
+		})
+	}
+}
+
+// research R6: properties that may not exist are maybe_nil wherever they are
+// read; not_admin narrows only evt.sender.
+func TestValidateSetWarnsAboutReferencesToPropertiesThatMayNotExist(t *testing.T) {
+	cases := []struct {
+		name  string
+		event string
+		nodes []GraphNode
+		edges []Edge
+		want  []issue
+	}{
+		{"evt.reply_message", "message", []GraphNode{del("d1", "a1")}, []Edge{edge("message", "out", "d1")},
+			[]issue{{sevWarning, "nodes/d1/inputs/message", "maybe_nil"}}},
+		{"evt.reply_message behind not_admin", "message", []GraphNode{quickNode("q1", allQuick), del("d1", "a1")},
+			[]Edge{edge("message", "out", "q1"), edge("q1", "yes", "d1")},
+			[]issue{{sevWarning, "nodes/d1/inputs/message", "maybe_nil"}}},
+		{"evt.inviter", "member_join", []GraphNode{ban("d1", "evt.inviter")}, []Edge{edge("member_join", "out", "d1")},
+			[]issue{{sevWarning, "nodes/d1/inputs/participant", "maybe_nil"}}},
+		{"evt.member is always there", "member_join", []GraphNode{ban("d1", "evt.member")}, []Edge{edge("member_join", "out", "d1")}, []issue{}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			ns := c.nodes
+			for i := range ns {
+				if ns[i].Kind == nodes.KindDeleteMessage {
+					ns[i].Inputs = evtInput("evt.reply_message")
+				}
+			}
+
+			res := validateSet(mainSet(mainGraph(ns, c.edges...)))
+
+			assertIssues(t, "main issues", issuesOf(res, "main"), c.want)
+		})
+	}
+}
+
+// research R6: a blueprint variable set only on some paths may be nil where
+// another path reaches its reader.
+func TestValidateSetWarnsAboutABlueprintVariableSetOnlyOnSomePaths(t *testing.T) {
+	cases := []struct {
+		name  string
+		nodes []GraphNode
+		edges []Edge
+		want  []issue
+	}{
+		{"set on every path", []GraphNode{kvExists("k1"), condNode("cd", "kvdb1.value")},
+			[]Edge{edge("message", "out", "k1"), edge("k1", "out", "cd")}, []issue{}},
+		{"set only behind a condition's yes", []GraphNode{condNode("c0", `evt.message.text == "a"`), kvExists("k1"), condNode("cd", "kvdb1.value")},
+			[]Edge{edge("message", "out", "c0"), edge("c0", "yes", "k1"), edge("k1", "out", "cd"), edge("c0", "no", "cd")},
+			[]issue{{sevWarning, "nodes/cd/config/expr", "maybe_nil"}}},
+		{"set only on one switch branch", []GraphNode{switchNode("s1", "b1", "b2"), kvExists("k1"), condNode("cd", "kvdb1.value")},
+			[]Edge{edge("message", "out", "s1"), edge("s1", "b1", "k1"), edge("k1", "out", "cd"), edge("s1", "else", "cd")},
+			[]issue{{sevWarning, "nodes/cd/config/expr", "maybe_nil"}}},
+		{"set on both branches of a condition", []GraphNode{condNode("c0", `evt.message.text == "a"`), kvExists("k1"), condNode("cd", "kvdb1.value")},
+			[]Edge{edge("message", "out", "c0"), edge("c0", "yes", "k1"), edge("c0", "no", "k1"), edge("k1", "out", "cd")}, []issue{}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			res := validateSet(mainSet(mainGraph(c.nodes, c.edges...)))
+
+			assertIssues(t, "main issues", issuesOf(res, "main"), c.want)
+		})
+	}
+}
+
+// research R7, FR-037, FR-038: the editor gets each event's quick condition
+// boxes in table order with their equivalent expressions, all ticked when the
+// node is placed, and the switch's branch limit.
+func TestStaticOptionsReportTheQuickItemsAndTheSwitchBranchLimit(t *testing.T) {
+	o := StaticOptions()
+
+	got := map[string][]QuickItemOption{}
+	for _, e := range o.Events {
+		got[e.Event] = e.QuickItems
+	}
+	want := map[string][]QuickItemOption{
+		"message": {
+			{Key: "not_admin", Expr: "evt.sender != nil && !evt.sender.is_admin", Default: true},
+			{Key: "not_bot", Expr: "evt.sender == nil || !evt.sender.is_bot", Default: true},
+			{Key: "not_auto_forward", Expr: "!evt.message.is_automatic_forward", Default: true},
+			{Key: "not_edited", Expr: "!evt.message.is_edited", Default: true},
+		},
+		"member_join": {
+			{Key: "not_bot", Expr: "!evt.member.is_bot", Default: true},
+			{Key: "not_added_by_admin", Expr: "!evt.member_join.added_by_admin", Default: true},
+		},
+		"join_request": {},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("quick items =\n  %+v\nwant\n  %+v", got, want)
+	}
+	if o.Limits.SwitchBranches != 20 {
+		t.Errorf("switch_branches = %d, want 20", o.Limits.SwitchBranches)
+	}
+}
+
+// Step ⑦ adds no maybe_nil hint at an input that already has an error: the
+// reference has to be fixed first, and the hint would be about the wrong one.
+func TestValidateSetGivesNoMaybeNilHintWhereTheInputAlreadyHasAnError(t *testing.T) {
+	d := del("d1", "a1")
+	d.Inputs = evtInput("evt.sender")
+	cases := []struct {
+		name string
+		node GraphNode
+		want []issue
+	}{
+		{"evt.sender where a message goes", d, []issue{{sevError, "nodes/d1/inputs/message", "ref_type"}}},
+		{"evt.reply_message where a participant goes", ban("d1", "evt.reply_message"), []issue{{sevError, "nodes/d1/inputs/participant", "ref_type"}}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			res := validateSet(mainSet(mainGraph([]GraphNode{c.node}, edge("message", "out", "d1"))))
+
+			assertIssues(t, "main issues", issuesOf(res, "main"), c.want)
+		})
+	}
+}

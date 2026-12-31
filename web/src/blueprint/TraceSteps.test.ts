@@ -490,3 +490,148 @@ describe('TraceSteps group service bot failures', () => {
     expect(mountSteps(actionTrace(action({ result: 'failed', reason: 'token_invalid' }))).get('[data-testid="action-1-reason"]').text()).toContain('token 失效，请重新登记')
   })
 })
+
+describe('TraceSteps macro nodes', () => {
+  beforeEach(() => {
+    i18n.global.locale.value = 'en'
+  })
+
+  const t = (key: string, named?: Record<string, unknown>) => (named ? i18n.global.t(key, named) : i18n.global.t(key))
+  const HELP = 'evt.message.text == "/help"'
+  const START = 'evt.message.text == "/start"'
+  const GRAPH: Graph = {
+    schema: 4,
+    nodes: [
+      { id: 'message', kind: 'event_source', name: '', ref: '', pos: [0, 0], config: { enrich: {} } },
+      { id: 'q1', kind: 'quick_condition', name: '常规排除', ref: 'q1', pos: [240, 0], config: { not_admin: true, not_bot: true } },
+      { id: 'sw', kind: 'switch', name: '命令', ref: 'sw1', pos: [480, 0], config: { branches: [{ id: 'b1', name: '/help', expr: HELP }, { id: 'b2', name: '', expr: START }] } },
+    ],
+    edges: [],
+  }
+
+  function quick(over: Partial<Step>): Step {
+    return { node_id: 'q1', kind: 'quick_condition', name: '常规排除', started_at: '2026-12-19T10:00:00.200Z', duration_ms: 1, status: 'ok', port: 'yes', ...over }
+  }
+
+  function sw(over: Partial<Step>): Step {
+    return { node_id: 'sw', kind: 'switch', name: '命令', started_at: '2026-12-19T10:00:00.200Z', duration_ms: 1, status: 'ok', port: null, ...over }
+  }
+
+  function mountWith(...steps: Step[]) {
+    return mount(TraceSteps, { props: { trace: v4Trace({ steps: [sourceStep(), ...steps] }), graph: GRAPH, selected: null }, global: { plugins: [i18n] } })
+  }
+
+  type W = ReturnType<typeof mountWith>
+  const has = (w: W, testid: string) => w.find(`[data-testid="${testid}"]`).exists()
+  const portLine = (w: W, i: number) => w.findAll('.tv-step-line')[i].get('span.mono').text()
+
+  describe('quick condition', () => {
+    it('says no and names the items that were not met', () => {
+      const w = mountWith(quick({ port: 'no', result: 'no', unmet: ['not_admin', 'not_bot'] }))
+      expect(w.get('[data-testid="quick-1-result"]').text()).toBe(t('trace.condition.no'))
+      expect(w.findAll('[data-testid^="quick-1-unmet-"]').map((e) => [e.attributes('data-testid'), e.text()])).toEqual([
+        ['quick-1-unmet-not_admin', t('blueprintTerms.quick.not_admin')],
+        ['quick-1-unmet-not_bot', t('blueprintTerms.quick.not_bot')],
+      ])
+      expect(has(w, 'quick-1-all-met')).toBe(false)
+    })
+
+    it('says yes with every item met', () => {
+      const w = mountWith(quick({ result: 'yes', unmet: [] }))
+      expect(w.get('[data-testid="quick-1-result"]').text()).toBe(t('trace.condition.yes'))
+      expect(w.get('[data-testid="quick-1-all-met"]').text()).toBe(t('trace.quick.allMet'))
+      expect(w.findAll('[data-testid^="quick-1-unmet-"]')).toEqual([])
+    })
+
+    it('shows the key of an item it has no name for', () => {
+      const w = mountWith(quick({ port: 'no', result: 'no', unmet: ['not_premium'] }))
+      expect(w.get('[data-testid="quick-1-unmet-not_premium"]').text()).toBe('not_premium')
+    })
+
+    it('shows no result for a quick condition step that failed', () => {
+      const w = mountWith(quick({ status: 'failed', port: null, error: { category: 'internal', reason: 'internal' } }))
+      expect(has(w, 'quick-1')).toBe(false)
+      expect(has(w, 'step-error')).toBe(true)
+    })
+  })
+
+  describe('switch', () => {
+    it('names the branch taken, falling back to its condition, with the value and reads of every branch evaluated', () => {
+      const w = mountWith(
+        sw({
+          port: 'b2',
+          branch: 'b2',
+          evals: [
+            { branch: 'b1', value: false, reads: [{ path: 'evt.message.text', nil: false, value: '/start' }] },
+            { branch: 'b2', value: true, reads: [{ path: 'evt.message.text', nil: false, value: '/start' }] },
+          ],
+        }),
+      )
+      expect(w.get('[data-testid="switch-1-taken"]').text()).toBe(START)
+      expect(portLine(w, 1)).toBe(`→ ${START}`)
+      expect(w.findAll('[data-testid^="switch-1-eval-"][data-testid$="-value"]').map((e) => [e.attributes('data-testid'), e.text()])).toEqual([
+        ['switch-1-eval-b1-value', 'false'],
+        ['switch-1-eval-b2-value', 'true'],
+      ])
+      expect(w.get('[data-testid="switch-1-eval-b1"]').text()).toContain('/help')
+      expect(w.get('[data-testid="switch-1-eval-b1-expr"]').text()).toBe(HELP)
+      expect(w.get('[data-testid="switch-1-eval-b2-expr"]').text()).toBe(START)
+      expect(w.get('[data-testid="read-1-b1-evt.message.text"]').text()).toContain('"/start"')
+      expect([w.get('[data-testid="switch-1-eval-b1"]').classes('hit'), w.get('[data-testid="switch-1-eval-b2"]').classes('hit')]).toEqual([false, true])
+      expect(has(w, 'switch-1-else-note')).toBe(false)
+    })
+
+    it('shows the branch name on the port line when the branch has one', () => {
+      const w = mountWith(sw({ port: 'b1', branch: 'b1', evals: [{ branch: 'b1', value: true, reads: [] }] }))
+      expect(w.get('[data-testid="switch-1-taken"]').text()).toBe('/help')
+      expect(portLine(w, 1)).toBe('→ /help')
+    })
+
+    it('says else when no branch was met', () => {
+      const w = mountWith(
+        sw({
+          port: 'else',
+          branch: 'else',
+          evals: [
+            { branch: 'b1', value: false, reads: [] },
+            { branch: 'b2', value: null, reads: [] },
+          ],
+        }),
+      )
+      expect(w.get('[data-testid="switch-1-taken"]').text()).toBe(t('trace.switch.else'))
+      expect(portLine(w, 1)).toBe(`→ ${t('trace.switch.else')}`)
+      expect(w.get('[data-testid="switch-1-eval-b2-value"]').text()).toBe(t('trace.condition.none'))
+      expect(w.get('[data-testid="switch-1-else-note"]').text()).toBe(t('trace.switch.noneMatched'))
+    })
+
+    it('says a switch node without branches went to else', () => {
+      const w = mountWith(sw({ port: 'else', branch: 'else', evals: [] }))
+      expect(w.get('[data-testid="switch-1-else-note"]').text()).toBe(t('trace.switch.noBranches'))
+    })
+
+    it('says the switch failed when an expression errs, marking that branch, without taking a branch', () => {
+      const error = { code: 'expr_other', detail: 'evt.message.text is nil', from: 0, to: 16, param: 'evt.message.text' }
+      const w = mountWith(
+        sw({
+          status: 'failed',
+          error: { category: 'expression', reason: 'expr_other' },
+          evals: [
+            { branch: 'b1', value: false, reads: [] },
+            { branch: 'b2', value: null, reads: [{ path: 'evt.message.text', nil: true }], error },
+          ],
+        }),
+      )
+      expect(w.get('[data-testid="switch-1-taken"]').text()).toBe(t('trace.switch.failed'))
+      expect(w.get('[data-testid="switch-1-eval-b2-value"]').text()).toBe(t('trace.switch.error'))
+      expect(w.get('[data-testid="switch-1-eval-b1-value"]').text()).toBe('false')
+      const shown = w.get('[data-testid="switch-1-eval-b2-error"]')
+      expect([shown.get('span').text(), shown.get('code').text()]).toEqual([t('graphError.expr_other', { param: 'evt.message.text', detail: 'evt.message.text is nil' }), 'expr_other'])
+      expect(w.get('[data-testid="switch-1-eval-b2-expr"] mark').text()).toBe('evt.message.text')
+      expect(w.get('[data-testid="switch-1-eval-b2"]').classes('failed')).toBe(true)
+      expect(w.findAll('.tv-step-line')[1].find('span.mono').exists()).toBe(false)
+      // 原因已经写在那条分支上，步骤那一行只留种类和原因码
+      expect(w.get('[data-testid="step-1"] [data-testid="step-error"]').text()).toBe(`${t('failure.category.expression')}expr_other`)
+      expect(has(w, 'switch-1-else-note')).toBe(false)
+    })
+  })
+})

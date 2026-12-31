@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/madousho-ai/madoumaki/internal/condexpr"
+	"github.com/madousho-ai/madoumaki/internal/material"
 )
 
 var RunShape = condexpr.Shape{Kind: condexpr.KindStruct, Fields: map[string]condexpr.Shape{"at": num}}
@@ -115,24 +116,39 @@ var participantLookups = map[string]int{
 	"bio":              lookupProfile,
 	"personal_channel": lookupPersonalChannel,
 	"is_admin":         lookupAdmin,
+	"added_by_admin":   lookupAdmin,
 }
 
 // A failed admin lookup reads as "not an admin": admin-only commands then fail
-// closed, and punishing an admin is still refused by the action itself.
+// closed, and punishing an admin is still refused by the action itself. The
+// quick condition does not use this, see quick.go.
 func isGroupAdmin(ctx context.Context, env Env, p ParticipantValue) bool {
 	if p.IsChannel {
 		return false
 	}
+	ok, _ := groupAdmin(ctx, env, p.ID)
+	return ok
+}
+
+func groupAdmin(ctx context.Context, env Env, tgID int64) (bool, error) {
 	admins, err := env.Admins(ctx)
 	if err != nil {
-		return false
+		return false, err
 	}
 	for _, a := range admins {
-		if a.TgID == p.ID {
-			return true
+		if a.TgID == tgID {
+			return true, nil
 		}
 	}
-	return false
+	return false, nil
+}
+
+// addedByAdmin reports whether a group admin added the member; joining any other way is not.
+func addedByAdmin(ctx context.Context, env Env, j material.Join) (bool, error) {
+	if material.JoinMethod(j) != material.JoinByAdded {
+		return false, nil
+	}
+	return groupAdmin(ctx, env, j.Actor.ID)
 }
 
 func needsLookup(paths []string, prefix string, what int) bool {
@@ -153,6 +169,13 @@ func needsLookup(paths []string, prefix string, what int) bool {
 }
 
 func lookedUp(ctx context.Context, env Env, v Value, paths []string, prefix string) Value {
+	if j, ok := v.(JoinValue); ok {
+		if !j.AdminLooked && j.Join != nil && needsLookup(paths, prefix, lookupAdmin) {
+			j.AddedByAdmin, _ = addedByAdmin(ctx, env, *j.Join)
+			j.AdminLooked = true
+		}
+		return j
+	}
 	p, ok := v.(ParticipantValue)
 	if !ok {
 		return v

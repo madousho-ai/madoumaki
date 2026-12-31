@@ -36,10 +36,12 @@ const portKey = (p: string) => `blueprintTerms.port.${p.startsWith('@') ? p.slic
 const translated = (p: string) => te(portKey(p))
 const portName = (p: string) => (translated(p) ? t(portKey(p)) : p)
 const shownName = (p: CanvasPort) => portName(p.name)
-const literal = (p: CanvasPort) => !!p.stray || !translated(p.name)
+// 分支端口显示分支名；名字和条件都空时只能显示 ID
+const literal = (p: CanvasPort) => !!p.stray || (p.label !== undefined ? !p.label : !translated(p.name))
 
 function label(p: CanvasPort): string | null {
   if (p.stray) return p.name
+  if (p.label !== undefined) return p.label || p.name
   return isExec(p) && UNNAMED_EXEC.includes(p.name) ? null : shownName(p)
 }
 
@@ -68,7 +70,7 @@ function openEnd(p: CanvasPort): string | null {
 
 function describePort(p: CanvasPort): string {
   if (p.stray) return t('blueprintNode.strayPort', { name: p.name })
-  const name = p.name === 'in' ? t('blueprintNode.execIn') : p.name === 'out' ? t('blueprintNode.execOut') : portName(p.name)
+  const name = p.label !== undefined ? t('blueprintNode.branchPort', { name: p.label || p.name }) : p.name === 'in' ? t('blueprintNode.execIn') : p.name === 'out' ? t('blueprintNode.execOut') : portName(p.name)
   return t('blueprintNode.execPort', { name })
 }
 

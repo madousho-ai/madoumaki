@@ -3,7 +3,7 @@ import { useI18n } from 'vue-i18n'
 import type { Read } from '../api/gen/types.gen'
 import { readShown } from './trace'
 
-defineProps<{ reads: Read[] | null | undefined; step: number }>()
+defineProps<{ reads: Read[] | null | undefined; step: number | string }>()
 const { t } = useI18n()
 </script>
 

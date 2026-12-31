@@ -133,8 +133,11 @@ type MessageValue struct {
 	Current bool
 }
 
+// AddedByAdmin is looked up only when an expression reads it, like ParticipantValue.IsAdmin.
 type JoinValue struct {
-	Join *material.Join
+	Join         *material.Join
+	AddedByAdmin bool
+	AdminLooked  bool
 }
 
 type JoinRequestValue struct {
@@ -275,6 +278,8 @@ type StepOutput struct {
 	Images    *ImagesOutput
 	Labels    []string
 	KV        *KVTrace
+	Quick     *QuickOutput
+	Switch    *SwitchOutput
 
 	RecordSubject string
 }
@@ -357,15 +362,13 @@ var joinRequestPrefill = map[string]map[string]string{
 	EventJoinRequest: {PortJoinRequest: evtRef(VarJoinRequest)},
 }
 
-// Rows with a nil impl are kinds whose configuration and execution are not
-// written yet; Get and All skip them, Kinds still lists them.
 var table = []KindInfo{
 	{Name: KindEventSource, Placement: PlacementMain, impl: eventSource{}},
 	{Name: KindStart, Placement: PlacementSub, impl: start{}},
 	{Name: KindCallBlueprint, Placement: PlacementMain, impl: callBlueprint{}},
 	{Name: KindStop, Placement: PlacementSub, impl: stop{}},
-	{Name: KindSwitch, Placement: PlacementBoth, Macro: true},
-	{Name: KindQuickCondition, Placement: PlacementBoth, Macro: true},
+	{Name: KindSwitch, Placement: PlacementBoth, Macro: true, impl: switchNode{}},
+	{Name: KindQuickCondition, Placement: PlacementBoth, Macro: true, impl: quickCondition{}},
 	{Name: KindCondition, Placement: PlacementBoth, impl: condition{}},
 	{Name: KindDecision, Placement: PlacementBoth, impl: decision{}, Prefill: map[string]map[string]string{
 		EventMessage:     {PortMaterial: evtRef(VarMessage)},
@@ -463,15 +466,13 @@ func encodeObject(m map[string]json.RawMessage) (json.RawMessage, error) {
 func All() []Kind {
 	var out []Kind
 	for _, r := range table {
-		if r.impl != nil {
-			out = append(out, r.impl)
-		}
+		out = append(out, r.impl)
 	}
 	return out
 }
 
 func Get(name string) (Kind, bool) {
-	if r, ok := Info(name); ok && r.impl != nil {
+	if r, ok := Info(name); ok {
 		return r.impl, true
 	}
 	return nil, false

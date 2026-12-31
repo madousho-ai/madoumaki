@@ -33,11 +33,18 @@ type RefVar struct {
 }
 
 type RefEvent struct {
-	Event         string   `json:"event"`
-	Vars          []RefVar `json:"vars"`
-	Blocks        []string `json:"blocks"`
-	DefaultBlocks []string `json:"default_blocks"`
-	ConfigFields  []string `json:"config_fields"`
+	Event         string         `json:"event"`
+	Vars          []RefVar       `json:"vars"`
+	Blocks        []string       `json:"blocks"`
+	DefaultBlocks []string       `json:"default_blocks"`
+	ConfigFields  []string       `json:"config_fields"`
+	QuickItems    []RefQuickItem `json:"quick_items"`
+}
+
+type RefQuickItem struct {
+	Key     string `json:"key"`
+	Expr    string `json:"expr"`
+	Default bool   `json:"default"`
 }
 
 type RefField struct {
@@ -136,7 +143,10 @@ func BuildReference() Reference {
 		out.NodeKinds = append(out.NodeKinds, rk)
 	}
 	for _, e := range eventOptions() {
-		re := RefEvent{Event: e.Event, Vars: []RefVar{}, Blocks: e.Blocks, DefaultBlocks: e.DefaultBlocks, ConfigFields: e.ConfigFields}
+		re := RefEvent{Event: e.Event, Vars: []RefVar{}, Blocks: e.Blocks, DefaultBlocks: e.DefaultBlocks, ConfigFields: e.ConfigFields, QuickItems: []RefQuickItem{}}
+		for _, q := range e.QuickItems {
+			re.QuickItems = append(re.QuickItems, RefQuickItem(q))
+		}
 		for _, v := range e.Vars {
 			re.Vars = append(re.Vars, RefVar(v))
 		}
@@ -150,7 +160,7 @@ func BuildReference() Reference {
 		"labels_per_node": l.LabelsPerNode, "labels_per_record": l.LabelsPerRecord, "ref": l.Ref,
 		"expr": l.Expr, "mute_seconds": l.MuteSeconds, "template": l.Template, "delete_after": l.DeleteAfter,
 		"mentions": l.Mentions, "dm_recipients": l.DMRecipients, "node_description": l.NodeDescription,
-		"kv_max_wait_min": l.KVMaxWaitMin, "kv_max_wait_max": l.KVMaxWaitMax,
+		"kv_max_wait_min": l.KVMaxWaitMin, "kv_max_wait_max": l.KVMaxWaitMax, "switch_branches": l.SwitchBranches,
 	}
 	return out
 }

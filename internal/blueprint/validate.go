@@ -3,6 +3,7 @@ package blueprint
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"math"
 	"regexp"
 	"slices"
@@ -54,6 +55,7 @@ const (
 	CodeImageStorageInactive = "image_storage_inactive"
 	CodeGroupKVDisabled      = "group_kv_disabled"
 	CodeKVKeyFreeText        = "kv_key_free_text"
+	CodeMaybeNil             = "maybe_nil"
 	maxPosition              = 1e6
 	reservedOption           = "uncertain"
 )
@@ -248,6 +250,12 @@ type graphCheck struct {
 	misplaced []bool
 	checks    []*llmupstreams.NodeCheck
 	vars      condexpr.Scope
+	// ran[i][j]: node j runs before node i on every path to i. narrowed[i]:
+	// every path to i passes the yes of a quick condition with not_admin
+	// ticked. Both are nil for nodes on a cycle or never reached.
+	ran      [][]bool
+	narrowed []bool
+	setter   map[string]int
 }
 
 func (c *graphCheck) add(field, code string) {
@@ -311,7 +319,9 @@ func (c *graphCheck) run(ctx context.Context) error {
 		return err
 	}
 	c.buildVars()
+	c.paths()
 	c.bind()
+	c.maybeNil()
 	c.configWarnings()
 	c.nodeWarnings(ctx)
 	return nil
@@ -618,6 +628,7 @@ func (c *graphCheck) checkUpstreams(ctx context.Context) error {
 
 func (c *graphCheck) buildVars() {
 	c.vars = condexpr.Scope{nodes.RootRun: nodes.RunShape}
+	c.setter = map[string]int{}
 	for i, n := range c.g.Nodes {
 		if !c.refOK[i] || c.kinds[i] == nil || c.configs[i] == nil || c.events[i] == "" {
 			continue
@@ -628,8 +639,127 @@ func (c *graphCheck) buildVars() {
 		}
 		if sh, ok := c.kinds[i].Shape(c.configs[i], protocol); ok {
 			c.vars[n.Ref] = sh
+			c.setter[n.Ref] = i
 		}
 	}
+}
+
+// paths is the path analysis behind step ⑦, in topological order over the
+// lines from reached nodes. A cycle is already an error, so nodes on or after
+// one are left out rather than iterated to a fixed point.
+func (c *graphCheck) paths() {
+	n := len(c.g.Nodes)
+	c.ran, c.narrowed = make([][]bool, n), make([]bool, n)
+	in := make([][]Edge, n)
+	indeg := make([]int, n)
+	for _, e := range c.lines {
+		f, t := c.byID[e.From], c.byID[e.To]
+		if c.events[f] == "" {
+			continue
+		}
+		in[t] = append(in[t], e)
+		indeg[t]++
+	}
+	var queue []int
+	for _, e := range c.entries {
+		if c.events[e] != "" && indeg[e] == 0 {
+			c.ran[e] = make([]bool, n)
+			queue = append(queue, e)
+		}
+	}
+	for len(queue) > 0 {
+		u := queue[0]
+		queue = queue[1:]
+		for _, w := range c.adj[u] {
+			indeg[w]--
+			if indeg[w] > 0 {
+				continue
+			}
+			ran, nar := make([]bool, n), true
+			for j := range ran {
+				ran[j] = true
+			}
+			for _, e := range in[w] {
+				f := c.byID[e.From]
+				for j := range ran {
+					ran[j] = ran[j] && (c.ran[f][j] || j == f)
+				}
+				nar = nar && (c.narrowed[f] || c.passesNotAdmin(f, e.Port))
+			}
+			c.ran[w], c.narrowed[w] = ran, nar
+			queue = append(queue, w)
+		}
+	}
+}
+
+func (c *graphCheck) passesNotAdmin(i int, port string) bool {
+	qc, ok := c.configs[i].(*nodes.QuickConfig)
+	return ok && port == nodes.PortYes && c.events[i] == nodes.EventMessage && qc.Items[nodes.QuickNotAdmin]
+}
+
+// maybeNil is step ⑦ for data inputs and blueprint variables; evt.sender and
+// the like in expressions are condexpr's own expr_maybe_nil, narrowed in scope.
+func (c *graphCheck) maybeNil() {
+	for i, n := range c.g.Nodes {
+		if c.ran[i] == nil || c.configs[i] == nil {
+			continue
+		}
+		pctx := c.parseContext(i)
+		// A nil reaching a call node's required input takes the failed port,
+		// which is how the main blueprint handles it, so it is no hint.
+		call := n.Kind == nodes.KindCallBlueprint
+		for _, name := range slices.Sorted(maps.Keys(n.Inputs)) {
+			ref := n.Inputs[name].Ref
+			loc := nodeLoc(n.ID) + "/inputs/" + name
+			if ref == "" || call || c.hasError(loc) {
+				continue
+			}
+			// An optional input takes nil as "not given".
+			if p, ok := findPort(c.ports[i], name); ok && !p.Required {
+				continue
+			}
+			info, code := nodes.ResolvePath(pctx, ref)
+			if code != "" || !info.Nullable {
+				continue
+			}
+			if c.narrowed[i] && ref == nodes.RootEvt+"."+nodes.VarSender {
+				continue
+			}
+			c.warnOnce(loc, CodeMaybeNil, "")
+		}
+		rc, ok := c.configs[i].(nodes.RefConfig)
+		if !ok {
+			continue
+		}
+		for _, rt := range rc.RefTexts() {
+			var refs []condexpr.Ref
+			if rt.Template {
+				refs, _ = condexpr.TemplateRefs(rt.Text)
+			} else {
+				refs, _ = condexpr.Refs(rt.Text)
+			}
+			for _, r := range refs {
+				s, ok := c.setter[r.Root]
+				if !ok || s == i || c.ran[i][s] {
+					continue
+				}
+				c.warnOnce(nodeLoc(n.ID)+"/config/"+rt.Field, CodeMaybeNil, r.Root)
+			}
+		}
+	}
+}
+
+func (c *graphCheck) hasError(loc string) bool {
+	return slices.ContainsFunc(c.errs, func(e FieldError) bool { return e.Field == loc })
+}
+
+func (c *graphCheck) warnOnce(loc, code, param string) {
+	for _, w := range c.warns {
+		if w.Location == loc && w.Code == code && w.Param == param {
+			return
+		}
+	}
+	c.warns = append(c.warns, Warning{Location: loc, Code: code, Param: param})
 }
 
 // bind is step ⑥, only for nodes an entry reaches: a node that never runs is
@@ -660,6 +790,17 @@ func (c *graphCheck) bind() {
 
 func (c *graphCheck) scope(i int) condexpr.Scope {
 	scope := nodes.ExprScope(c.parseContext(i))
+	if c.narrowed != nil && c.narrowed[i] {
+		if evt, ok := scope[nodes.RootEvt]; ok {
+			if sh, ok := evt.Fields[nodes.VarSender]; ok {
+				fields := maps.Clone(evt.Fields)
+				sh.Nullable = false
+				fields[nodes.VarSender] = sh
+				evt.Fields = fields
+				scope[nodes.RootEvt] = evt
+			}
+		}
+	}
 	for k, v := range c.vars {
 		if _, fixed := scope[k]; !fixed {
 			scope[k] = v

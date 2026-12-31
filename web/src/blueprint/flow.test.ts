@@ -366,6 +366,52 @@ describe('renameNodeRef', () => {
     expect(renameNodeRef(nodes, 'k3f9a2', 'd1')).toBe(nodes)
     expect(renameNodeRef(nodes, 'ghost', 'x')).toBe(nodes)
   })
+
+  it('renames d1 inside the conditions of switch branches, leaving names, IDs and order alone', () => {
+    const g: Graph = {
+      schema: 4,
+      nodes: [
+        GRAPH.nodes![0],
+        GRAPH.nodes![1],
+        {
+          id: 'sw',
+          kind: 'switch',
+          name: '分流',
+          ref: 'sw1',
+          pos: [480, 0],
+          config: {
+            branches: [
+              { id: 'b2', name: 'd1 高', expr: 'd1.money.prob > 0.8' },
+              { id: 'b1', name: '', expr: 'evt.message.text == "d1"' },
+              { id: 'b3', name: '', expr: 'd1.kind.answer == "ad" && d10.money.prob > 0.5' },
+            ],
+          },
+        },
+      ],
+      edges: [{ from: 'k3f9a2', port: 'out', to: 'sw' }],
+    }
+    const { nodes, edges } = graphToFlow(g)
+    const out = flowToGraph(renameNodeRef(nodes, 'k3f9a2', 'jev'), edges, SCHEMA)
+    expect(out.nodes!.find((n) => n.id === 'sw')!.config).toEqual({
+      branches: [
+        { id: 'b2', name: 'd1 高', expr: 'jev.money.prob > 0.8' },
+        { id: 'b1', name: '', expr: 'evt.message.text == "d1"' },
+        { id: 'b3', name: '', expr: 'jev.kind.answer == "ad" && d10.money.prob > 0.5' },
+      ],
+    })
+    expect(out.nodes!.find((n) => n.id === 'sw')!.ref).toBe('sw1')
+  })
+
+  it('leaves a switch node that does not read the renamed node as it was', () => {
+    const sw: Graph = {
+      schema: 4,
+      nodes: [GRAPH.nodes![1], { id: 'sw', kind: 'switch', name: '', ref: 'sw1', pos: [480, 0], config: { branches: [{ id: 'b1', name: '', expr: 'evt.message.text == "d1"' }] } }],
+      edges: [],
+    }
+    const { nodes } = graphToFlow(sw)
+    const out = renameNodeRef(nodes, 'k3f9a2', 'jev')
+    expect(out.find((n) => n.id === 'sw')).toBe(nodes.find((n) => n.id === 'sw'))
+  })
 })
 
 describe('event kinds of execution lines', () => {

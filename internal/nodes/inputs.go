@@ -221,7 +221,7 @@ func isEntity(v Value) bool {
 	return valueType(v) != ""
 }
 
-func sortedKeys(m map[string]Input) []string {
+func sortedKeys[V any](m map[string]V) []string {
 	out := make([]string, 0, len(m))
 	for k := range m {
 		out = append(out, k)

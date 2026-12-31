@@ -173,6 +173,24 @@ func configSchema(kind string) *huma.Schema {
 		s := closed(map[string]*huma.Schema{"expr": strS()})
 		s.Required = []string{"expr"}
 		return s
+	case nodes.KindQuickCondition:
+		// Every key of every event is accepted here: which boxes an event has is
+		// decided by Bind (not_applicable), which knows the event; the schema does not.
+		props := map[string]*huma.Schema{}
+		for _, ev := range nodes.EventOrder {
+			for _, it := range nodes.QuickItems(ev) {
+				props[it.Key] = boolS()
+			}
+		}
+		return closed(props)
+	case nodes.KindSwitch:
+		s := closed(map[string]*huma.Schema{
+			"branches": {Type: huma.TypeArray, Items: closed(map[string]*huma.Schema{
+				"id": strS(), "name": strS(), "expr": strS(),
+			})},
+		})
+		s.Required = []string{"branches"}
+		return s
 	case nodes.KindMute:
 		s := closed(map[string]*huma.Schema{"seconds": {Type: huma.TypeInteger, Format: "int64", Minimum: new(float64(0)), Maximum: new(float64(nodes.MaxMuteSeconds))}})
 		s.Required = []string{"seconds"}

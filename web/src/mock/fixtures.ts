@@ -23,6 +23,7 @@ import type {
   BlueprintPlainInput,
   StartNode,
   BlueprintTraceList,
+  BlueprintTraceSummary,
   BotStatus,
   GroupKvBusyFailure,
   GroupKvEntry,
@@ -172,6 +173,13 @@ export const AD_SUB_KEY = 'kad0001'
 export const UNCALLED_SUB_KEY = 'kwel001'
 export const BROKEN_SUB_KEY = 'kbrk001'
 export const CALL_NODE_ID = 'cl1'
+export const QUICK_NODE_ID = 'q1'
+export const SWITCH_NODE_ID = 'sw1'
+
+export function quickDefaults(event: string): Record<string, boolean> {
+  const items = STATIC.blueprint_options.events?.find((e) => e.event === event)?.quick_items ?? []
+  return Object.fromEntries(items.filter((i) => i.default).map((i) => [i.key, true]))
+}
 export const SUB_FOLDER = { key: 'f1', name: '反垃圾' }
 
 function start(event: string, inputs: BlueprintPlainInput[]): GraphNode {
@@ -309,10 +317,31 @@ export const MAIN_GRAPH: Graph = {
       inputs: { i_msg: ref('evt.message'), i_who: ref('evt.sender'), i_thr: { const: 0.9 } },
       config: { blueprint: AD_SUB_KEY },
     },
+    { id: QUICK_NODE_ID, kind: 'quick_condition', name: '常规排除', ref: 'q1', pos: [130, -560], config: quickDefaults('message') },
+    {
+      id: SWITCH_NODE_ID,
+      kind: 'switch',
+      name: '看是不是命令',
+      ref: 'sw1',
+      pos: [390, -560],
+      config: {
+        branches: [
+          { id: 'b_help', name: '/help', expr: 'evt.message.text == "/help"' },
+          { id: 'b_report', name: '/report', expr: 'evt.message.text == "/report" && evt.reply_message != nil' },
+          { id: 'b_reply', name: '', expr: 'evt.reply_sender != nil && evt.reply_sender.is_bot' },
+        ],
+      },
+    },
+    { id: 'h1', kind: 'send_message', name: '回帮助', ref: 'h1', pos: [650, -700], inputs: { '@reply': ref('evt.message') }, config: { text: '可用命令：/help、/report', mentions: [], mention_admins: false, delete_after: 60 } },
+    { id: 'rp1', kind: 'dm_admins', name: '转给管理员', ref: 'rp1', pos: [650, -560], inputs: { '@about': ref('evt.reply_message') }, config: { to: 'admins', selected: [], text: '有人举报了一条消息' } },
     { id: 'r4', kind: 'record_sink', name: '记录检测失败', ref: 'r4', pos: [520, -260], inputs: { subject: ref('evt') }, config: { image_storage: 'metadata' } },
   ],
   edges: [
-    { from: 'message', port: 'out', to: CALL_NODE_ID },
+    { from: 'message', port: 'out', to: QUICK_NODE_ID },
+    { from: QUICK_NODE_ID, port: 'yes', to: SWITCH_NODE_ID },
+    { from: SWITCH_NODE_ID, port: 'b_help', to: 'h1' },
+    { from: SWITCH_NODE_ID, port: 'b_report', to: 'rp1' },
+    { from: SWITCH_NODE_ID, port: 'else', to: CALL_NODE_ID },
     { from: CALL_NODE_ID, port: 'out', to: 'k1' },
     { from: CALL_NODE_ID, port: 'failed', to: 'r4' },
     { from: 'k1', port: 'out', to: 'c0' },
@@ -480,8 +509,29 @@ const SOURCE_STEP: Step = { node_id: 'message', kind: 'event_source', name: '消
 
 const BUSY = { category: 'group_kv', reason: 'group_kv_busy' } as const
 
+const BRANCHES = ['b_help', 'b_report', 'b_reply']
+const textRead = (text: string) => ({ path: 'evt.message.text', nil: false, value: text })
+
+function quickStep(over: Partial<Step>): Step {
+  return { node_id: QUICK_NODE_ID, kind: 'quick_condition', name: '常规排除', started_at: ago(2), duration_ms: 0, status: 'ok', port: 'yes', result: 'yes', unmet: [], ...over }
+}
+
+function switchStep(over: Partial<Step>): Step {
+  return { node_id: SWITCH_NODE_ID, kind: 'switch', name: '看是不是命令', started_at: ago(2), duration_ms: 0, status: 'ok', port: 'else', ...over }
+}
+
+const SWITCH_ELSE = switchStep({
+  evals: [
+    { branch: 'b_help', value: false, reads: [textRead('加我领福利 速来')] },
+    { branch: 'b_report', value: false, reads: [textRead('加我领福利 速来')] },
+    { branch: 'b_reply', value: false, reads: [{ path: 'evt.reply_sender', nil: true }] },
+  ],
+})
+
 const KV_STEPS: Step[] = [
   SOURCE_STEP,
+  quickStep({}),
+  SWITCH_ELSE,
   kvStep(0, { op: 'get', args: { key: 'warn:111' }, write: false, waited_ms: 0, result: { exists: true, value: '2', number: 2, full: false } }),
   kvStep(1, { op: 'incr', args: { key: 'warn:111', amount: '1' }, write: true, waited_ms: 0, result: { value: 3, full: false } }),
   kvStep(2, { op: 'set_add', args: { key: 'seen', member: '111' }, write: true, waited_ms: 0, result: { value: 0, full: true } }),
@@ -515,9 +565,9 @@ export const KV_RECORD: ExecutionRecordDetail = {
     main: {
       blueprint: MAIN_FRAME_BLUEPRINT,
       steps: [
-        ...KV_STEPS.slice(0, 3),
+        ...KV_STEPS.slice(0, 5),
         kvStep(2, { op: 'set_add', args: { key: 'seen', member: '111' }, write: true, waited_ms: 0, result: { value: 0, full: false } }),
-        KV_STEPS[4],
+        KV_STEPS[6],
         kvStep(4, { op: 'incr', args: { key: 'daily:111', amount: '1' }, write: true, waited_ms: 0, result: { value: 17, full: false } }),
         KV_RECORD_STEP,
       ],
@@ -544,6 +594,8 @@ export const KV_DRY_RUN: Trace = kvTrace({
     blueprint: MAIN_FRAME_BLUEPRINT,
     steps: [
       SOURCE_STEP,
+      quickStep({}),
+      SWITCH_ELSE,
       kvStep(0, { op: 'get', args: { key: 'warn:111' }, write: false, waited_ms: 0, result: { exists: false, value: null, number: null, full: false } }),
       kvStep(1, { op: 'incr', args: { key: 'warn:111', amount: '1' }, write: true, dry_run: true, waited_ms: 0, result: { value: 1, full: false } }),
       kvStep(2, { op: 'set_add', args: { key: 'seen', member: '111' }, write: true, dry_run: true, waited_ms: 0, result: { value: 1, full: false } }),
@@ -553,6 +605,67 @@ export const KV_DRY_RUN: Trace = kvTrace({
     ],
   },
 })
+
+// 宏节点的几种走法，放在示例群主蓝图的执行日志里
+export const MACRO_TRACE_IDS = { adminSkipped: 'task11-5', quickFailed: 'task12-5', report: 'task13-5', switchFailed: 'task14-5' } as const
+
+function macroTrace(task: string, steps: Step[], outcome: Trace['outcome']): Trace {
+  return trace([SOURCE_STEP, ...steps], { task, outcome, recorded: [], labels: [], duration_ms: 12 })
+}
+
+export const MACRO_TRACES: Record<string, Trace> = {
+  [MACRO_TRACE_IDS.adminSkipped]: macroTrace('task11', [quickStep({ port: 'no', result: 'no', unmet: ['not_admin'] })], 'ok'),
+  [MACRO_TRACE_IDS.quickFailed]: macroTrace('task12', [quickStep({ status: 'failed', port: null, result: undefined, unmet: undefined, error: { category: 'internal', reason: 'internal' } })], 'failed'),
+  [MACRO_TRACE_IDS.report]: macroTrace(
+    'task13',
+    [
+      quickStep({}),
+      switchStep({
+        port: 'b_report',
+        branch: 'b_report',
+        evals: [
+          { branch: 'b_help', value: false, reads: [textRead('/report')] },
+          { branch: 'b_report', value: true, reads: [textRead('/report'), { path: 'evt.reply_message', nil: false }] },
+        ],
+      }),
+    ],
+    'ok',
+  ),
+  [MACRO_TRACE_IDS.switchFailed]: macroTrace(
+    'task14',
+    [
+      quickStep({}),
+      switchStep({
+        status: 'failed',
+        port: null,
+        error: { category: 'expression', reason: 'expr_other' },
+        evals: [{ branch: BRANCHES[0], value: null, reads: [{ path: 'evt.message.text', nil: true }], error: { code: 'expr_other', detail: 'evt.message.text is nil', from: 0, to: 16, param: 'evt.message.text' } }],
+      }),
+    ],
+    'failed',
+  ),
+}
+
+export const MACRO_TRACE_LIST: BlueprintTraceList = {
+  items: Object.entries(MACRO_TRACES).map(([id, t]): BlueprintTraceSummary => {
+    const failed = t.main.steps?.find((st) => st.status === 'failed')
+    return {
+      id,
+      task: t.task,
+      event: 'message',
+      edited: false,
+      started_at: t.started_at,
+      outcome: t.outcome as BlueprintTraceSummary['outcome'],
+      kept_for: failed ? 'failed' : 'debug',
+      failed_blueprint: failed ? 'main' : null,
+      failed_node: failed?.node_id ?? null,
+      recorded: false,
+      error: failed?.error,
+      queued_ms: 30,
+    }
+  }),
+  total: Object.keys(MACRO_TRACES).length,
+}
 
 export const JOIN_RECORD_ID = 1003
 export const JOIN_TRACE_ID = 'task9-5'

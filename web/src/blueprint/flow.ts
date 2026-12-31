@@ -1,6 +1,7 @@
 import type { Edge as FlowEdge, Node as FlowNode } from '@xyflow/vue'
 import type { BlueprintNodeKind, Graph } from '../api/gen/types.gen'
 import { renameRef, renameTemplateRef } from './expr/rename'
+import { switchBranches } from './macro'
 import { isExec, REF_INPUT, execInput, type PortLookup, type PortSpec, type PortTable } from './ports'
 
 export type GraphNode = NonNullable<Graph['nodes']>[number]
@@ -95,12 +96,18 @@ export function renameNodeRef(nodes: CanvasNode[], id: string, next: string): Ca
     const ref = n.id === id ? next : n.data.ref
     const spec = n.type ? REF_INPUT[n.type] : undefined
     const cfg = n.data.config
-    const patch: Record<string, string> = {}
+    const patch: Record<string, unknown> = {}
     for (const f of spec?.fields ?? []) {
       const expr = cfg[f]
       if (typeof expr !== 'string') continue
       const renamed = (spec?.template ? renameTemplateRef : renameRef)(expr, old, next)
       if (renamed !== expr) patch[f] = renamed
+    }
+    // 分流节点的表达式在分支数组里，REF_INPUT 的按字段改法够不着
+    if (n.type === 'switch') {
+      const branches = switchBranches(cfg)
+      const renamed = branches.map((b) => ({ ...b, expr: renameRef(b.expr, old, next) }))
+      if (renamed.some((b, i) => b.expr !== branches[i].expr)) patch.branches = renamed
     }
     const changed = Object.keys(patch).length > 0
     if (ref === n.data.ref && !changed) return n

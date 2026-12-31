@@ -211,6 +211,15 @@ var fieldTable = map[string]string{
 	"records.Step.stop":        hKeep,
 	"records.Step.inputs":      hStruct,
 	"records.Step.call":        hStruct,
+	"records.Step.result":      hKeep,
+	"records.Step.unmet":       hKeep,
+	"records.Step.branch":      hKeep,
+	"records.Step.evals":       hStruct,
+
+	"records.SwitchEval.branch": hKeep,
+	"records.SwitchEval.value":  hKeep,
+	"records.SwitchEval.reads":  hStruct,
+	"records.SwitchEval.error":  hStruct,
 
 	"records.Trace.bot":            hStruct,
 	"records.TraceBot.id":          hKeep,

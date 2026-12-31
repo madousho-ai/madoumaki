@@ -15,6 +15,7 @@ import { dateTime } from '../format'
 import BlueprintEditorPage from './BlueprintEditorPage.vue'
 import ConditionInspector from '../blueprint/inspector/ConditionInspector.vue'
 import KVInspector from '../blueprint/inspector/KVInspector.vue'
+import RefInput from '../blueprint/RefInput.vue'
 import { EVT_FIELDS } from '../testing/events.fixture'
 import { STATIC } from '../mock/static'
 
@@ -1322,10 +1323,13 @@ describe('BlueprintEditorPage', () => {
       expect(wrapper.find('[data-testid^="edge-warning-"]').exists()).toBe(false)
       await checked()
       expect(wrapper.findAll('[data-testid^="edge-warning-"]').map((w) => w.attributes('data-testid'))).toEqual(['edge-warning-message/out'])
-      expect(wrapper.get('[data-testid="edge-warning-message/out"]').text()).toBe('One execution path skips the node of this blueprint variable, so it may read nil')
+      // 和组件引用的同一个文案键比；换语言后要跟着换成另一份文案
+      const en = t('graphWarning.maybe_nil')
+      expect(wrapper.get('[data-testid="edge-warning-message/out"]').text()).toBe(en)
       i18n.global.locale.value = 'zh-CN'
       await flushPromises()
-      expect(wrapper.get('[data-testid="edge-warning-message/out"]').text()).toBe('有一条执行路径不经过这个蓝图变量所在的节点，读到的可能是空')
+      expect(t('graphWarning.maybe_nil')).not.toBe(en)
+      expect(wrapper.get('[data-testid="edge-warning-message/out"]').text()).toBe(t('graphWarning.maybe_nil'))
     })
 
     it('shows expression errors and warnings under the expression with the part they are about', async () => {
@@ -2167,6 +2171,91 @@ describe('BlueprintEditorPage', () => {
     const targetsFrom = (w: Wrapper) =>
       w.findAll('[data-testid="connect-to"] option').map((o) => o.attributes('value')).filter((v): v is string => !!v).map((v) => (JSON.parse(v) as { target: string }).target)
 
+    describe('macro nodes', () => {
+      beforeEach(() => {
+        commits.set(31, commitDetail(THREE))
+      })
+
+      const configOf = (w: Wrapper, id: string) => canvasNodes(w).find((n) => n.id === id)!.data.config
+
+      it('lists the macro kinds of the kind table in their own palette group, first, and in no other group', async () => {
+        const wrapper = await mountPage(MANAGE)
+        const macro = STATIC.blueprint_options.node_kinds.filter((k) => k.macro).map((k) => `palette-${k.kind}`)
+        expect(macro).toEqual(['palette-switch', 'palette-quick_condition'])
+        const groups = wrapper.findAll('.bp-palette-group').filter((g) => g.attributes('data-testid') !== 'palette-subs')
+        expect(groups[0].get('h3').text()).toBe(t('blueprintTerms.category.macro'))
+        expect(groups[0].findAll('[data-testid^="palette-"]').map((b) => b.attributes('data-testid'))).toEqual(['palette-quick_condition', 'palette-switch'])
+        const elsewhere = groups.slice(1).flatMap((g) => g.findAll('[data-testid^="palette-"]').map((b) => b.attributes('data-testid')))
+        expect(elsewhere.filter((id) => macro.includes(id!))).toEqual([])
+        expect(elsewhere).toContain('palette-condition')
+      })
+
+      describe('quick condition', () => {
+        it('starts empty and ticks the defaults of the first event line it is put on', async () => {
+          const wrapper = await mountPage(MANAGE)
+          const id = await place(wrapper, 'quick_condition')
+          expect(configOf(wrapper, id)).toEqual({})
+          await connect(wrapper, 'member_join', id)
+          expect(configOf(wrapper, id)).toEqual({ not_bot: true, not_added_by_admin: true })
+        })
+
+        it('ticks the message defaults on a message line', async () => {
+          const wrapper = await mountPage(MANAGE)
+          const id = await place(wrapper, 'quick_condition')
+          await connect(wrapper, 'message', id)
+          expect(configOf(wrapper, id)).toEqual({ not_admin: true, not_bot: true, not_auto_forward: true, not_edited: true })
+        })
+
+        it('ticks nothing on a join request line', async () => {
+          const wrapper = await mountPage(MANAGE)
+          const id = await place(wrapper, 'quick_condition')
+          await connect(wrapper, 'join_request', id)
+          expect(configOf(wrapper, id)).toEqual({})
+        })
+
+        it('keeps what the user changed when the line is changed or connected again', async () => {
+          const wrapper = await mountPage(MANAGE)
+          const id = await place(wrapper, 'quick_condition')
+          await connect(wrapper, 'message', id)
+          await wrapper.get(`[data-testid="pick-${id}"]`).trigger('click')
+          await wrapper.get('[data-testid="quick-item-not_bot-check"]').setValue(false)
+          const changed = { ...(configOf(wrapper, id) as Record<string, boolean>) }
+          expect(Object.entries(changed).filter(([, v]) => v).map(([k]) => k)).toEqual(['not_admin', 'not_auto_forward', 'not_edited'])
+          await disconnect(wrapper, 'message/out')
+          await connect(wrapper, 'member_join', id)
+          expect(configOf(wrapper, id)).toEqual(changed)
+          await disconnect(wrapper, 'member_join/out')
+          await connect(wrapper, 'message', id)
+          expect(configOf(wrapper, id)).toEqual(changed)
+        })
+
+        it('does not tick again after the user unticked everything', async () => {
+          const wrapper = await mountPage(MANAGE)
+          const id = await place(wrapper, 'quick_condition')
+          await connect(wrapper, 'member_join', id)
+          await wrapper.get(`[data-testid="pick-${id}"]`).trigger('click')
+          await wrapper.get('[data-testid="quick-item-not_bot-check"]').setValue(false)
+          await wrapper.get('[data-testid="quick-item-not_added_by_admin-check"]').setValue(false)
+          const cleared = configOf(wrapper, id) as Record<string, boolean>
+          expect(Object.values(cleared).filter(Boolean)).toEqual([])
+          await disconnect(wrapper, 'member_join/out')
+          await connect(wrapper, 'member_join', id)
+          expect(configOf(wrapper, id)).toEqual(cleared)
+        })
+      })
+
+      it('puts a new switch node down with one branch with an empty condition', async () => {
+        const wrapper = await mountPage(MANAGE)
+        const id = await place(wrapper, 'switch')
+        const branches = (configOf(wrapper, id) as { branches: { id: string }[] }).branches
+        // ID 是随机的，只能比形状
+        expect(branches.map((b) => Object.keys(b).sort())).toEqual([['expr', 'id', 'name']])
+        expect(branches[0]).toEqual({ id: branches[0].id, name: '', expr: '' })
+        expect(branches[0].id).toMatch(/^b[a-z0-9]{4}$/)
+        expect(wrapper.get('[data-testid="switch-branch-0-title"]').text()).toBe(t('blueprintEditor.switch.untitled', { n: 1 }))
+      })
+    })
+
     describe('prefill', () => {
       beforeEach(() => {
         commits.set(31, commitDetail(THREE))
@@ -2473,6 +2562,96 @@ describe('BlueprintEditorPage', () => {
       await wrapper.get('[data-testid="pick-start"]').trigger('click')
       expect(wrapper.findAll('[data-testid="not-granted-images"]')).toHaveLength(1)
       expect(wrapper.get('[data-testid="inspector-warnings"]').findAll('li').map((li) => li.text())).toEqual([t('graphWarning.no_key')])
+    })
+  })
+
+  describe('switch node', () => {
+    const SWITCHED: Graph = {
+      schema: 4,
+      nodes: [
+        ...GRAPH.nodes!,
+        {
+          id: 'sw',
+          kind: 'switch',
+          name: '命令',
+          ref: 'sw1',
+          pos: [480, 160],
+          config: { branches: [{ id: 'b1', name: '/help', expr: 'evt.message.text == "/help"' }, { id: 'b2', name: '', expr: 'true' }] },
+        },
+      ],
+      edges: [
+        ...GRAPH.edges!,
+        { from: 'k1', port: 'out', to: 'sw' },
+        { from: 'sw', port: 'b1', to: 'r1' },
+        { from: 'sw', port: 'else', to: 'r1' },
+      ],
+    }
+    const edgeIds = (w: Wrapper) => (w.getComponent(CanvasStub).vm.$attrs.edges as { id: string }[]).map((e) => e.id).sort()
+    const branchIds = (w: Wrapper) => ((w.getComponent(CanvasStub).props('nodes').find((n) => n.id === 'sw')!.data.config as { branches: { id: string }[] }).branches).map((b) => b.id)
+
+    beforeEach(() => {
+      commits.set(31, commitDetail(SWITCHED))
+    })
+
+    it('gives the canvas the branch ports of the node, then else', async () => {
+      const wrapper = await mountPage(MANAGE)
+      expect(wrapper.getComponent(CanvasStub).props('ports')('sw')!.outputs.map((p) => [p.name, p.label])).toEqual([
+        ['b1', '/help'],
+        ['b2', 'true'],
+        ['else', undefined],
+      ])
+    })
+
+    it('removes the line on a deleted branch with it, and one undo brings both back', async () => {
+      const wrapper = await mountPage(MANAGE)
+      expect(edgeIds(wrapper)).toEqual(['k1/out', 'message/out', 'sw/b1', 'sw/else'])
+      await wrapper.get('[data-testid="pick-sw"]').trigger('click')
+      await wrapper.get('[data-testid="switch-branch-0-remove"]').trigger('click')
+      await flushPromises()
+      expect(branchIds(wrapper)).toEqual(['b2'])
+      expect(edgeIds(wrapper)).toEqual(['k1/out', 'message/out', 'sw/else'])
+      await wrapper.get('[data-testid="undo"]').trigger('click')
+      await flushPromises()
+      expect(branchIds(wrapper)).toEqual(['b1', 'b2'])
+      expect(edgeIds(wrapper)).toEqual(['k1/out', 'message/out', 'sw/b1', 'sw/else'])
+    })
+
+    it('keeps the lines when a branch is renamed or moved', async () => {
+      const wrapper = await mountPage(MANAGE)
+      await wrapper.get('[data-testid="pick-sw"]').trigger('click')
+      await wrapper.get('[data-testid="switch-branch-0-name"]').setValue('help')
+      await wrapper.get('[data-testid="switch-branch-0-down"]').trigger('click')
+      await flushPromises()
+      expect(branchIds(wrapper)).toEqual(['b2', 'b1'])
+      expect(edgeIds(wrapper)).toEqual(['k1/out', 'message/out', 'sw/b1', 'sw/else'])
+    })
+
+    it('shows the warning on a branch condition on that branch, not again in the notice list', async () => {
+      fakeCheckTimers()
+      api.checkBlueprintSet.mockResolvedValue(
+        checkResult({
+          warnings: [
+            { location: 'nodes/sw/config/branches/1/expr', code: 'maybe_nil', from: 0, to: 4 },
+            { location: 'nodes/sw', code: 'no_key' },
+          ],
+        }),
+      )
+      const wrapper = await mountPage(MANAGE)
+      await checked()
+      await wrapper.get('[data-testid="pick-sw"]').trigger('click')
+      expect(wrapper.get('[data-testid="switch-branch-1-warnings"]').findAll('li').map((li) => li.text())).toEqual([`${t('graphWarning.maybe_nil')}true`])
+      expect(wrapper.find('[data-testid="switch-branch-0-warnings"]').exists()).toBe(false)
+      expect(wrapper.get('[data-testid="inspector-warnings"]').findAll('li').map((li) => li.text())).toEqual([t('graphWarning.no_key')])
+    })
+
+    it('puts a maybe_nil warning on an input onto that input', async () => {
+      fakeCheckTimers()
+      api.checkBlueprintSet.mockResolvedValue(checkResult({ warnings: [{ location: 'nodes/k1/inputs/material', code: 'maybe_nil' }] }))
+      const wrapper = await mountPage(MANAGE)
+      await checked()
+      await wrapper.get('[data-testid="pick-k1"]').trigger('click')
+      const refs = wrapper.findAllComponents(RefInput)
+      expect(refs.map((r) => r.props('warnings'))).toEqual([[{ path: 'inputs/material', code: 'maybe_nil' }]])
     })
   })
 })

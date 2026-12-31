@@ -10,6 +10,7 @@ import type {
   CommittedBlueprint,
   GetMeResponses,
   Graph,
+  Trace,
   PollLoginRequestResponses,
   WorkspaceBody,
 } from '../api/gen/types.gen'
@@ -111,6 +112,36 @@ function entries(nodes: GraphNode[]): Entry[] {
   })
 }
 
+// 后端的 maybe_nil 是按路径算的；这里只认一种：必填输入直接填 evt.sender，而上游没有勾着 not_admin 的快捷条件的「是」
+function adminGuarded(nodes: GraphNode[], edges: NonNullable<Graph['edges']>): Set<string> {
+  const gates = new Set(nodes.filter((n) => n.kind === 'quick_condition' && (n.config as Record<string, boolean> | undefined)?.not_admin).map((n) => n.id))
+  const queue = edges.filter((e) => gates.has(e.from) && e.port === 'yes').map((e) => e.to)
+  const out = new Set<string>()
+  while (queue.length) {
+    const at = queue.shift() ?? ''
+    if (out.has(at)) continue
+    out.add(at)
+    for (const e of edges) if (e.from === at) queue.push(e.to)
+  }
+  return out
+}
+
+function switchProblems(id: string, cfg: { branches?: { id?: string; expr?: string }[] } | undefined): BlueprintProblem[] {
+  const out: BlueprintProblem[] = []
+  const branches = cfg?.branches ?? []
+  const at = `nodes/${id}/config/branches`
+  if (branches.length > STATIC.blueprint_options.limits.switch_branches) out.push({ location: at, code: 'too_many' })
+  const seen = new Set<string>()
+  branches.forEach((b, i) => {
+    const bid = b.id ?? ''
+    if (bid === 'else' || bid === 'in') out.push({ location: `${at}/${String(i)}/id`, code: 'reserved' })
+    else if (seen.has(bid)) out.push({ location: `${at}/${String(i)}/id`, code: 'duplicate' })
+    seen.add(bid)
+    if (!b.expr?.trim()) out.push({ location: `${at}/${String(i)}/expr`, code: 'required' })
+  })
+  return out
+}
+
 function plainInputs(graph: Graph): BlueprintPlainInput[] {
   return fx.signature(graph).inputs ?? []
 }
@@ -137,6 +168,7 @@ function checkGraph(graph: Graph, main: boolean, set: Resolved): BlueprintIssues
       }
     }
   }
+  const guarded = adminGuarded(nodes, edges)
   const errors: BlueprintProblem[] = []
   for (const e of edges) {
     const from = events[e.from] as string | undefined
@@ -152,6 +184,15 @@ function checkGraph(graph: Graph, main: boolean, set: Resolved): BlueprintIssues
       continue
     }
     const vars = STATIC.blueprint_options.events.find((e) => e.event === event)?.vars ?? []
+    if (n.kind === 'quick_condition') {
+      const allowed = new Set((STATIC.blueprint_options.events.find((e) => e.event === event)?.quick_items ?? []).map((q) => q.key))
+      for (const [k, on] of Object.entries((n.config ?? {}) as Record<string, boolean>)) if (on && !allowed.has(k)) errors.push({ location: `nodes/${id}/config/${k}`, code: 'not_applicable' })
+      continue
+    }
+    if (n.kind === 'switch') {
+      errors.push(...switchProblems(id, n.config))
+      continue
+    }
     if (n.kind === 'call_blueprint') {
       const callee = (n.config as { blueprint?: string } | undefined)?.blueprint ?? ''
       const target = set.get(callee)
@@ -166,6 +207,7 @@ function checkGraph(graph: Graph, main: boolean, set: Resolved): BlueprintIssues
         if (p.required) errors.push({ location: at, code: 'required' })
         continue
       }
+      if (p.required && path === 'evt.sender' && !guarded.has(id)) warnings.push({ location: at, code: 'maybe_nil' })
       const [root, prop, ...more] = path.split('.')
       if (root === 'input' && main) {
         errors.push({ location: at, code: 'input_outside_sub', param: path })
@@ -272,12 +314,14 @@ function handlerParts() {
     pick.getBlueprintOptions({ body: fx.BLUEPRINT_OPTIONS }),
     pick.listBlueprintTraces(({ params, request }) => {
       const event = new URL(request.url).searchParams.get('event')
-      const items = id(params, 'group_id') === fx.KV_BUSY_GROUP_ID && id(params, 'blueprint_id') === fx.BLUEPRINT_ID ? (fx.KV_TRACES.items ?? []) : []
+      const groupId = id(params, 'group_id')
+      const main = id(params, 'blueprint_id') === fx.BLUEPRINT_ID
+      const items = main && groupId === fx.KV_BUSY_GROUP_ID ? (fx.KV_TRACES.items ?? []) : main && groupId === fx.GROUP_ID ? (fx.MACRO_TRACE_LIST.items ?? []) : []
       const shown = items.filter((t) => !event || t.event === event)
       return HttpResponse.json({ items: shown, total: shown.length })
     }),
     pick.getBlueprintTrace(({ params }) =>
-      HttpResponse.json({ trace: params.trace_id === fx.KV_TRACE_ID ? fx.KV_TRACE : params.trace_id === fx.JOIN_TRACE_ID ? fx.JOIN_TRACE : fx.RECORD.trace }),
+      HttpResponse.json({ trace: (fx.MACRO_TRACES[params.trace_id] as Trace | undefined) ?? (params.trace_id === fx.KV_TRACE_ID ? fx.KV_TRACE : params.trace_id === fx.JOIN_TRACE_ID ? fx.JOIN_TRACE : fx.RECORD.trace) }),
     ),
     pick.runBlueprintDryRun(async ({ params, request }) => {
       const body = await request.json()

@@ -1,5 +1,6 @@
 import type { AddLabelsNode, BlueprintEvent, ExecutionRecordItem, ConditionNode, DecisionNode, DmAdminsNode, EventSourceNode, KvReadNode, KvWriteNode, MuteNode, RecordSinkNode, SendMessageNode } from '../api/gen/types.gen'
 import type { NodeKind } from './flow'
+import { newBranchId, type SwitchConfig } from './macro'
 
 export type SourceConfig = NonNullable<EventSourceNode['config']>
 export type DecisionConfig = NonNullable<DecisionNode['config']>
@@ -50,6 +51,9 @@ export function defaultConfig(kind: NodeKind, event: EventKind, events: Blueprin
     }
     case 'condition':
       return { expr: 'true' } satisfies ConditionConfig
+    // 放下就带一条空分支：没有分支的分流节点只有「否则」，什么也分不了；空条件由检查报 required 提醒去填
+    case 'switch':
+      return { branches: [{ id: newBranchId([]), name: '', expr: '' }] } satisfies SwitchConfig
     case 'record_sink':
       return { image_storage: 'metadata' } satisfies RecordConfig
     case 'add_labels':

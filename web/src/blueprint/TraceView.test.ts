@@ -638,6 +638,43 @@ describe('TraceView', () => {
     })
   })
 
+  describe('switch node', () => {
+    const SWITCHED: Graph = {
+      schema: 4,
+      nodes: [
+        { id: 'message', kind: 'event_source', name: '消息源', ref: '', pos: [0, 0], config: { enrich: {} } },
+        { id: 'sw', kind: 'switch', name: '命令', ref: 'sw1', pos: [240, 0], config: { branches: [{ id: 'b1', name: '/help', expr: 'false' }, { id: 'b2', name: '', expr: 'true' }] } },
+        { id: 'r1', kind: 'record_sink', name: '记录', ref: 'r1', pos: [480, 0], config: { image_storage: 'metadata' } },
+      ],
+      edges: [
+        { from: 'message', port: 'out', to: 'sw' },
+        { from: 'sw', port: 'b2', to: 'r1' },
+      ],
+    }
+    const swStep: Step = {
+      node_id: 'sw',
+      kind: 'switch',
+      name: '命令',
+      started_at: '',
+      duration_ms: 0,
+      status: 'ok',
+      port: 'b2',
+      branch: 'b2',
+      evals: [
+        { branch: 'b1', value: false, reads: [] },
+        { branch: 'b2', value: true, reads: [] },
+      ],
+    }
+
+    it('draws the branch outputs of the graph of the run, then else, and highlights the branch taken', () => {
+      const record: Step = { node_id: 'r1', kind: 'record_sink', name: '记录', started_at: '', duration_ms: 0, status: 'ok', port: 'out' }
+      const w = mountView(trace({ steps: [sourceStep(), swStep, record], recorded: recordedAt('r1') }), SWITCHED, OPTIONS.node_kinds)
+      expect(w.get('[data-testid="canvas-sw"]').attributes('data-outputs')).toBe('b1,b2,else')
+      expect(w.get('[data-testid="canvas"]').attributes('data-walked')).toBe('message/out,sw/b2')
+      expect(w.get('[data-testid="switch-1-taken"]').text()).toBe('true')
+    })
+  })
+
   it('still draws the ports the old graph used when the current options are not available', () => {
     const w = mountView(branched(conditionStep(), base3()[2]), BRANCHED, null, null)
     expect(w.get('[data-testid="canvas-message"]').attributes('data-outputs')).toBe('out')

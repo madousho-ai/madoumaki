@@ -49,6 +49,9 @@ type Node struct {
 	no     []Node
 	failed []Node
 	join   string
+	// quick is the ticked boxes of a quick condition; nil ticks every box of the line's event.
+	quick    []string
+	branches []SwitchBranch
 }
 
 // Ref sets the node's ref, the name expressions use for it (d1 in d1.money.prob), which is also its
@@ -99,7 +102,7 @@ func (n Node) setInput(port string, in *nodes.Input) Node {
 	return n
 }
 
-// Else runs chain when a condition is false; the line itself continues on true.
+// Else runs chain when a condition or quick condition is false; the line itself continues on true.
 func (n Node) Else(chain ...Node) Node { n.no = chain; return n }
 
 // Failed runs chain when the sub blueprint a call node calls fails; the line itself continues on out.
@@ -244,6 +247,39 @@ func Decline() Node { return node(nodes.KindDeclineJoinRequest, map[string]any{}
 // participant inputs, Const for text, number and bool ones.
 func Call(key string) Node {
 	return node(nodes.KindCallBlueprint, map[string]any{"blueprint": key})
+}
+
+// Quick is a quick condition with the boxes items (nodes.QuickNotAdmin...) ticked and the event's other
+// boxes left unticked; with no items every box of the line's event is ticked, as a newly placed one is.
+// The line continues on yes; Else gives the no chain.
+func Quick(items ...string) Node {
+	n := node(nodes.KindQuickCondition, map[string]any{})
+	if len(items) > 0 {
+		n.quick = slices.Clone(items)
+	}
+	return n
+}
+
+// SwitchBranch is one branch of a switch, as Branch builds it.
+type SwitchBranch struct {
+	id, name, expr string
+	chain          []Node
+}
+
+// Branch is a switch branch taken when expr is true; chain runs from its execution output.
+func Branch(id, name, expr string, chain ...Node) SwitchBranch {
+	return SwitchBranch{id: id, name: name, expr: expr, chain: chain}
+}
+
+// Switch is a switch node with branches in order; the line itself continues on else.
+func Switch(branches ...SwitchBranch) Node {
+	bs := make([]any, len(branches))
+	for i, b := range branches {
+		bs[i] = map[string]any{"id": b.id, "name": b.name, "expr": b.expr}
+	}
+	n := node(nodes.KindSwitch, map[string]any{"branches": bs})
+	n.branches = slices.Clone(branches)
+	return n
 }
 
 // Stop ends the whole run; it must end its chain.
@@ -544,7 +580,17 @@ func (b *builder) walk(prev, port string, chain []Node, col, row int, event stri
 			b.walk(id, nodes.PortFailed, n.failed, col+i+1, b.nextRow(), event)
 		}
 		switch {
-		case n.kind == nodes.KindCondition:
+		case n.kind == nodes.KindSwitch:
+			for _, br := range n.branches {
+				if len(br.chain) > 0 {
+					b.walk(id, br.id, br.chain, col+i+1, b.nextRow(), event)
+				}
+			}
+			port = nodes.PortElse
+			if len(n.no) > 0 {
+				panic("bp: Else on a switch node; its line continues on else")
+			}
+		case n.kind == nodes.KindCondition || n.kind == nodes.KindQuickCondition:
 			port = nodes.PortYes
 			if len(n.no) > 0 {
 				b.walk(id, nodes.PortNo, n.no, col+i+1, b.nextRow(), event)
@@ -570,6 +616,16 @@ func (b *builder) add(n Node, event string, col, row int) string {
 		b.refs[ref] = true
 	}
 	cfg := maps.Clone(n.config)
+	if n.kind == nodes.KindQuickCondition {
+		items := cfg
+		for _, it := range nodes.QuickItems(event) {
+			items[it.Key] = n.quick == nil || slices.Contains(n.quick, it.Key)
+		}
+		// A box of another event is kept, so a test can build what the check must reject.
+		for _, k := range n.quick {
+			items[k] = true
+		}
+	}
 	if n.kind == nodes.KindDecision && event != "" {
 		if _, ok := cfg["blocks"]; !ok {
 			cfg["blocks"] = nodes.DefaultBlocks(event)

@@ -10,7 +10,8 @@ import { CATEGORY, ICON } from './context'
 import TraceReads from './TraceReads.vue'
 import TraceAttempts from './TraceAttempts.vue'
 import type { NodeKind } from './flow'
-import { answerRows, exprParts, formatMs, kvErrorField, kvFields, kvLine, kvOp, LABELS_PER_RECORD, percent, planned, useTraceText } from './trace'
+import { answerRows, exprParts, formatMs, kvErrorField, kvFields, kvLine, kvOp, LABELS_PER_RECORD, percent, planned, portLabel, switchView, useTraceText } from './trace'
+import { SWITCH_ELSE } from './macro'
 
 const props = defineProps<{ trace: Trace; graph: Graph | null | undefined; selected: string | null }>()
 const emit = defineEmits<{ select: [nodeId: string, reveal: boolean] }>()
@@ -55,6 +56,15 @@ function durationText(seconds: number) {
 // 子蓝图节点的调用先显示成一步，不展开它的帧（T132）
 const steps = computed<Step[]>(() => props.trace.main.steps ?? [])
 const total = computed(() => Math.max(1, props.trace.duration_ms, ...steps.value.map((s) => s.duration_ms)))
+const switchViews = computed(() => steps.value.map((s) => switchView(s, props.graph)))
+
+function quickName(k: string) {
+  return te(`blueprintTerms.quick.${k}`) ? t(`blueprintTerms.quick.${k}`) : k
+}
+
+function portShown(s: Step) {
+  return s.kind === 'switch' && s.port === SWITCH_ELSE ? t('trace.switch.else') : portLabel(s, props.graph)
+}
 
 const open = ref(new Set<string>())
 const stepEls: Record<string, HTMLElement | null> = {}
@@ -260,7 +270,7 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
           <span
             v-if="s.port"
             class="mono"
-          >→ {{ s.port }}</span>
+          >→ {{ portShown(s) }}</span>
           <span
             v-else-if="s.status !== 'failed'"
             class="muted"
@@ -273,7 +283,7 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
             <strong>{{ text.category(s.error.category) }}</strong><template v-if="s.error.category === 'quota'"><template v-if="s.decision?.quota_reset_at"> · <span
               :title="dateTimeSeconds(s.decision.quota_reset_at)"
               :data-testid="`step-${i}-quota-reset`"
-            >{{ t('trace.quotaReset', { time: dateTime(s.decision.quota_reset_at) }) }}</span></template></template><template v-else-if="!(s.error.category === 'expression' && (s.condition?.error || s.action?.error || s.kv?.error))"> · {{ text.reason(s.error) }}</template>
+            >{{ t('trace.quotaReset', { time: dateTime(s.decision.quota_reset_at) }) }}</span></template></template><template v-else-if="!(s.error.category === 'expression' && (s.condition?.error || s.action?.error || s.kv?.error || s.evals?.some((e) => e.error)))"> · {{ text.reason(s.error) }}</template>
             <code class="mono">{{ s.error.reason }}</code>
           </span>
         </p>
@@ -321,6 +331,122 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
             :reads="s.condition.reads"
             :step="i"
           />
+        </div>
+
+        <div
+          v-if="s.kind === 'quick_condition' && s.result"
+          class="tv-condition"
+          :data-testid="`quick-${i}`"
+        >
+          <div class="tv-cond-head">
+            <span class="tv-cond-label">{{ t('trace.quick.title') }}</span>
+            <span
+              class="tv-branch"
+              :class="s.result"
+              :data-testid="`quick-${i}-result`"
+            >{{ s.result === 'yes' ? t('trace.condition.yes') : t('trace.condition.no') }}</span>
+          </div>
+          <div
+            v-if="s.unmet?.length"
+            class="tv-lbl-row"
+          >
+            <span class="tv-cond-label">{{ t('trace.quick.unmet') }}</span>
+            <ul class="tv-lbl-list">
+              <li
+                v-for="k in s.unmet"
+                :key="k"
+                class="tv-lbl tv-unmet"
+                :title="k"
+                :data-testid="`quick-${i}-unmet-${k}`"
+              >
+                {{ quickName(k) }}
+              </li>
+            </ul>
+          </div>
+          <p
+            v-else
+            class="muted tv-note"
+            :data-testid="`quick-${i}-all-met`"
+          >
+            {{ t('trace.quick.allMet') }}
+          </p>
+        </div>
+
+        <div
+          v-if="switchViews[i]"
+          class="tv-condition"
+          :data-testid="`switch-${i}`"
+        >
+          <div class="tv-cond-head">
+            <span class="tv-cond-label">{{ t('trace.switch.taken') }}</span>
+            <span
+              v-if="s.branch"
+              class="tv-branch"
+              :class="s.branch === SWITCH_ELSE ? 'no' : 'yes'"
+              :title="s.branch"
+              :data-testid="`switch-${i}-taken`"
+            >{{ s.branch === SWITCH_ELSE ? t('trace.switch.else') : switchViews[i]!.takenLabel }}</span>
+            <span
+              v-else
+              class="tv-branch none"
+              :data-testid="`switch-${i}-taken`"
+            >{{ t('trace.switch.failed') }}</span>
+          </div>
+          <ol class="tv-evals">
+            <li
+              v-for="(e, j) in switchViews[i]!.evals"
+              :key="e.branch"
+              class="tv-eval"
+              :class="{ hit: e.branch === s.branch, failed: !!e.error }"
+              :data-testid="`switch-${i}-eval-${e.branch}`"
+            >
+              <div class="tv-cond-head">
+                <span class="tv-eval-name">
+                  <span class="tv-eval-no mono">{{ j + 1 }}</span>{{ e.label }}
+                </span>
+                <span
+                  class="tv-eval-value mono"
+                  :class="e.error ? 'error' : e.value === null ? 'none' : e.value ? 'yes' : 'no'"
+                  :data-testid="`switch-${i}-eval-${e.branch}-value`"
+                >{{ e.error ? t('trace.switch.error') : e.value === null ? t('trace.condition.none') : String(e.value) }}</span>
+              </div>
+              <code
+                v-if="e.expr"
+                class="tv-expr mono"
+                :data-testid="`switch-${i}-eval-${e.branch}-expr`"
+              ><template
+                v-for="(part, k) in exprParts(e.expr, e.error)"
+                :key="k"
+              ><mark
+                v-if="part.mark"
+                class="tv-expr-mark"
+              >{{ part.text }}</mark><template v-else>{{ part.text }}</template></template></code>
+              <p
+                v-if="e.error"
+                class="tv-cond-error"
+                role="note"
+                :data-testid="`switch-${i}-eval-${e.branch}-error`"
+              >
+                <AppIcon
+                  name="warn"
+                  :size="12"
+                />
+                <span>{{ text.exprIssue(e.error) }}</span>
+                <code class="mono">{{ e.error.code }}</code>
+              </p>
+              <TraceReads
+                :reads="e.reads"
+                :step="`${i}-${e.branch}`"
+              />
+            </li>
+          </ol>
+          <p
+            v-if="s.branch === SWITCH_ELSE"
+            class="muted tv-note"
+            :data-testid="`switch-${i}-else-note`"
+          >
+            {{ switchViews[i]!.evals.length ? t('trace.switch.noneMatched') : t('trace.switch.noBranches') }}
+          </p>
         </div>
 
         <div
@@ -1412,6 +1538,59 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
   color: var(--ink);
   font-size: 12px;
   font-weight: 650;
+}
+.tv-unmet {
+  --tone: var(--red);
+}
+.tv-evals {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tv-eval {
+  display: grid;
+  gap: 6px;
+  padding: 7px 9px;
+  border: 1px solid var(--edge);
+  border-left-width: 3px;
+  border-radius: 5px;
+  background: var(--surface);
+}
+.tv-eval.hit {
+  border-left-color: var(--good);
+}
+.tv-eval.failed {
+  border-left-color: var(--red);
+}
+.tv-eval-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.tv-eval-no {
+  color: var(--muted);
+  font-size: 10px;
+}
+.tv-eval-value {
+  font-size: 11px;
+  font-weight: 650;
+}
+.tv-eval-value.yes {
+  color: var(--good);
+}
+.tv-eval-value.no,
+.tv-eval-value.none {
+  color: var(--muted);
+}
+.tv-eval-value.error {
+  color: var(--red);
 }
 .tv-branch::before {
   content: '';

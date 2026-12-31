@@ -1,7 +1,9 @@
 import type { BlueprintNodeKind, BlueprintPort, CallBlueprintNode } from '../api/gen/types.gen'
+import { branchLabel, switchBranches } from './macro'
 import { startInputs, type WorkspaceBlueprint } from './workspace'
 
-export type PortSpec = BlueprintPort & { stray?: boolean }
+// label：端口旁显示的名字由配置决定时（分流节点的分支）才有
+export type PortSpec = BlueprintPort & { stray?: boolean; label?: string }
 
 export interface RefInput {
   fields: string[]
@@ -42,6 +44,7 @@ export type PortLookup = (nodeId: string) => NodePorts | undefined
 export interface PortNode {
   id: string
   type?: string
+  data?: { config?: Record<string, unknown> }
 }
 
 export const EMPTY_PORTS: NodePorts = { inputs: [], outputs: [] }
@@ -77,8 +80,14 @@ export function execInput(table: PortTable, kind: string | undefined): string | 
   return kindPorts(table, kind).inputs[0]?.name
 }
 
+// 分流节点的输出按配置长出：各分支 ID 按配置顺序，最后是种类表里的固定输出（else）
 export function nodePorts(table: PortTable, node: PortNode): NodePorts {
-  return kindPorts(table, node.type)
+  const base = kindPorts(table, node.type)
+  if (node.type !== 'switch') return base
+  const branches = switchBranches(node.data?.config)
+  const ids = new Set(branches.map((b) => b.id))
+  const outputs: PortSpec[] = branches.map((b) => ({ name: b.id, kind: 'exec_out', label: branchLabel(b) }))
+  return { inputs: base.inputs, outputs: [...outputs, ...base.outputs.filter((p) => !ids.has(p.name))] }
 }
 
 export function portLookup(nodes: PortNode[], table: PortTable): PortLookup {

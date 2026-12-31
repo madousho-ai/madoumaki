@@ -814,6 +814,13 @@ components:
             - member_join
             - join_request
           type: string
+        quick_items:
+          description: Boxes of a quick condition on this event, in display order
+          items:
+            $ref: "#/components/schemas/BlueprintQuickItem"
+          type:
+            - array
+            - "null"
         vars:
           items:
             $ref: "#/components/schemas/BlueprintVar"
@@ -826,6 +833,7 @@ components:
         - default_blocks
         - config_fields
         - vars
+        - quick_items
       type: object
     BlueprintFolderItem:
       additionalProperties: false
@@ -1057,6 +1065,10 @@ components:
         ref:
           format: int64
           type: integer
+        switch_branches:
+          description: Max branches on a switch node, not counting else
+          format: int64
+          type: integer
         template:
           description: Max code points in a message template
           format: int64
@@ -1089,6 +1101,7 @@ components:
         - plain_input_name
         - plain_input_help
         - text_const
+        - switch_branches
       type: object
     BlueprintList:
       additionalProperties: false
@@ -1400,6 +1413,22 @@ components:
       required:
         - location
         - code
+      type: object
+    BlueprintQuickItem:
+      additionalProperties: false
+      properties:
+        default:
+          description: Ticked on a newly placed quick condition
+          type: boolean
+        expr:
+          description: Equivalent condition expression shown in the inspector; the box itself is judged in Go
+          type: string
+        key:
+          type: string
+      required:
+        - key
+        - expr
+        - default
       type: object
     BlueprintSettings:
       additionalProperties: false
@@ -3079,16 +3108,20 @@ components:
                 kv_read: "#/components/schemas/KvReadNode"
                 kv_write: "#/components/schemas/KvWriteNode"
                 mute: "#/components/schemas/MuteNode"
+                quick_condition: "#/components/schemas/QuickConditionNode"
                 record_sink: "#/components/schemas/RecordSinkNode"
                 send_message: "#/components/schemas/SendMessageNode"
                 start: "#/components/schemas/StartNode"
                 stop: "#/components/schemas/StopNode"
+                switch: "#/components/schemas/SwitchNode"
               propertyName: kind
             oneOf:
               - $ref: "#/components/schemas/EventSourceNode"
               - $ref: "#/components/schemas/StartNode"
               - $ref: "#/components/schemas/CallBlueprintNode"
               - $ref: "#/components/schemas/StopNode"
+              - $ref: "#/components/schemas/SwitchNode"
+              - $ref: "#/components/schemas/QuickConditionNode"
               - $ref: "#/components/schemas/ConditionNode"
               - $ref: "#/components/schemas/DecisionNode"
               - $ref: "#/components/schemas/RecordSinkNode"
@@ -5763,6 +5796,53 @@ components:
       required:
         - enabled
       type: object
+    QuickConditionNode:
+      additionalProperties: false
+      properties:
+        config:
+          additionalProperties: false
+          properties:
+            not_added_by_admin:
+              type: boolean
+            not_admin:
+              type: boolean
+            not_auto_forward:
+              type: boolean
+            not_bot:
+              type: boolean
+            not_edited:
+              type: boolean
+          type: object
+        description:
+          type: string
+        id:
+          type: string
+        inputs:
+          additionalProperties:
+            additionalProperties: false
+            properties:
+              const: {}
+              ref:
+                type: string
+            type: object
+          type: object
+        kind:
+          enum:
+            - quick_condition
+          type: string
+        name:
+          type: string
+        pos:
+          items:
+            type: number
+          maxItems: 2
+          minItems: 2
+          type: array
+        ref:
+          type: string
+      required:
+        - kind
+      type: object
     QuotaFailureItem:
       additionalProperties: false
       properties:
@@ -7087,6 +7167,8 @@ components:
       properties:
         action:
           $ref: "#/components/schemas/ActionStep"
+        branch:
+          type: string
         call:
           $ref: "#/components/schemas/Call"
         condition:
@@ -7098,6 +7180,12 @@ components:
           type: integer
         error:
           $ref: "#/components/schemas/StepError"
+        evals:
+          items:
+            $ref: "#/components/schemas/SwitchEval"
+          type:
+            - array
+            - "null"
         inputs:
           additionalProperties:
             $ref: "#/components/schemas/StepInput"
@@ -7118,6 +7206,12 @@ components:
             - "null"
         record:
           $ref: "#/components/schemas/StepRecord"
+        result:
+          enum:
+            - ""
+            - "yes"
+            - "no"
+          type: string
         started_at:
           format: date-time
           type: string
@@ -7127,6 +7221,12 @@ components:
           enum:
             - would_stop
           type: string
+        unmet:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
       required:
         - node_id
         - kind
@@ -7286,6 +7386,79 @@ components:
         - subject
         - answers
         - link
+      type: object
+    SwitchEval:
+      additionalProperties: false
+      properties:
+        branch:
+          type: string
+        error:
+          $ref: "#/components/schemas/ExprIssue"
+        reads:
+          items:
+            $ref: "#/components/schemas/Read"
+          type:
+            - array
+            - "null"
+        value:
+          type:
+            - boolean
+            - "null"
+      required:
+        - branch
+        - value
+        - reads
+      type: object
+    SwitchNode:
+      additionalProperties: false
+      properties:
+        config:
+          additionalProperties: false
+          properties:
+            branches:
+              items:
+                additionalProperties: false
+                properties:
+                  expr:
+                    type: string
+                  id:
+                    type: string
+                  name:
+                    type: string
+                type: object
+              type: array
+          required:
+            - branches
+          type: object
+        description:
+          type: string
+        id:
+          type: string
+        inputs:
+          additionalProperties:
+            additionalProperties: false
+            properties:
+              const: {}
+              ref:
+                type: string
+            type: object
+          type: object
+        kind:
+          enum:
+            - switch
+          type: string
+        name:
+          type: string
+        pos:
+          items:
+            type: number
+          maxItems: 2
+          minItems: 2
+          type: array
+        ref:
+          type: string
+      required:
+        - kind
       type: object
     Trace:
       additionalProperties: false

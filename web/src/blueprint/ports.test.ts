@@ -76,8 +76,12 @@ describe('newRef', () => {
     expect(newRef(table, 'event_source', [])).toBe('')
   })
 
+  // 生成的种类表里现在每种都有前缀；把一行的前缀改空来表达这条规则
   it('gives kinds without a ref prefix no ref name', () => {
-    expect(newRef(table, 'switch', [])).toBe('')
+    const row = OPTIONS.node_kinds!.find((k) => k.kind === 'condition')!
+    const bare = portTable({ node_kinds: [{ ...row, ref_prefix: '' }] })
+    expect(newRef(bare, 'condition', [])).toBe('')
+    expect(newRef(table, 'condition', [])).toBe('c1')
   })
 
   it('takes the smallest positive integer not used yet', () => {
@@ -119,5 +123,49 @@ describe('kv nodes', () => {
     expect(REF_INPUT.kv_write).toEqual({ fields, template: true })
     expect(defaultConfig('kv_read', 'message', [])).toEqual({ op: 'get', key: '', max_wait: 10 })
     expect(defaultConfig('kv_write', 'message', [])).toEqual({ op: 'set', key: '', value: '', if: 'always', expiry: 'clear', max_wait: 10 })
+  })
+})
+
+describe('switch node ports', () => {
+  const table = portTable(OPTIONS)
+  const node = (branches: unknown) => ({ id: 'sw', type: 'switch', data: { config: { branches } } })
+
+  it('puts the branches in config order with their labels, then else', () => {
+    const p = nodePorts(table, node([
+      { id: 'b2', name: '/help', expr: 'evt.message.text == "/help"' },
+      { id: 'b1', name: '', expr: 'evt.message.text == "/start"' },
+      { id: 'b3', name: '', expr: '' },
+    ]))
+    expect(p.inputs.map((x) => x.name)).toEqual(['in'])
+    expect(p.outputs).toEqual([
+      { name: 'b2', kind: 'exec_out', label: '/help' },
+      { name: 'b1', kind: 'exec_out', label: 'evt.message.text == "/start"' },
+      { name: 'b3', kind: 'exec_out', label: '' },
+      { name: 'else', kind: 'exec_out' },
+    ])
+  })
+
+  it('has only else without branches', () => {
+    expect(nodePorts(table, node([])).outputs.map((x) => x.name)).toEqual(['else'])
+    expect(nodePorts(table, { id: 'sw', type: 'switch' }).outputs.map((x) => x.name)).toEqual(['else'])
+  })
+
+  it('does not list else twice when a branch is called else', () => {
+    expect(nodePorts(table, node([{ id: 'else', name: 'x', expr: 'true' }])).outputs.map((x) => [x.name, x.label])).toEqual([['else', 'x']])
+  })
+
+  it('gives each switch node its own ports through the lookup, other kinds the kind table ones', () => {
+    const look = portLookup(
+      [
+        node([{ id: 'b1', name: 'a', expr: 'true' }]),
+        { id: 'sw2', type: 'switch', data: { config: { branches: [{ id: 'b9', name: '', expr: 'false' }] } } },
+        { id: 'q1', type: 'quick_condition', data: { config: { not_bot: true } } },
+      ],
+      table,
+    )
+    expect(look('sw')!.outputs.map((x) => x.name)).toEqual(['b1', 'else'])
+    expect(look('sw2')!.outputs.map((x) => x.name)).toEqual(['b9', 'else'])
+    expect(portNames(look('q1')!)).toEqual({ inputs: ['in'], outputs: ['yes', 'no'] })
+    expect(look('q1')!.outputs.map((x) => x.label)).toEqual([undefined, undefined])
   })
 })

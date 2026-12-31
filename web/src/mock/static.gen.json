@@ -39,6 +39,12 @@
             "shape": {
               "kind": "string"
             }
+          },
+          {
+            "name": "added_by_admin",
+            "shape": {
+              "kind": "bool"
+            }
           }
         ]
       },
@@ -71,6 +77,12 @@
           },
           {
             "name": "is_forward",
+            "shape": {
+              "kind": "bool"
+            }
+          },
+          {
+            "name": "is_automatic_forward",
             "shape": {
               "kind": "bool"
             }
@@ -242,15 +254,39 @@
         "kind": "switch",
         "placement": "both",
         "macro": true,
-        "ref_prefix": "",
-        "ports": []
+        "ref_prefix": "sw",
+        "ports": [
+          {
+            "name": "in",
+            "kind": "exec_in",
+            "required": true
+          },
+          {
+            "name": "else",
+            "kind": "exec_out"
+          }
+        ]
       },
       {
         "kind": "quick_condition",
         "placement": "both",
         "macro": true,
-        "ref_prefix": "",
-        "ports": []
+        "ref_prefix": "q",
+        "ports": [
+          {
+            "name": "in",
+            "kind": "exec_in",
+            "required": true
+          },
+          {
+            "name": "yes",
+            "kind": "exec_out"
+          },
+          {
+            "name": "no",
+            "kind": "exec_out"
+          }
+        ]
       },
       {
         "kind": "condition",
@@ -655,6 +691,28 @@
             "type": "participant",
             "nullable": true
           }
+        ],
+        "quick_items": [
+          {
+            "key": "not_admin",
+            "expr": "evt.sender != nil \u0026\u0026 !evt.sender.is_admin",
+            "default": true
+          },
+          {
+            "key": "not_bot",
+            "expr": "evt.sender == nil || !evt.sender.is_bot",
+            "default": true
+          },
+          {
+            "key": "not_auto_forward",
+            "expr": "!evt.message.is_automatic_forward",
+            "default": true
+          },
+          {
+            "key": "not_edited",
+            "expr": "!evt.message.is_edited",
+            "default": true
+          }
         ]
       },
       {
@@ -688,6 +746,18 @@
             "type": "participant",
             "nullable": true
           }
+        ],
+        "quick_items": [
+          {
+            "key": "not_bot",
+            "expr": "!evt.member.is_bot",
+            "default": true
+          },
+          {
+            "key": "not_added_by_admin",
+            "expr": "!evt.member_join.added_by_admin",
+            "default": true
+          }
         ]
       },
       {
@@ -716,7 +786,8 @@
             "type": "participant",
             "nullable": false
           }
-        ]
+        ],
+        "quick_items": []
       }
     ],
     "type_groups": {
@@ -753,7 +824,8 @@
       "plain_inputs": 20,
       "plain_input_name": 32,
       "plain_input_help": 120,
-      "text_const": 2000
+      "text_const": 2000,
+      "switch_branches": 20
     },
     "service_kinds": [
       "join",
@@ -843,6 +915,12 @@
             "shape": {
               "kind": "string"
             }
+          },
+          {
+            "name": "added_by_admin",
+            "shape": {
+              "kind": "bool"
+            }
           }
         ]
       },
@@ -875,6 +953,12 @@
           },
           {
             "name": "is_forward",
+            "shape": {
+              "kind": "bool"
+            }
+          },
+          {
+            "name": "is_automatic_forward",
             "shape": {
               "kind": "bool"
             }

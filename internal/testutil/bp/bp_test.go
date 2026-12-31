@@ -355,6 +355,8 @@ func TestBuilderRejectsGraphsItCannotExpress(t *testing.T) {
 			"bp: Enrich on a record_sink node"},
 		{"source inside a chain", func() { Chain(Message, MessageSource()) },
 			"bp: event source inside a chain"},
+		{"else on a switch", func() { Chain(Message, Switch(Branch("b1", "", `true`)).Else(Record())) },
+			"bp: Else on a switch node; its line continues on else"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -368,27 +370,39 @@ func TestBuilderRejectsGraphsItCannotExpress(t *testing.T) {
 func TestTypicalGraphsPassValidateSet(t *testing.T) {
 	up := Platform(7, 8)
 	cases := []struct {
-		name   string
-		graph  blueprint.Graph
-		events string
+		name     string
+		graph    blueprint.Graph
+		events   string
+		warnings string
 	}{
 		{"message condition delete record",
 			Chain(Message, Condition(`evt.message.text == "x"`), Delete(), Record()),
-			`{"a1":"message","c1":"message","join_request":"join_request","member_join":"member_join","message":"message","r1":"message"}`},
+			`{"a1":"message","c1":"message","join_request":"join_request","member_join":"member_join","message":"message","r1":"message"}`, `[]`},
 		{"member join ban", Chain(MemberJoin, Ban()),
-			`{"a1":"member_join","join_request":"join_request","member_join":"member_join","message":"message"}`},
+			`{"a1":"member_join","join_request":"join_request","member_join":"member_join","message":"message"}`, `[]`},
 		{"join request approve", Chain(JoinRequest, Approve()),
-			`{"a1":"join_request","join_request":"join_request","member_join":"member_join","message":"message"}`},
+			`{"a1":"join_request","join_request":"join_request","member_join":"member_join","message":"message"}`, `[]`},
 		{"three lines with decisions, fork and join", Main(
 			On(Message, Decision(up, YesNo("q", "q")), Condition(`d1.q.prob > 0.5`).Else(Join("r1")), Mute(60), Kick(), Record()),
 			On(MemberJoin, Decision(up, YesNo("q", "q")), Ban(), Record()),
 			On(JoinRequest, Decision(up, YesNo("q", "q")), Decline(), Record()),
-		), `{"a1":"message","a2":"message","a3":"member_join","a4":"join_request","c1":"message","d1":"message","d2":"member_join","d3":"join_request","join_request":"join_request","member_join":"member_join","message":"message","r1":"message","r2":"member_join","r3":"join_request"}`},
+		), `{"a1":"message","a2":"message","a3":"member_join","a4":"join_request","c1":"message","d1":"message","d2":"member_join","d3":"join_request","join_request":"join_request","member_join":"member_join","message":"message","r1":"message","r2":"member_join","r3":"join_request"}`,
+			// research R6: evt.sender is nil for an anonymous admin, and no quick condition with not_admin
+			// stands before the mute and kick of the message line.
+			`[{"Location":"nodes/a1/inputs/participant","Code":"maybe_nil"},{"Location":"nodes/a2/inputs/participant","Code":"maybe_nil"}]`},
 		{"send and dm with overridden inputs", Chain(Message,
 			SendMessage("{{ evt.sender.name }}", 0).Input("@mention", "evt.sender").Input("@reply", "evt.message"),
 			DMAdmins("owner", "看看").Input("@about", "evt.message"),
 			Record().Input("subject", "evt.reply_message"),
-		), `{"a1":"message","a2":"message","join_request":"join_request","member_join":"member_join","message":"message","r1":"message"}`},
+		), `{"a1":"message","a2":"message","join_request":"join_request","member_join":"member_join","message":"message","r1":"message"}`, `[]`},
+		{"quick condition on message with else", Chain(Message, Quick().Else(Record()), Delete(), Record()),
+			`{"a1":"message","join_request":"join_request","member_join":"member_join","message":"message","q1":"message","r1":"message","r2":"message"}`, `[]`},
+		{"quick condition on member join", Chain(MemberJoin, Quick(), Kick()),
+			`{"a1":"member_join","join_request":"join_request","member_join":"member_join","message":"message","q1":"member_join"}`, `[]`},
+		{"switch with branches and else", Chain(Message,
+			Switch(Branch("help", "/help", `evt.message.text == "/help"`, Delete()), Branch("rep", "", `evt.message.text startsWith "/report"`, AddLabels("r"))),
+			Record()),
+			`{"a1":"message","join_request":"join_request","l1":"message","member_join":"member_join","message":"message","r1":"message","sw1":"message"}`, `[]`},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -396,8 +410,8 @@ func TestTypicalGraphsPassValidateSet(t *testing.T) {
 			if got := mustJSON(t, r.Errors); got != `[]` {
 				t.Errorf("errors = %s, want []", got)
 			}
-			if got := mustJSON(t, r.Warnings); got != `[]` {
-				t.Errorf("warnings = %s, want []", got)
+			if got := mustJSON(t, r.Warnings); got != c.warnings {
+				t.Errorf("warnings\n got %s\nwant %s", got, c.warnings)
 			}
 			if got := mustJSON(t, r.NodeEvents); got != c.events {
 				t.Errorf("node events\n got %s\nwant %s", got, c.events)
@@ -837,5 +851,126 @@ func TestWithDeletedLeavesItsReceiversSliceAlone(t *testing.T) {
 	_ = w.WithDeleted("c")
 	if got, want := fmt.Sprint(x.Deleted, w.Deleted), "[a b] [a]"; got != want {
 		t.Errorf("deleted = %s, want %s", got, want)
+	}
+}
+
+func TestQuickTicksEveryBoxOfTheLinesEventAndGoesOnYesWithElseOnNo(t *testing.T) {
+	g := Chain(Message, Quick().Else(Record()), Delete())
+	got := mustJSON(t, g.Nodes[3:])
+	want := compact(t, `[
+		{"id":"q1","kind":"quick_condition","name":"q1","ref":"q1","pos":[240,0],
+		 "config":{"not_admin":true,"not_auto_forward":true,"not_bot":true,"not_edited":true}},
+		{"id":"r1","kind":"record_sink","name":"r1","ref":"r1","pos":[480,160],"config":{"image_storage":"metadata"}},
+		{"id":"a1","kind":"delete_message","name":"a1","ref":"a1","pos":[480,0],"config":{},"inputs":{"message":{"ref":"evt.message"}}}
+	]`)
+	if got != want {
+		t.Errorf("nodes\n got %s\nwant %s", got, want)
+	}
+	if got, want := mustJSON(t, g.Edges), compact(t, `[
+		{"from":"message","port":"out","to":"q1"},
+		{"from":"q1","port":"no","to":"r1"},
+		{"from":"q1","port":"yes","to":"a1"}
+	]`); got != want {
+		t.Errorf("edges\n got %s\nwant %s", got, want)
+	}
+}
+
+func TestQuickConfigTicksTheGivenBoxesAndLeavesTheEventsOthersUnticked(t *testing.T) {
+	cases := []struct {
+		name  string
+		event string
+		node  Node
+		want  string
+	}{
+		{"one box on message", Message, Quick(nodes.QuickNotAdmin),
+			`{"not_admin":true,"not_auto_forward":false,"not_bot":false,"not_edited":false}`},
+		{"two boxes on message", Message, Quick(nodes.QuickNotBot, nodes.QuickNotEdited),
+			`{"not_admin":false,"not_auto_forward":false,"not_bot":true,"not_edited":true}`},
+		{"every box on member join", MemberJoin, Quick(), `{"not_added_by_admin":true,"not_bot":true}`},
+		{"one box on member join", MemberJoin, Quick(nodes.QuickNotBot), `{"not_added_by_admin":false,"not_bot":true}`},
+		{"join request has no boxes", JoinRequest, Quick(), `{}`},
+		{"a box of another event is kept ticked", MemberJoin, Quick(nodes.QuickNotAdmin),
+			`{"not_added_by_admin":false,"not_admin":true,"not_bot":false}`},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := string(Chain(c.event, c.node).Nodes[3].Config); got != c.want {
+				t.Errorf("config = %s, want %s", got, c.want)
+			}
+		})
+	}
+}
+
+func TestSwitchHangsBranchChainsOnBranchIDsAndGoesOnElse(t *testing.T) {
+	g := Chain(Message,
+		Switch(
+			Branch("help", "/help", `evt.message.text == "/help"`, Delete()),
+			Branch("rep", "", `evt.message.text startsWith "/report"`),
+			Branch("b3", "其他命令", `evt.message.text startsWith "/"`, AddLabels("cmd"), Record()),
+		),
+		Quick(nodes.QuickNotAdmin),
+		Record(),
+	)
+	got := mustJSON(t, g.Nodes[3:])
+	want := compact(t, `[
+		{"id":"sw1","kind":"switch","name":"sw1","ref":"sw1","pos":[240,0],"config":{"branches":[
+			{"expr":"evt.message.text == \"/help\"","id":"help","name":"/help"},
+			{"expr":"evt.message.text startsWith \"/report\"","id":"rep","name":""},
+			{"expr":"evt.message.text startsWith \"/\"","id":"b3","name":"其他命令"}
+		]}},
+		{"id":"a1","kind":"delete_message","name":"a1","ref":"a1","pos":[480,160],"config":{},"inputs":{"message":{"ref":"evt.message"}}},
+		{"id":"l1","kind":"add_labels","name":"l1","ref":"l1","pos":[480,320],"config":{"labels":["cmd"]}},
+		{"id":"r1","kind":"record_sink","name":"r1","ref":"r1","pos":[720,320],"config":{"image_storage":"metadata"}},
+		{"id":"q1","kind":"quick_condition","name":"q1","ref":"q1","pos":[480,0],
+		 "config":{"not_admin":true,"not_auto_forward":false,"not_bot":false,"not_edited":false}},
+		{"id":"r2","kind":"record_sink","name":"r2","ref":"r2","pos":[720,0],"config":{"image_storage":"metadata"}}
+	]`)
+	if got != want {
+		t.Errorf("nodes\n got %s\nwant %s", got, want)
+	}
+	if got, want := mustJSON(t, g.Edges), compact(t, `[
+		{"from":"message","port":"out","to":"sw1"},
+		{"from":"sw1","port":"help","to":"a1"},
+		{"from":"sw1","port":"b3","to":"l1"},
+		{"from":"l1","port":"out","to":"r1"},
+		{"from":"sw1","port":"else","to":"q1"},
+		{"from":"q1","port":"yes","to":"r2"}
+	]`); got != want {
+		t.Errorf("edges\n got %s\nwant %s", got, want)
+	}
+}
+
+func TestSwitchBranchesCanJoinTheLineAfterTheSwitch(t *testing.T) {
+	g := Chain(Message, Switch(Branch("b1", "", `true`, Join("r1")), Branch("b2", "", `false`, Delete(), Join("r1"))), Record())
+	if got, want := mustJSON(t, g.Edges), compact(t, `[
+		{"from":"message","port":"out","to":"sw1"},
+		{"from":"sw1","port":"b1","to":"r1"},
+		{"from":"sw1","port":"b2","to":"a1"},
+		{"from":"a1","port":"out","to":"r1"},
+		{"from":"sw1","port":"else","to":"r1"}
+	]`); got != want {
+		t.Errorf("edges\n got %s\nwant %s", got, want)
+	}
+}
+
+func TestQuickAndSwitchOnTheWrongEventAreRejectedByTheCheck(t *testing.T) {
+	cases := []struct {
+		name  string
+		graph blueprint.Graph
+		want  string
+	}{
+		{"a message box on a member join line", Chain(MemberJoin, Quick(nodes.QuickNotAdmin), Ban()),
+			`[{"Field":"nodes/q1/config/not_admin","Code":"not_applicable"}]`},
+		{"a message branch on a member join line", Chain(MemberJoin, Switch(Branch("b1", "", `evt.message.text == "x"`, Ban()))),
+			// The same two problems as a condition node's expression on that line.
+			`[{"Field":"nodes/sw1/config/branches/0/expr","Code":"ref_unknown","from":0,"to":11,"param":"evt.message"},` +
+				`{"Field":"nodes/sw1/config/branches/0/expr","Code":"expr_unknown_field","from":4,"to":11,"param":"message"}]`},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := mustJSON(t, validateMain(t, c.graph).Errors); got != c.want {
+				t.Errorf("errors\n got %s\nwant %s", got, c.want)
+			}
+		})
 	}
 }

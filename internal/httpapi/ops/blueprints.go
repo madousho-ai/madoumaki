@@ -257,11 +257,18 @@ type BlueprintVar struct {
 }
 
 type BlueprintEvent struct {
-	Event         string         `json:"event" enum:"message,member_join,join_request"`
-	Blocks        []string       `json:"blocks"`
-	DefaultBlocks []string       `json:"default_blocks"`
-	ConfigFields  []string       `json:"config_fields"`
-	Vars          []BlueprintVar `json:"vars"`
+	Event         string               `json:"event" enum:"message,member_join,join_request"`
+	Blocks        []string             `json:"blocks"`
+	DefaultBlocks []string             `json:"default_blocks"`
+	ConfigFields  []string             `json:"config_fields"`
+	Vars          []BlueprintVar       `json:"vars"`
+	QuickItems    []BlueprintQuickItem `json:"quick_items" doc:"Boxes of a quick condition on this event, in display order"`
+}
+
+type BlueprintQuickItem struct {
+	Key     string `json:"key"`
+	Expr    string `json:"expr" doc:"Equivalent condition expression shown in the inspector; the box itself is judged in Go"`
+	Default bool   `json:"default" doc:"Ticked on a newly placed quick condition"`
 }
 
 type BlueprintPresetOption struct {
@@ -317,6 +324,7 @@ type BlueprintLimits struct {
 	PlainInputName  int `json:"plain_input_name" doc:"Max runes in a plain input's name"`
 	PlainInputHelp  int `json:"plain_input_help" doc:"Max runes in a plain input's help"`
 	TextConst       int `json:"text_const" doc:"Max runes in a text constant: a text plain input's default or a value filled in on a call node"`
+	SwitchBranches  int `json:"switch_branches" doc:"Max branches on a switch node, not counting else"`
 }
 
 type BlueprintOptions struct {
@@ -459,7 +467,7 @@ func blueprintOptions(v *blueprint.EditorOptions) BlueprintOptions {
 			NodeDescription: v.Limits.NodeDescription,
 			KVMaxWaitMin:    v.Limits.KVMaxWaitMin, KVMaxWaitMax: v.Limits.KVMaxWaitMax,
 			PlainInputs: v.Limits.PlainInputs, PlainInputName: v.Limits.PlainInputName, PlainInputHelp: v.Limits.PlainInputHelp,
-			TextConst: v.Limits.TextConst,
+			TextConst: v.Limits.TextConst, SwitchBranches: v.Limits.SwitchBranches,
 		},
 		TypeGroups:    v.TypeGroups,
 		ServiceKinds:  v.ServiceKinds,
@@ -479,7 +487,11 @@ func blueprintOptions(v *blueprint.EditorOptions) BlueprintOptions {
 		for j, x := range e.Vars {
 			vs[j] = BlueprintVar{Name: x.Name, Type: x.Type, Nullable: x.Nullable}
 		}
-		out.Events[i] = BlueprintEvent{Event: e.Event, Blocks: e.Blocks, DefaultBlocks: e.DefaultBlocks, ConfigFields: e.ConfigFields, Vars: vs}
+		qs := make([]BlueprintQuickItem, len(e.QuickItems))
+		for j, q := range e.QuickItems {
+			qs[j] = BlueprintQuickItem{Key: q.Key, Expr: q.Expr, Default: q.Default}
+		}
+		out.Events[i] = BlueprintEvent{Event: e.Event, Blocks: e.Blocks, DefaultBlocks: e.DefaultBlocks, ConfigFields: e.ConfigFields, Vars: vs, QuickItems: qs}
 	}
 	for i, p := range v.PlatformUpstreams {
 		ps := make([]BlueprintPresetOption, len(p.Presets))

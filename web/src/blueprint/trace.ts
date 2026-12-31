@@ -4,7 +4,8 @@ import { useIssueText } from './text'
 import type { KVOp } from './config'
 import { isKVOp, KV_OPS, type KVTextField } from './kvOps'
 import { edgeId } from './flow'
-import { kindPorts, type NodePorts, type PortSpec, type PortTable } from './ports'
+import { kindPorts, nodePorts, type NodePorts, type PortSpec, type PortTable } from './ports'
+import { branchLabel, switchBranches, SWITCH_ELSE } from './macro'
 
 export function formatMs(ms: number): string {
   if (ms < 1000) return `${Math.max(0, Math.round(ms))} ms`
@@ -64,10 +65,23 @@ export function tracePorts(base: PortTable, graph: Graph | null | undefined, tra
     if (from) add(entry(from).outputs, { name: e.port, kind: 'exec_out' })
     if (to && !entry(to).inputs.length) add(entry(to).inputs, { name: 'in', kind: 'exec_in' })
   }
-  for (const s of trace.main.steps ?? []) if (s.port) add(entry(s.kind).outputs, { name: s.port, kind: 'exec_out' })
+  for (const s of trace.main.steps ?? []) if (s.port && s.kind !== 'switch') add(entry(s.kind).outputs, { name: s.port, kind: 'exec_out' })
   const out = new Map<string, NodePorts>()
-  for (const n of nodes) out.set(n.id ?? '', entry(n.kind))
+  for (const n of nodes) out.set(n.id ?? '', n.kind === 'switch' ? switchPorts(base, n, graph, trace) : entry(n.kind))
   return out
+}
+
+// 分流节点的端口每个节点不同，不能并进种类那一份
+function switchPorts(base: PortTable, n: NonNullable<Graph['nodes']>[number], graph: Graph | null | undefined, trace: Trace): NodePorts {
+  const id = n.id ?? ''
+  const p = nodePorts(base, { id, type: n.kind, data: { config: n.config } })
+  const outputs = [...p.outputs]
+  const add = (name: string) => {
+    if (!outputs.some((x) => x.name === name)) outputs.push({ name, kind: 'exec_out' })
+  }
+  for (const e of graph?.edges ?? []) if (e.from === id) add(e.port)
+  for (const s of trace.main.steps ?? []) if (s.node_id === id && s.port) add(s.port)
+  return { inputs: p.inputs, outputs }
 }
 
 export interface ExprPart {
@@ -223,4 +237,47 @@ export const OUTCOME_TONE: Record<string, string> = {
   failed: 'tone-red',
   expired: '',
   aborted: 'tone-warning',
+}
+
+export interface SwitchEvalView {
+  branch: string
+  label: string
+  expr: string
+  value: boolean | null
+  reads: Read[] | null
+  error?: ExprIssue
+}
+
+export interface SwitchView {
+  taken: string
+  // 走「否则」时为空
+  takenLabel: string
+  evals: SwitchEvalView[]
+}
+
+// 分支名和条件从当时的图里取：执行链只记分支 ID
+export function switchView(s: Step, graph: Graph | null | undefined): SwitchView | null {
+  if (s.kind !== 'switch') return null
+  const node = graph?.nodes?.find((n) => n.id === s.node_id)
+  const branches = new Map(switchBranches(node?.config).map((b) => [b.id, b]))
+  const labelOf = (id: string) => branchLabel(branches.get(id)) || id
+  const taken = s.branch ?? ''
+  return {
+    taken,
+    takenLabel: taken && taken !== SWITCH_ELSE ? labelOf(taken) : '',
+    evals: (s.evals ?? []).map((e) => ({
+      branch: e.branch,
+      label: labelOf(e.branch),
+      expr: branches.get(e.branch)?.expr ?? '',
+      value: e.value,
+      reads: e.reads,
+      ...(e.error ? { error: e.error } : {}),
+    })),
+  }
+}
+
+// 执行输出那一行：分流节点的端口是分支 ID，换成分支名
+export function portLabel(s: Step, graph: Graph | null | undefined): string {
+  if (!s.port || s.kind !== 'switch' || s.port === SWITCH_ELSE) return s.port ?? ''
+  return switchView(s, graph)?.takenLabel || s.port
 }

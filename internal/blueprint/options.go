@@ -37,6 +37,22 @@ type EventOption struct {
 	DefaultBlocks []string
 	ConfigFields  []string
 	Vars          []VarOption
+	QuickItems    []QuickItemOption
+}
+
+type QuickItemOption struct {
+	Key     string
+	Expr    string
+	Default bool
+}
+
+func quickItems(event string) []QuickItemOption {
+	def := nodes.DefaultQuickConfig(event).Items
+	out := []QuickItemOption{}
+	for _, it := range nodes.QuickItems(event) {
+		out = append(out, QuickItemOption{Key: it.Key, Expr: it.Expr, Default: def[it.Key]})
+	}
+	return out
 }
 
 type PresetOption struct {
@@ -78,6 +94,7 @@ type Limits struct {
 	PlainInputName  int
 	PlainInputHelp  int
 	TextConst       int
+	SwitchBranches  int
 }
 
 type EditorOptions struct {
@@ -132,7 +149,7 @@ func limits() Limits {
 		// The start node checks a plain input's name with IdentProblem (MaxName) and its help with
 		// ValidNodeDescription (MaxNodeDescription).
 		PlainInputs: nodes.MaxPlainInputs, PlainInputName: nodes.MaxName, PlainInputHelp: nodes.MaxNodeDescription,
-		TextConst: nodes.MaxTextConst,
+		TextConst: nodes.MaxTextConst, SwitchBranches: nodes.MaxSwitchBranches,
 	}
 }
 
@@ -140,7 +157,7 @@ func eventOptions() []EventOption {
 	out := []EventOption{}
 	for _, ev := range nodes.EventOrder {
 		info := nodes.Events[ev]
-		out = append(out, EventOption{Event: ev, Blocks: info.Blocks, DefaultBlocks: info.DefaultBlocks, ConfigFields: append([]string(nil), info.Enrich...), Vars: eventVars(ev)})
+		out = append(out, EventOption{Event: ev, Blocks: info.Blocks, DefaultBlocks: info.DefaultBlocks, ConfigFields: append([]string(nil), info.Enrich...), Vars: eventVars(ev), QuickItems: quickItems(ev)})
 	}
 	return out
 }

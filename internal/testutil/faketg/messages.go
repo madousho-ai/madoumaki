@@ -174,3 +174,25 @@ func (s *Server) PushServiceMessage(chatID int64, kind string, fromID int64) int
 	})
 	return id
 }
+
+// TelegramServiceID is the account Telegram sends a linked channel's automatic forwards from.
+const TelegramServiceID = 777000
+
+// PushAutomaticForward posts a linked channel's post the way Telegram copies it into the group; it returns
+// the message ID.
+func (s *Server) PushAutomaticForward(chatID int64, channel models.Chat, text string) int {
+	m := models.Message{
+		From:               &models.User{ID: TelegramServiceID, FirstName: "Telegram"},
+		SenderChat:         &channel,
+		IsAutomaticForward: true,
+		Text:               text,
+		ForwardOrigin: &models.MessageOrigin{Type: models.MessageOriginTypeChannel, MessageOriginChannel: &models.MessageOriginChannel{
+			Type: models.MessageOriginTypeChannel, Date: int(time.Now().Unix()), Chat: channel, MessageID: 1,
+		}},
+	}
+	s.withLock(func() {
+		s.fillGroupMessageLocked(chatID, &m)
+		s.pushGroupLocked(chatID, toMessage, models.Update{Message: &m})
+	})
+	return m.ID
+}

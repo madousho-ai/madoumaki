@@ -41,7 +41,7 @@ import {
   type NodeInputs,
   type NodeKind,
 } from '../blueprint/flow'
-import { EMPTY_PORTS, kindPorts, newRef, portLookup, portNames, portTable } from '../blueprint/ports'
+import { EMPTY_PORTS, kindPorts, newRef, nodePorts, portLookup, portNames, portTable } from '../blueprint/ports'
 import { useWorkspaceCheck } from '../blueprint/check'
 import { changeKey, GraphHistory } from '../blueprint/history'
 import { applySwitch } from '../composables/switchRevert'
@@ -59,6 +59,9 @@ import FieldIssues from '../blueprint/inspector/FieldIssues.vue'
 import AddLabelsInspector from '../blueprint/inspector/AddLabelsInspector.vue'
 import RecordSinkInspector from '../blueprint/inspector/RecordSinkInspector.vue'
 import StopInspector from '../blueprint/inspector/StopInspector.vue'
+import SwitchInspector from '../blueprint/inspector/SwitchInspector.vue'
+import QuickConditionInspector from '../blueprint/inspector/QuickConditionInspector.vue'
+import { quickDefaults, type QuickConfig, type SwitchConfig } from '../blueprint/macro'
 import StartInspector from '../blueprint/inspector/StartInspector.vue'
 import CallInspector from '../blueprint/inspector/CallInspector.vue'
 import { nextName, subList, type CallConfig, type StartConfig } from '../blueprint/sub'
@@ -199,6 +202,7 @@ const listedWarnings = computed(() =>
     (w) => w.path !== 'config/expr' && w.path !== 'config/text' && !((selectedNode.value?.type === 'kv_read' || selectedNode.value?.type === 'kv_write') && (w.path === 'config' || w.path.startsWith('config/'))) &&
       !((selectedNode.value?.type === 'event_source' || selectedNode.value?.type === 'start') && w.code === 'grant_off') &&
       !(selectedNode.value?.type === 'decision' && w.code === 'images_not_allowed') &&
+      !(selectedNode.value?.type === 'switch' && /^config\/branches\/\d+\/expr$/.test(w.path)) &&
       !(selectedNode.value?.type === 'add_labels' && w.code === 'labels_unrecorded') &&
       !(selectedNode.value?.type === 'record_sink' && w.path === 'config/image_storage' && (w.code === 'grant_off' || w.code === 'image_storage_inactive')),
   ),
@@ -231,16 +235,17 @@ const walkedNodeMap = computed(() => {
 const walkedEdgeSet = computed(() => (dryResult.value && !dryStale.value ? walkedEdges(dryResult.value.graph, dryResult.value.trace.main.steps ?? []) : undefined))
 
 const placement = computed(() => new Map((options.value?.node_kinds ?? []).map((k) => [k.kind, k.placement])))
+const macroKinds = computed(() => new Set((options.value?.node_kinds ?? []).filter((k) => k.macro).map((k) => k.kind)))
 const palette = computed(() => {
   const q = paletteQuery.value.trim().toLowerCase()
   const here = isMain.value ? 'main' : 'sub'
   const kinds = KIND_ORDER.filter((k) => table.value.kinds.has(k) && !FIXED_KINDS.includes(k) && k !== CALL_KIND && [here, 'both'].includes(placement.value.get(k) ?? 'both'))
-  return CATEGORIES.map((cat) => ({
-    cat,
-    kinds: kinds
-      .filter((k) => CATEGORY[k] === cat)
-      .filter((k) => !q || `${t(`blueprintTerms.kind.${k}`)} ${k}`.toLowerCase().includes(q)),
-  })).filter((g) => g.kinds.length)
+    .filter((k) => !q || `${t(`blueprintTerms.kind.${k}`)} ${k}`.toLowerCase().includes(q))
+  const groups: { cat: Category | 'macro'; kinds: NodeKind[] }[] = [
+    { cat: 'macro', kinds: kinds.filter((k) => macroKinds.value.has(k)) },
+    ...CATEGORIES.map((cat) => ({ cat, kinds: kinds.filter((k) => !macroKinds.value.has(k) && CATEGORY[k] === cat) })),
+  ]
+  return groups.filter((g) => g.kinds.length)
 })
 
 const subEntries = computed(() => subList(ws.view, MAIN_KEY))
@@ -525,6 +530,13 @@ const noticeText = computed(() => (notice.value?.issues ? t(notice.value.issues,
 function updateNode(id: string, patch: { name?: string; description?: string; config?: Record<string, unknown>; inputs?: NodeInputs }) {
   nextKey = `node:${id}:${Object.keys(patch).join(',')}`
   nodes.value = nodes.value.map((n) => (n.id === id ? { ...n, data: { ...n.data, ...patch } } : n))
+  const node = nodes.value.find((n) => n.id === id)
+  // 分流节点删掉分支，端口跟着没了，接在上面的线一并删掉（和节点、线的改动同一步撤销）
+  if (patch.config && node?.type === 'switch') {
+    const outs = new Set(nodePorts(table.value, node).outputs.map((p) => p.name))
+    const kept = edges.value.filter((e) => e.source !== id || outs.has(e.sourceHandle ?? ''))
+    if (kept.length !== edges.value.length) edges.value = kept
+  }
 }
 
 function editRef(id: string, value: string) {
@@ -611,6 +623,13 @@ function newSubFromPalette() {
   openBlueprint(ws.createSub(nextName(Object.values(ws.view).map((b) => b.name), (n) => t('blueprintTree.newName', { n }))))
 }
 
+// 快捷条件的勾选项按事件种类不同，放下时还不知道事件：和预填一样，等第一次接上执行线再按那条线的默认勾上。
+// 只在配置还是空的时候填，接线前不可能勾过
+function withQuickDefaults(n: CanvasNode, event: string): CanvasNode {
+  if (n.type !== 'quick_condition' || Object.keys(n.data.config).length) return n
+  return { ...n, data: { ...n.data, config: quickDefaults(options.value?.events, event) } }
+}
+
 function onConnect(c: Connection) {
   if (readonly.value || !c.sourceHandle) return
   const old = replacedEdge(c, edges.value, ports.value)
@@ -618,7 +637,7 @@ function onConnect(c: Connection) {
   const event = events.value[c.source]
   if (prefillPending.has(c.target) && event) {
     prefillPending.delete(c.target)
-    nodes.value = nodes.value.map((n) => (n.id === c.target ? withPrefill(n, options.value?.node_kinds, event) : n))
+    nodes.value = nodes.value.map((n) => (n.id === c.target ? withQuickDefaults(withPrefill(n, options.value?.node_kinds, event), event) : n))
   }
   edges.value = [
     ...edges.value.filter((e) => e !== old),
@@ -1579,7 +1598,7 @@ watch([groupId, userId], () => void load(), { immediate: true })
                   :key="k"
                   type="button"
                   class="bp-palette-item"
-                  :class="`cat-${g.cat}`"
+                  :class="`cat-${CATEGORY[k]}`"
                   :draggable="canAdd()"
                   :disabled="!canAdd()"
                   :title="paletteTitle(k)"
@@ -1864,6 +1883,26 @@ watch([groupId, userId], () => void load(), { immediate: true })
                   :readonly="readonly"
                   @update="(c) => updateNode(selectedNode!.id, { config: c })"
                   @update-inputs="(v) => updateNode(selectedNode!.id, { inputs: v })"
+                />
+                <SwitchInspector
+                  v-else-if="selectedNode.type === 'switch'"
+                  :config="selectedNode.data.config as unknown as SwitchConfig"
+                  :options="options"
+                  :event="selectedEvent"
+                  :scope="scope"
+                  :issues="selectedIssues"
+                  :warnings="selectedWarnings"
+                  :readonly="readonly"
+                  @update="(c) => updateNode(selectedNode!.id, { config: { ...c } })"
+                />
+                <QuickConditionInspector
+                  v-else-if="selectedNode.type === 'quick_condition'"
+                  :config="selectedNode.data.config as QuickConfig"
+                  :options="options"
+                  :event="events[selectedNode.id]"
+                  :issues="selectedIssues"
+                  :readonly="readonly"
+                  @update="(c) => updateNode(selectedNode!.id, { config: c })"
                 />
                 <ConditionInspector
                   v-else-if="selectedNode.type === 'condition'"

@@ -30,6 +30,8 @@ export const CATEGORY: Record<KnownKind, Category> = {
   call_blueprint: 'action',
   decision: 'condition',
   condition: 'condition',
+  switch: 'condition',
+  quick_condition: 'condition',
   delete_message: 'action',
   kick: 'action',
   ban: 'action',
@@ -51,6 +53,8 @@ export const ICON: Record<KnownKind, IconName> = {
   call_blueprint: 'blueprint',
   decision: 'decision',
   condition: 'branch',
+  switch: 'switch',
+  quick_condition: 'filter',
   delete_message: 'trash',
   kick: 'logout',
   ban: 'ban',
@@ -66,7 +70,7 @@ export const ICON: Record<KnownKind, IconName> = {
   stop: 'stop',
 }
 
-export const KIND_ORDER = ['event_source', 'call_blueprint', 'decision', 'condition', ...ACTION_KINDS, 'add_labels', 'kv_read', 'kv_write', 'record_sink', 'stop'] as NodeKind[]
+export const KIND_ORDER = ['event_source', 'call_blueprint', 'quick_condition', 'switch', 'decision', 'condition', ...ACTION_KINDS, 'add_labels', 'kv_read', 'kv_write', 'record_sink', 'stop'] as NodeKind[]
 
 export interface CanvasHost {
   errorCount: (nodeId: string) => number

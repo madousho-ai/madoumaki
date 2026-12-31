@@ -303,6 +303,17 @@ type outStep struct {
 	Stop       string                  `json:"stop,omitempty"`
 	Inputs     map[string]outStepInput `json:"inputs,omitempty"`
 	Call       *outCall                `json:"call,omitempty"`
+	Result     string                  `json:"result,omitempty"`
+	Unmet      []string                `json:"unmet,omitempty"`
+	Branch     string                  `json:"branch,omitempty"`
+	Evals      []outSwitchEval         `json:"evals,omitempty"`
+}
+
+type outSwitchEval struct {
+	Branch string        `json:"branch"`
+	Value  *bool         `json:"value"`
+	Reads  []outRead     `json:"reads"`
+	Error  *outExprIssue `json:"error,omitempty"`
 }
 
 type outKV struct {
@@ -1014,7 +1025,11 @@ func (r *row) step(s records.Step) any {
 		return outUnknownStep{NodeID: s.NodeID, Kind: s.Kind, Name: r.text(s.Name), Status: s.Status}
 	}
 	out := outStep{NodeID: s.NodeID, Kind: s.Kind, Name: r.text(s.Name), StartedAt: s.StartedAt, DurationMS: s.DurationMS,
-		Status: s.Status, Port: s.Port, Error: stepError(s.Error), Stop: s.Stop, Inputs: r.stepInputs(s.Inputs)}
+		Status: s.Status, Port: s.Port, Error: stepError(s.Error), Stop: s.Stop, Inputs: r.stepInputs(s.Inputs),
+		Result: s.Result, Unmet: s.Unmet, Branch: s.Branch}
+	for _, ev := range s.Evals {
+		out.Evals = append(out.Evals, outSwitchEval{Branch: ev.Branch, Value: ev.Value, Reads: r.reads(ev.Reads), Error: exprIssue(ev.Error)})
+	}
 	if d := s.Decision; d != nil {
 		subject, known := "", false
 		if in, ok := s.Inputs[nodes.PortMaterial]; ok {

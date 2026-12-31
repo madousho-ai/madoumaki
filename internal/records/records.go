@@ -257,6 +257,19 @@ type Step struct {
 	Stop       string               `json:"stop,omitempty" enum:"would_stop"`
 	Inputs     map[string]StepInput `json:"inputs,omitempty"`
 	Call       *Call                `json:"call,omitempty"`
+	// Quick condition: "yes" or "no", and the ticked boxes that did not hold.
+	Result string   `json:"result,omitempty" enum:",yes,no"`
+	Unmet  []string `json:"unmet,omitempty"`
+	// Switch: the branch taken ("else" when none held) and each expression evaluated up to it.
+	Branch string       `json:"branch,omitempty"`
+	Evals  []SwitchEval `json:"evals,omitempty"`
+}
+
+type SwitchEval struct {
+	Branch string     `json:"branch"`
+	Value  *bool      `json:"value"`
+	Reads  []Read     `json:"reads"`
+	Error  *ExprIssue `json:"error,omitempty"`
 }
 
 type KVStep struct {
