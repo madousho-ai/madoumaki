@@ -783,3 +783,95 @@ describe('mock check and commit scope (ValidateSet)', () => {
     expect(r.status).toBe(201)
   })
 })
+
+describe('mock import commits and the main blueprint folder', () => {
+  const server = setupServer()
+  beforeEach(async () => {
+    vi.resetModules()
+    const fresh = await import('./handlers')
+    server.resetHandlers(...fresh.buildHandlers())
+  })
+  beforeAll(() => {
+    server.listen()
+  })
+  afterAll(() => {
+    server.close()
+  })
+  const base = `${location.origin}/api/groups/${String(GROUP_ID)}`
+  const send = (path: string, body: object) => fetch(`${base}/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  const FOLDERS = { f1: '反垃圾', f2: '欢迎' }
+  const ad = async () => {
+    const { firstCommit: fc } = await import('./fixtures')
+    const b = fc().blueprints.find((x) => x.key === AD_SUB_KEY)
+    if (!b) throw new Error('no ad sub')
+    const graph = structuredClone(b.graph)
+    graph.nodes = (graph.nodes ?? []).map((n) => (n.id === 'c1' ? { ...n, name: '换了名字' } : n))
+    return { name: b.name, folder: b.folder, graph }
+  }
+  const kindOfHead = async () => ((await (await fetch(`${base}/blueprint-commits?limit=1`)).json()) as { items: { kind: string }[] }).items[0].kind
+
+  it('writes an import commit when any blueprint carries a bundle, replacing included', async () => {
+    const r = await send('blueprint-commits', { base: HEAD_COMMIT_ID, blueprints: { [AD_SUB_KEY]: { ...(await ad()), bundle: { id: 'b9', key: 'kfile01' } } }, deleted: [], folders: FOLDERS, message: '' })
+    expect(r.status).toBe(201)
+    expect(await kindOfHead()).toBe('import')
+  })
+
+  it('writes a normal commit without a bundle', async () => {
+    const r = await send('blueprint-commits', { base: HEAD_COMMIT_ID, blueprints: { [AD_SUB_KEY]: await ad() }, deleted: [], folders: FOLDERS, message: '' })
+    expect(r.status).toBe(201)
+    expect(await kindOfHead()).toBe('normal')
+  })
+
+  it('refuses the main blueprint in a folder, on the main blueprint’s folder', async () => {
+    const { firstCommit: fc } = await import('./fixtures')
+    const main = fc().blueprints.find((b) => b.is_main)
+    if (!main) throw new Error('no main')
+    const body = { base: HEAD_COMMIT_ID, blueprints: { main: { name: main.name, folder: 'f1', graph: main.graph } }, deleted: [], folders: FOLDERS, message: '' }
+    const issues = ((await (await send('blueprint-check', body)).json()) as { blueprints: Record<string, { errors?: { location: string; code: string }[] }> }).blueprints
+    expect(issues.main.errors).toContainEqual({ location: 'folder', code: 'not_applicable' })
+    const r = await send('blueprint-commits', body)
+    expect([r.status, r.headers.get('X-Madoumaki-Reason')]).toEqual([422, 'graph_invalid'])
+  })
+})
+
+describe('mock merge conflict demo carries the bundles back', () => {
+  const server = setupServer()
+  beforeEach(async () => {
+    vi.resetModules()
+    const fresh = await import('./handlers')
+    server.resetHandlers(...fresh.buildHandlers())
+  })
+  beforeAll(() => {
+    server.listen()
+  })
+  afterAll(() => {
+    server.close()
+  })
+  const base = `${location.origin}/api/groups/${String(GROUP_ID)}`
+  const send = (path: string, body: object) => fetch(`${base}/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  const BUNDLE = { id: 'brp1', key: 'kfile01' }
+
+  it('gives the replaced blueprint its bundle back, none to the other, and the next commit is an import', async () => {
+    const { firstCommit: fc } = await import('./fixtures')
+    const ad = fc().blueprints.find((b) => b.key === AD_SUB_KEY)
+    const welcome = fc().blueprints.find((b) => b.key === UNCALLED_SUB_KEY)
+    if (!ad || !welcome) throw new Error('fixtures')
+    const graph = structuredClone(ad.graph)
+    graph.nodes = (graph.nodes ?? []).map((n) => (n.id === 'c1' ? { ...n, name: '换过的' } : n))
+    const r = await send('blueprint-commits', {
+      base: HEAD_COMMIT_ID,
+      blueprints: { [AD_SUB_KEY]: { name: ad.name, folder: ad.folder, graph, bundle: BUNDLE }, [UNCALLED_SUB_KEY]: { name: '新人欢迎词', folder: welcome.folder, graph: welcome.graph } },
+      deleted: [],
+      folders: { f1: '反垃圾', f2: '欢迎' },
+      message: MERGE_DEMO_NAMES.conflict,
+    })
+    expect(r.status).toBe(409)
+    const { workspace } = (await r.json()) as MergeConflictError
+    expect(workspace.blueprints[AD_SUB_KEY].bundle).toEqual(BUNDLE)
+    expect(workspace.blueprints[UNCALLED_SUB_KEY].bundle).toBeUndefined()
+    const next = await send('blueprint-commits', { ...workspace, message: '处理完冲突' })
+    expect(next.status).toBe(201)
+    const history = (await (await fetch(`${base}/blueprint-commits?limit=1`)).json()) as { items: { kind: string }[] }
+    expect(history.items[0].kind).toBe('import')
+  })
+})

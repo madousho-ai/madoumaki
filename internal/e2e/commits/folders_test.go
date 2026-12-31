@@ -325,3 +325,33 @@ func TestT135_DeletingAFolderASentBlueprintStillNamesIsRejected(t *testing.T) {
 	_, in := f.listedFolders(t)
 	testutil.Eq(t, "blueprint folders", in, map[string]string{"main": "-", folderAdKey: "-", folderWelKey: "-"})
 }
+
+// 用户裁定「主蓝图不能放进文件夹」: the check reports not_applicable at folder on the main blueprint, the
+// commit is 422 graph_invalid with the same error and writes nothing; the sub blueprint in the same folder
+// has no error. Control: with the main blueprint out of the folder the same workspace commits, and the
+// folder table goes with it.
+func TestTheMainBlueprintCannotBeInAFolder(t *testing.T) {
+	t.Parallel()
+	f := start(t, nil)
+	gid := f.Group.ID
+	c1 := f.commitMain(t, nil, recordChain())
+	f.Clock.Set(t0.Add(time.Minute))
+	before := f.CommitState(t, gid)
+	g2 := bp.Chain(bp.Message, bp.Record().Ref("r2"))
+	ws := bp.Body(&c1).WithFolder("f1", "反垃圾").WithSub(inFolder(folderAd(), "f1"))
+	inF1 := ws.WithBlueprint("main", bp.WorkspaceBlueprint{Name: "主蓝图", Folder: new("f1"), Graph: g2})
+
+	var check checkResult
+	f.Owner.Post(t, f.path("blueprint-check"), inF1).MustStatus(t, http.StatusOK).JSON(t, &check)
+	testutil.Eq(t, "check errors", errorsByKey(check.Blueprints), map[string][]problem{"main": {{"folder", "not_applicable"}}})
+	var body graphInvalidBody
+	f.commit(t, f.Owner, inF1, "").MustReason(t, http.StatusUnprocessableEntity, "graph_invalid").JSON(t, &body)
+	testutil.Eq(t, "commit errors", errorsByKey(body.Issues), map[string][]problem{"main": {{"folder", "not_applicable"}}})
+	testutil.Eq(t, "nothing written", f.CommitState(t, gid), before)
+
+	r := f.mustCommit(t, f.Owner, ws.WithMain(g2), "")
+	testutil.Eq(t, "head", f.HeadCommitID(t, gid), r.Commit.ID)
+	testutil.Eq(t, "commit 2 folders", f.commitFolders(t, r.Commit.ID), []folderItem{{Key: "f1", Name: "反垃圾"}})
+	_, in := f.listedFolders(t)
+	testutil.Eq(t, "blueprint folders", in, map[string]string{"main": "-", folderAdKey: "f1"})
+}

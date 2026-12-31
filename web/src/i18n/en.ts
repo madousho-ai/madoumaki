@@ -2906,7 +2906,7 @@ const en: Widen<typeof zhCN> = {
     invalid_chars: 'Contains characters that are not allowed',
     duplicate: 'Duplicate',
     out_of_range: 'Out of the allowed range',
-    not_applicable: 'Not used by this event kind',
+    not_applicable: 'Not applicable here, such as a field this event kind does not have, or a folder on the main blueprint',
     not_object: 'Not a JSON object',
     unknown_value: 'Not one of the allowed values',
     material_mismatch: 'This material does not match the event source\'s event kind',

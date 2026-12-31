@@ -350,7 +350,9 @@ describe('importing the same bundle again', () => {
     const r = imported(ws, bundle, { folder: NONE, imported: BEFORE, again: 'replace', random: draws(['x']) })
     expect(r.replaced).toEqual(['k3f9a2'])
     expect(r.keys).toEqual({ kb00001a: 'k3f9a2', kb00002b: 'kxxxxxxx' })
-    expect(ws.view.k3f9a2).toEqual({ ...COMMITTED.k3f9a2, graph: G_AD })
+    // 名字、文件夹、简介不动；带上 bundle，这次提交才算导入
+    expect(ws.view.k3f9a2).toEqual({ ...COMMITTED.k3f9a2, graph: G_AD, bundle: source('kb00001a') })
+    expect(ws.toBody().blueprints.k3f9a2.bundle).toEqual(source('kb00001a'))
     expect(ws.view.kxxxxxxx).toEqual({ name: 'Welcome', folder: null, description: '欢迎新人', bundle: source('kb00002b'), graph: G_WELCOME })
     expect(ws.view.main).toEqual(COMMITTED.main)
     expect([r.placing, S.activeImport(12)]).toEqual([false, null])

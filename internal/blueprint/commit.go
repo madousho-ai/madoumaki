@@ -171,7 +171,7 @@ func (s *Service) candidate(ctx context.Context, groupID int64, req WorkspaceBod
 	if res.HasErrors() {
 		return nil, &OpError{Reason: ReasonGraphInvalid, Issues: &res}
 	}
-	return &candidate{head: h, set: set, base: base, off: off, check: res, rows: newRows(req), mine: mine}, nil
+	return &candidate{head: h, set: set, base: base, off: off, check: res, rows: newRows(req), mine: mine, kind: requestKind(req)}, nil
 }
 
 func stripChanged(set Set) (Set, error) {
@@ -229,16 +229,19 @@ func (s *Service) merge(ctx context.Context, groupID, h int64, base *loadedCommi
 // workspace on the head, my value at each conflict.
 func (m *mergeState) err(set Set, res Result, req WorkspaceBody) error {
 	ws := restoreWorkspace(set, m.head.set, m.head.set.Base)
-	// A blueprint the head does not have yet keeps the description and bundle it was sent with:
-	// they only take effect when the resubmitted commit creates its row.
+	// The bundle goes back on every blueprint it was sent with, so the resubmitted commit is still an
+	// import. The description only takes effect when a commit creates the row, so only a blueprint the
+	// head does not have yet keeps it.
 	for k, b := range ws.Blueprints {
-		if _, inHead := m.head.set.Blueprints[k]; inHead {
+		sent, ok := req.Blueprints[k]
+		if !ok {
 			continue
 		}
-		if sent, ok := req.Blueprints[k]; ok {
-			b.Description, b.Bundle = sent.Description, sent.Bundle
-			ws.Blueprints[k] = b
+		b.Bundle = sent.Bundle
+		if _, inHead := m.head.set.Blueprints[k]; !inHead {
+			b.Description = sent.Description
 		}
+		ws.Blueprints[k] = b
 	}
 	for k, b := range set.Blueprints {
 		if hb, ok := m.head.set.Blueprints[k]; ok {
@@ -475,6 +478,17 @@ func (s *Service) sameAsVersion(ctx context.Context, tx *gorm.DB, groupID int64,
 type newRow struct {
 	Description string
 	Bundle      *BundleRef
+}
+
+// requestKind marks a commit carrying any bundle as an import, an existing blueprint replaced by one
+// included: the history tells imports apart by kind alone, while bundle_id is only kept on new rows.
+func requestKind(req WorkspaceBody) string {
+	for _, b := range req.Blueprints {
+		if b.Bundle != nil {
+			return store.CommitKindImport
+		}
+	}
+	return ""
 }
 
 func newRows(req WorkspaceBody) map[string]newRow {

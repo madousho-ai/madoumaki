@@ -181,7 +181,8 @@ export function importBundle(ws: Ws, bundle: Bundle, opts: ImportOptions): { res
     const key = keys[b.key]
     const graph = rekey(b.graph, keys)
     if (replacing.has(b.key)) {
-      ws.setBlueprint(key, { graph })
+      // 带上 bundle 才让这次提交算导入；名字、文件夹、简介是用户的，不动
+      ws.setBlueprint(key, { graph, bundle: { id: bundle.id, key: b.key } })
       replaced.push(key)
     } else {
       const name = freeName(b.name, names).name

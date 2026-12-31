@@ -1751,4 +1751,59 @@ describe('workspace: where an imported sub blueprint came from', () => {
     expect([ws.base, ws.view.kimp0001.bundle]).toEqual([42, SOURCE])
     expect(ws.toBody().blueprints.kimp0001).toEqual(SENT)
   })
+
+  // 「替换」：已提交过的 k3f9a2 换了图并带上 bundle，提交遇 409；head 42 里也有这张
+  describe('a replaced sub blueprint through a 409', () => {
+    const MERGED_AD = { name: '广告检测2', folder: 'f2', graph: REPLY_GRAPH }
+    const conflictBody = (carried: boolean): MergeConflictError => ({
+      title: 'Conflict',
+      status: 409,
+      detail: 'conflict',
+      head: { id: 42, by: { id: 4, name: '李四' }, at: '2026-12-31T08:00:00Z' },
+      workspace: {
+        base: 42,
+        blueprints: { k3f9a2: { ...MERGED_AD, ...(carried ? { bundle: SOURCE } : {}) }, k77xq1: { name: '关键词回复3', folder: null, graph: REPLY_GRAPH } },
+        deleted: [],
+        folders: { f1: '反垃圾', f2: '欢迎' },
+      },
+      conflicts: [{ id: 'c1', kind: 'value', blueprint: 'k3f9a2', path: 'name', base: '广告检测', theirs: '广告检测2', mine: '广告检测2', by: { id: 4, name: '李四' } }],
+      issues: {},
+      renamed: [],
+    })
+    async function replacedThenConflicted(carried: boolean): Promise<Ws> {
+      const ws = await loaded()
+      ws.setBlueprint('k3f9a2', { graph: REPLY_GRAPH, bundle: SOURCE })
+      ws.setBlueprint('k77xq1', { name: '关键词回复3' })
+      await merging(ws).adoptMerge(conflictBody(carried))
+      return ws
+    }
+
+    it('keeps the bundle the server carries back, adds none to the one sent without it, and keeps both after the conflict is handled', async () => {
+      const ws = await replacedThenConflicted(true)
+      expect(ws.toBody().blueprints).toEqual({ k3f9a2: { ...MERGED_AD, bundle: SOURCE }, k77xq1: { name: '关键词回复3', folder: null, graph: REPLY_GRAPH } })
+      merging(ws).resolveConflict('c1')
+      expect(ws.toBody().blueprints.k3f9a2).toEqual({ ...MERGED_AD, bundle: SOURCE })
+      ws.setBlueprint('k3f9a2', { name: '广告检测4' })
+      expect(ws.toBody().blueprints.k3f9a2).toEqual({ ...MERGED_AD, name: '广告检测4', bundle: SOURCE })
+    })
+
+    it('puts the bundle back from what it sent when the server leaves it off a blueprint the head has', async () => {
+      const ws = await replacedThenConflicted(false)
+      expect(ws.toBody().blueprints.k3f9a2).toEqual({ ...MERGED_AD, bundle: SOURCE })
+      expect(ws.toBody().blueprints.k77xq1).toEqual({ name: '关键词回复3', folder: null, graph: REPLY_GRAPH })
+    })
+
+    it('drops it with the change once the blueprint is set back to the head', async () => {
+      const ws = await replacedThenConflicted(true)
+      ws.setGraph('k3f9a2', AD_GRAPH)
+      expect('k3f9a2' in ws.toBody().blueprints).toBe(false)
+    })
+
+    it('sends no bundle after the commit went through', async () => {
+      const ws = await replacedThenConflicted(true)
+      merging(ws).resolveConflict('c1')
+      await ws.adoptCommit(REF42)
+      expect(ws.toBody().blueprints).toEqual({})
+    })
+  })
 })

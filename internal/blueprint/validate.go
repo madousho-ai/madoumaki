@@ -218,7 +218,9 @@ func metaIssues(c *graphCheck, s Set, b SetBlueprint) {
 	if code := ValidName(b.Name); code != "" {
 		c.add("name", code)
 	}
-	if b.Folder != "" {
+	if c.main && b.Folder != "" {
+		c.add("folder", nodes.CodeNotApplicable)
+	} else if b.Folder != "" {
 		if _, ok := s.Folders[b.Folder]; !ok {
 			c.add("folder", CodeFolderMissing)
 		}

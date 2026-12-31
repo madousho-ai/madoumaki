@@ -2902,7 +2902,7 @@ export default {
     invalid_chars: '含有不允许的字符',
     duplicate: '重复了',
     out_of_range: '超出允许的范围',
-    not_applicable: '这个事件种类用不上这个字段',
+    not_applicable: '这里用不上这一项，比如这种事件没有它、主蓝图不能放进文件夹',
     not_object: '不是一个 JSON 对象',
     unknown_value: '不是可选的值',
     material_mismatch: '这块材料和消息源的事件种类对不上',

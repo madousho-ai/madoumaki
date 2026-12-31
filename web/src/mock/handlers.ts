@@ -389,9 +389,10 @@ function checkSet(set: Resolved, folders: Record<string, string>, changed: reado
   const out: Record<string, BlueprintIssues> = Object.fromEntries([...set].filter(([k]) => full(k)).map(([k, b]) => [k, checkGraph(b.graph, b.main, set)]))
   const meta = (k: string): BlueprintIssues => (out[k] ??= { errors: [], warnings: [], node_events: {}, scope: {} })
   // 没发来的蓝图，后端解析时已经把它们从不存在的文件夹里挪出来了
-  for (const [k, b] of set) if (full(k) && b.folder !== null && !(b.folder in folders)) out[k].errors = [...(out[k].errors ?? []), { location: 'folder', code: 'folder_missing' }]
+  for (const [k, b] of set) if (full(k) && !b.main && b.folder !== null && !(b.folder in folders)) out[k].errors = [...(out[k].errors ?? []), { location: 'folder', code: 'folder_missing' }]
   for (const [k, ps] of nameProblems(set)) meta(k).errors = [...(meta(k).errors ?? []), ...ps]
   if ('main' in out) out.main.errors = [...(out.main.errors ?? []), ...folderProblems(folders)]
+  if (set.get('main')?.folder) meta('main').errors = [...(meta('main').errors ?? []), { location: 'folder', code: 'not_applicable' }]
   const called = calledKeys(set)
   for (const k of changed) if (k in out && !set.get(k)?.main && !called.has(k)) out[k].warnings = [...(out[k].warnings ?? []), { location: 'graph', code: 'uncalled' }]
   const subs = [...set.values()].filter((b) => !b.main).length
@@ -791,7 +792,8 @@ function handlerParts() {
         blueprints,
         folders,
         parent: head?.ref.id ?? null,
-        kind: 'normal',
+        // 后端：请求里任何一张带 bundle 就算导入，不管它是新建还是替换
+        kind: Object.values(body.blueprints).some((b) => b.bundle) ? 'import' : 'normal',
         message: body.message ?? '',
         restored_from: null,
       }

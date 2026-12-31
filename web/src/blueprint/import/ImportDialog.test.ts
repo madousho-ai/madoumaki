@@ -385,7 +385,7 @@ describe('importing the same bundle again', () => {
     expect(has(w, 'import-folder')).toBe(false)
     await submit(w)
     expect(subKeys(ws)).toEqual(['k3f9a2'])
-    expect(ws.view.k3f9a2).toEqual({ ...COMMITTED.k3f9a2, graph: G_AD })
+    expect(ws.view.k3f9a2).toEqual({ ...COMMITTED.k3f9a2, graph: G_AD, bundle: { id: ID, key: SUBS.blueprints![0].key } })
   })
 })
 

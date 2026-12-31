@@ -405,6 +405,57 @@ func TestValidateSetAcceptsABlueprintInAnExistingFolder(t *testing.T) {
 	assertIssues(t, "k3f9a2 folder_missing", issuesWithCode(res, "k3f9a2", "folder_missing"), []issue{})
 }
 
+// 用户裁定: the main blueprint cannot be put in a folder; the error is not_applicable at folder, in the
+// main blueprint's result.
+func TestValidateSetRejectsTheMainBlueprintInAnExistingFolder(t *testing.T) {
+	s := mainSet(mainGraph(nil))
+	s.Folders = map[string]string{"f1": "反垃圾"}
+	s.Blueprints["main"] = SetBlueprint{Name: "主蓝图", Folder: "f1", Graph: mainGraph(nil)}
+
+	res := validateSet(s)
+
+	assertIssues(t, "main issues", issuesOf(res, "main"), []issue{{sevError, "folder", "not_applicable"}})
+	if got := keysWithIssues(res); !slices.Equal(got, []string{"main"}) {
+		t.Fatalf("blueprints with issues = %v, want [main]", got)
+	}
+}
+
+// What else a folder that does not exist adds is the implementation's; not_applicable is there.
+func TestValidateSetRejectsTheMainBlueprintInAFolderThatDoesNotExist(t *testing.T) {
+	s := mainSet(mainGraph(nil))
+	s.Blueprints["main"] = SetBlueprint{Name: "主蓝图", Folder: "f9", Graph: mainGraph(nil)}
+
+	res := validateSet(s)
+
+	assertIssues(t, "main not_applicable", issuesWithCode(res, "main", "not_applicable"), []issue{{sevError, "folder", "not_applicable"}})
+}
+
+// Control: the main blueprint in no folder, with a sub blueprint in a folder, has nothing to report.
+func TestValidateSetAcceptsTheMainBlueprintInNoFolder(t *testing.T) {
+	s := mainSet(mainGraph(nil))
+	s.Folders = map[string]string{"f1": "反垃圾"}
+	s.Blueprints["k3f9a2"] = SetBlueprint{Name: "广告检测", Folder: "f1", Graph: subGraph()}
+
+	res := validateSet(s)
+
+	assertIssues(t, "main issues", issuesOf(res, "main"), []issue{})
+	assertIssues(t, "k3f9a2 errors", errorsOf(res, "k3f9a2"), []issue{})
+}
+
+// The rule is the main blueprint's alone: a sub blueprint in the very folder the main blueprint is refused
+// is fine.
+func TestValidateSetAcceptsASubBlueprintInTheFolderTheMainBlueprintIsRefused(t *testing.T) {
+	s := mainSet(mainGraph(nil))
+	s.Folders = map[string]string{"f1": "反垃圾"}
+	s.Blueprints["main"] = SetBlueprint{Name: "主蓝图", Folder: "f1", Graph: mainGraph(nil)}
+	s.Blueprints["k3f9a2"] = SetBlueprint{Name: "广告检测", Folder: "f1", Graph: subGraph()}
+
+	res := validateSet(s)
+
+	assertIssues(t, "main issues", issuesOf(res, "main"), []issue{{sevError, "folder", "not_applicable"}})
+	assertIssues(t, "k3f9a2 errors", errorsOf(res, "k3f9a2"), []issue{})
+}
+
 func TestValidateSetGroupsIssuesByBlueprintKey(t *testing.T) {
 	ns, es := deleteChain(2)
 	ns[1].Ref = "evt"

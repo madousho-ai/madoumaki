@@ -108,7 +108,8 @@ function conflictDemo(head: fx.MockCommit, main: CommittedBlueprint, body: Works
   const workspace: WorkspaceBody = {
     base: commit.ref.id,
     blueprints: {
-      ...Object.fromEntries(Object.entries(body.blueprints).filter(([k]) => k !== 'main' && !blueprints.some((b) => b.key === k))),
+      // Bob 没动过的蓝图（比如广告检测），我这边改的照样留着；Bob 新建的 kbob001 不让我同名的键盖掉
+      ...Object.fromEntries(Object.entries(body.blueprints).filter(([k]) => k !== 'main' && k !== bobSub.key)),
       main: { name: main.name, folder: main.folder, graph: mine },
       [fx.UNCALLED_SUB_KEY]: { ...asBody(welcome), name: '新人欢迎词', description: '' },
       [fx.BROKEN_SUB_KEY]: { ...asBody(broken), description: '', graph: repaired(broken.graph) },
@@ -116,6 +117,11 @@ function conflictDemo(head: fx.MockCommit, main: CommittedBlueprint, body: Works
     },
     deleted: [],
     folders: Object.fromEntries(folders.map((f) => [f.key, f.key === f1.key ? '反广告' : f.name])),
+  }
+  // 后端：请求里带了 bundle 的蓝图，只要还在返回的工作区里，原样带回；没带的不加
+  for (const [k, b] of Object.entries(workspace.blueprints)) {
+    const sent = body.blueprints[k] as WorkspaceBlueprintBody | undefined
+    if (sent?.bundle) b.bundle = clone(sent.bundle)
   }
   let n = 0
   const id = () => `c${String(++n)}`

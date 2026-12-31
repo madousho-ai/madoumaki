@@ -354,7 +354,9 @@ export const useWorkspaceStore = defineStore('blueprint-workspace', {
       if (!cur && !patch.graph && !this.options) throw new Error('blueprint options not loaded')
       const next = { ...(cur ?? { name: '', folder: null, graph: { schema: this.options?.schema_version ?? 0, nodes: [], edges: [] } }), ...clone(patch) }
       const base = this.committed[key] as WorkspaceBlueprint | undefined
-      if (base && same(next, base)) {
+      // bundle 不是内容：改回到和提交一样（比如冲突里照着别人的改回去）就不再是改动，bundle 跟着扔掉
+      const { bundle: _bundle, ...content } = next
+      if (base && same(content, base)) {
         // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
         delete this.blueprints[key]
       } else this.blueprints[key] = next
@@ -485,15 +487,15 @@ export const useWorkspaceStore = defineStore('blueprint-workspace', {
       this.head = detail.commit
       this.committed = c.blueprints
       this.committedFolders = c.folders
-      // 合并结果里新建的蓝图可能不带简介和 bundle（它们只在建蓝图那次提交里用）：从合并前的工作区补回来，
-      // 否则再导入同一个文件时认不出以前导入过
+      // 服务器会把请求里带的 bundle 原样带回；旧服务器只给 head 没有的蓝图带。没带回的从合并前的工作区（就是发出去的请求）补，
+      // 否则替换遇冲突后再提交就成了 normal。简介只在建蓝图那次提交里用，只给 head 没有的补
       const before = this.blueprints
       this.blueprints = clone(body.workspace.blueprints)
       for (const [k, b] of Object.entries(this.blueprints)) {
         const old = before[k] as WorkspaceBlueprint | undefined
-        if (!old || k in c.blueprints) continue
+        if (!old) continue
         if (b.bundle === undefined && old.bundle) b.bundle = clone(old.bundle)
-        if (b.description === undefined && old.description !== undefined) b.description = old.description
+        if (!(k in c.blueprints) && b.description === undefined && old.description !== undefined) b.description = old.description
       }
       this.deleted = [...(body.workspace.deleted ?? [])]
       this.folders = clone(body.workspace.folders)
