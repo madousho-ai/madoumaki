@@ -4,14 +4,17 @@ package data_test
 
 import (
 	"net/http"
+	"strconv"
 	"testing"
 
 	"github.com/madousho-ai/madoumaki/internal/store"
 	"github.com/madousho-ai/madoumaki/internal/testutil"
+	"github.com/madousho-ai/madoumaki/internal/testutil/bp"
 )
 
 // cloneRecords copies the group's only record n times; a real trace makes the copies readable
-// everywhere records are, and inserting them is far faster than running the pipeline n times.
+// everywhere records are, and inserting them is far faster than running the pipeline n times. Each
+// copy gets its own task ID, as a group has at most one record per task.
 func (e *env) cloneRecords(t *testing.T, groupID int64, n int) {
 	t.Helper()
 	var src store.ExecutionRecord
@@ -22,12 +25,15 @@ func (e *env) cloneRecords(t *testing.T, groupID int64, n int) {
 	for i := range rows {
 		r := src
 		r.ID = 0
+		r.TaskID = cloneTask(src.TaskID, i)
 		rows[i] = r
 	}
-	if err := e.DB.Omit("Group", "Version").CreateInBatches(&rows, 200).Error; err != nil {
+	if err := e.DB.Omit("Group", "Commit").CreateInBatches(&rows, 200).Error; err != nil {
 		t.Fatal(err)
 	}
 }
+
+func cloneTask(task string, i int) string { return task + "-clone-" + strconv.Itoa(i) }
 
 type deleted struct {
 	Deleted   int   `json:"deleted"`
@@ -48,7 +54,7 @@ func (e *env) maxRecordID(t *testing.T, groupID int64) int64 {
 func TestDATA3_ManualDelete(t *testing.T) {
 	t.Parallel()
 	e := start(t, testutil.AppOptions{}, testutil.GroupOptions{Members: []int64{20}})
-	e.EnableBlueprint(t, e.Owner, e.G.ID, "rec", chainRecord())
+	bp.CommitMain(t, e, e.G.ID, e.Owner.TelegramID, chainRecord())
 	e.send(t, 20, "第一条", 1)
 	e.cloneRecords(t, e.G.ID, 599)
 	maxID := e.maxRecordID(t, e.G.ID)
@@ -72,7 +78,7 @@ func TestDATA3_ManualDelete(t *testing.T) {
 	}
 
 	b := e.ServeGroup(t, testutil.GroupOptions{Owner: e.G.Owner, Members: []int64{20}})
-	e.EnableBlueprint(t, e.Owner, b.ID, "rec", chainRecord())
+	bp.CommitMain(t, e, b.ID, e.Owner.TelegramID, chainRecord())
 	e.TG.PushGroupText(b.ChatID, 20, "乙群的")
 	bRec := e.WaitRecords(t, b.ID, 1, recordWait)[0]
 	cross := testutil.Do[deleted](t, e.Owner, http.MethodPost, del, map[string]any{"ids": []int64{bRec.ID}}, http.StatusOK)

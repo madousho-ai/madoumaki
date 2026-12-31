@@ -66,7 +66,7 @@ func TestSVC8_TokenInvalidThenReplaced(t *testing.T) {
 	if !sb.Serving || sb.NotServingReason != nil {
 		t.Fatalf("after the new token serving=%v reason=%s, want true/<nil>", sb.Serving, str(sb.NotServingReason))
 	}
-	env.EnableBlueprint(t, s.Owner, g.ID, "rec", bp.Chain(bp.Message, bp.Record()))
+	bp.CommitMain(t, env, g.ID, s.Owner.TelegramID, bp.Chain(bp.Message, bp.Record()))
 	env.TG.PushGroupText(g.ChatID, 500, "back")
 	rs := env.WaitRecords(t, g.ID, 1, wait)
 	if i64(rs[0].BotID) != x.ID {
@@ -85,7 +85,7 @@ func TestSVC8_TokenInvalidOnAction(t *testing.T) {
 	env := testutil.StartApp(t, testutil.AppOptions{})
 	s := serveWithUserBot(t, env, 7018, testutil.GroupOptions{Members: []int64{500}})
 	g, x := s.G, s.X
-	env.EnableBlueprint(t, s.Owner, g.ID, "del", bp.Chain(bp.Message, bp.Delete(), bp.Record()))
+	bp.CommitMain(t, env, g.ID, s.Owner.TelegramID, bp.Chain(bp.Message, bp.Delete(), bp.Record()))
 
 	env.TG.FailToken(x.Token, "deleteMessage", 5, 401)
 	env.TG.PushGroupText(g.ChatID, 500, "spam")

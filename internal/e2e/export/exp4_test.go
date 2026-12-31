@@ -13,6 +13,7 @@ import (
 
 	"github.com/go-telegram/bot/models"
 
+	"github.com/madousho-ai/madoumaki/internal/nodes"
 	"github.com/madousho-ai/madoumaki/internal/testutil"
 	"github.com/madousho-ai/madoumaki/internal/testutil/bp"
 	"github.com/madousho-ai/madoumaki/internal/testutil/fakellm"
@@ -45,7 +46,7 @@ func TestEXP4_FullRedaction(t *testing.T) {
 		"personal_channel": false, "image_storage": true}).MustStatus(t, http.StatusOK)
 	upID, presetID := e.PlatformUpstream(t, "up", fakellm.ProtocolJev, llm.JevURL(), fakellm.Key, "jev-latest")
 	root.Patch(t, "/api/root/llm-upstreams/"+strconv.FormatInt(upID, 10), map[string]any{"allow_images": true}).MustStatus(t, http.StatusOK)
-	e.EnableBlueprint(t, e.Owner, e.G.ID, "img", bp.ChainFrom(bp.MessageSource().Set("images", true).Set("sender_profile", true),
+	bp.CommitMain(t, e, e.G.ID, e.Owner.TelegramID, bp.ChainFrom(bp.MessageSource().Enrich(nodes.EnrichImages),
 		bp.Decision(bp.Platform(upID, presetID), bp.YesNo("spam", "垃圾?")),
 		bp.Record().Set("image_storage", "stored")))
 

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/madousho-ai/madoumaki/internal/enrich"
+	"github.com/madousho-ai/madoumaki/internal/nodes"
 	"github.com/madousho-ai/madoumaki/internal/records"
 	"github.com/madousho-ai/madoumaki/internal/testutil"
 	"github.com/madousho-ai/madoumaki/internal/testutil/bp"
@@ -17,8 +18,11 @@ import (
 func (f *fixture) referencesBlueprint(t *testing.T, pages bool) {
 	t.Helper()
 	f.setGrants(t, grantSet{References: true, PublicPages: pages})
-	src := bp.MessageSource().Set("references", true).Set("public_pages", pages).Set("sender_profile", false)
-	f.EnableBlueprint(t, f.owner, f.g.ID, "refs", bp.ChainFrom(src, f.decision(), bp.Record()))
+	src := bp.MessageSource().Enrich(nodes.EnrichReferences)
+	if pages {
+		src = src.Enrich(nodes.EnrichPublicPages)
+	}
+	bp.CommitMain(t, f, f.g.ID, f.owner.TelegramID, bp.ChainFrom(src, f.decision(), bp.Record()))
 }
 
 // MAT-3: a mention written with a full-width ＠ is looked up, its title and description reach the

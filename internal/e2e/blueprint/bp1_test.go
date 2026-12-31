@@ -15,7 +15,7 @@ import (
 func TestBP1_MainChain(t *testing.T) {
 	t.Parallel()
 	f := start(t, func(s *setup) { s.group.ChatID = -1001234567890 })
-	bpID := f.enable(t, "主链路", bp.Chain(bp.Message, f.money().Name("金钱"), bp.Record().Name("记录")))
+	commitID := bp.CommitMain(t, f, f.Group.ID, ownerID, bp.Chain(bp.Message, f.money().Name("金钱"), bp.Record().Name("记录"))).Commit
 
 	msgID := f.say(user(memberID, "Dee"), "加我赚钱")
 	f.WaitRecords(t, f.Group.ID, 1, waitFor)
@@ -27,7 +27,7 @@ func TestBP1_MainChain(t *testing.T) {
 	}
 	it := page.Items[0]
 	link := "https://t.me/c/1234567890/" + itoa(msgID)
-	if it.Event != "message" || it.Trigger != "auto" || it.Edited || it.BlueprintID != bpID || it.Version != 1 {
+	if it.Event != "message" || it.Trigger != "auto" || it.Edited || it.CommitID != commitID {
 		t.Fatalf("record item %+v", it)
 	}
 	if it.Summary.Excerpt != "加我赚钱" || it.Summary.Link == nil || *it.Summary.Link != link {
@@ -39,6 +39,9 @@ func TestBP1_MainChain(t *testing.T) {
 	}
 
 	d := f.record(t, it.ID)
+	if d.Trace.Commit == nil || *d.Trace.Commit != commitID || d.Trace.Main.Blueprint.Key != "main" {
+		t.Fatalf("trace commit %v main blueprint key %q, want %d and main", deref(d.Trace.Commit), d.Trace.Main.Blueprint.Key, commitID)
+	}
 	if got, want := stepKinds(d.Trace), []string{"event_source", "decision", "record_sink"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("step kinds %v, want %v", got, want)
 	}
@@ -50,7 +53,7 @@ func TestBP1_MainChain(t *testing.T) {
 	if err := f.DB.Where("group_id = ?", f.Group.ID).Find(&usage).Error; err != nil {
 		t.Fatal(err)
 	}
-	if len(usage) != 1 || usage[0].TaskRef == nil || *usage[0].TaskRef != d.Trace.TaskID || d.Trace.TaskID == "" {
-		t.Fatalf("usage rows %+v, want one with task_ref %q", usage, d.Trace.TaskID)
+	if len(usage) != 1 || usage[0].TaskRef == nil || *usage[0].TaskRef != d.Trace.Task || d.Trace.Task == "" {
+		t.Fatalf("usage rows %+v, want one with task_ref %q", usage, d.Trace.Task)
 	}
 }

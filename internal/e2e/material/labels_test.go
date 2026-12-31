@@ -16,13 +16,15 @@ import (
 func TestMAT7_LabelsCapAndFilter(t *testing.T) {
 	t.Parallel()
 	f := start(t, nil)
-	f.EnableBlueprint(t, f.owner, f.g.ID, "many", bp.Chain(bp.Message,
-		bp.Condition(`src.message.text == "many"`),
+	// The three blueprints, one per text, are three branches of one line.
+	bp.CommitMain(t, f, f.g.ID, f.owner.TelegramID, bp.Chain(bp.Message,
+		bp.Condition(`evt.message.text == "many"`).Else(
+			bp.Condition(`evt.message.text == "b"`).Else(
+				bp.Condition(`evt.message.text == "c"`), bp.AddLabels("c"), bp.Record()),
+			bp.AddLabels("b"), bp.Record()),
 		bp.AddLabels("l01", "l02", "l03", "l04", "l05", "l06").Ref("la"),
 		bp.AddLabels("l07", "l08", "l09", "l10", "l11", "l12").Ref("lb"),
 		bp.Record()))
-	f.EnableBlueprint(t, f.owner, f.g.ID, "onlyb", bp.Chain(bp.Message, bp.Condition(`src.message.text == "b"`), bp.AddLabels("b"), bp.Record()))
-	f.EnableBlueprint(t, f.owner, f.g.ID, "onlyc", bp.Chain(bp.Message, bp.Condition(`src.message.text == "c"`), bp.AddLabels("c"), bp.Record()))
 
 	f.pushText("many")
 	rec := f.record(t, 1)

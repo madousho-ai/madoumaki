@@ -17,7 +17,6 @@ import (
 
 	"github.com/go-telegram/bot/models"
 
-	"github.com/madousho-ai/madoumaki/internal/blueprint"
 	"github.com/madousho-ai/madoumaki/internal/records"
 	"github.com/madousho-ai/madoumaki/internal/store"
 	"github.com/madousho-ai/madoumaki/internal/testutil"
@@ -82,15 +81,39 @@ func (f *fixture) money() bp.Node {
 	return bp.Decision(f.upstream(), bp.YesNo("money", "是否包含金钱相关内容"))
 }
 
-func (f *fixture) enable(t *testing.T, name string, g blueprint.Graph) int64 {
-	t.Helper()
-	return f.EnableBlueprint(t, f.Owner, f.Group.ID, name, g)
-}
-
 func (f *fixture) path(rest ...string) string { return testutil.GroupPath(f.Group.ID, rest...) }
 
 func bpPath(f *fixture, id int64, rest ...string) string {
 	return f.path(append([]string{"blueprints", strconv.FormatInt(id, 10)}, rest...)...)
+}
+
+type blueprintList struct {
+	Head *struct {
+		ID int64 `json:"id"`
+	} `json:"head"`
+	Blueprints []struct {
+		ID     int64  `json:"id"`
+		Key    string `json:"key"`
+		IsMain bool   `json:"is_main"`
+	} `json:"blueprints"`
+}
+
+func (f *fixture) list(t *testing.T) blueprintList {
+	t.Helper()
+	return listOf(t, f.Owner, f.Group.ID)
+}
+
+func listOf(t *testing.T, c *testutil.Client, groupID int64) blueprintList {
+	t.Helper()
+	return testutil.Do[blueprintList](t, c, http.MethodGet, testutil.GroupPath(groupID, "blueprints"), nil, http.StatusOK)
+}
+
+// debug turns debug mode on for the main blueprint and returns its ID.
+func (f *fixture) debug(t *testing.T) int64 {
+	t.Helper()
+	id := bp.MainID(t, f, f.Group.ID)
+	f.Owner.Patch(t, bpPath(f, id), map[string]any{"debug": true}).MustStatus(t, http.StatusOK)
+	return id
 }
 
 var msgSeq atomic.Int64
@@ -110,14 +133,13 @@ func (f *fixture) say(from *models.User, text string) int {
 }
 
 type recordItem struct {
-	ID          int64           `json:"id"`
-	BlueprintID int64           `json:"blueprint_id"`
-	Version     int             `json:"version"`
-	Event       string          `json:"event"`
-	Trigger     string          `json:"trigger"`
-	Edited      bool            `json:"edited"`
-	Labels      []string        `json:"labels"`
-	Summary     records.Summary `json:"summary"`
+	ID       int64           `json:"id"`
+	CommitID int64           `json:"commit_id"`
+	Event    string          `json:"event"`
+	Trigger  string          `json:"trigger"`
+	Edited   bool            `json:"edited"`
+	Labels   []string        `json:"labels"`
+	Summary  records.Summary `json:"summary"`
 }
 
 type recordPage struct {
@@ -128,8 +150,7 @@ type recordPage struct {
 type recordDetail struct {
 	recordItem
 
-	Trace records.Trace   `json:"trace"`
-	Graph blueprint.Graph `json:"graph"`
+	Trace records.Trace `json:"trace"`
 }
 
 type tracePage struct {
@@ -138,8 +159,7 @@ type tracePage struct {
 }
 
 type traceDetail struct {
-	Trace records.Trace    `json:"trace"`
-	Graph *blueprint.Graph `json:"graph"`
+	Trace records.Trace `json:"trace"`
 }
 
 func (f *fixture) records(t *testing.T) recordPage {
@@ -199,16 +219,16 @@ func (f *fixture) decisions() int {
 }
 
 func stepKinds(tr records.Trace) []string {
-	out := make([]string, len(tr.Steps))
-	for i, s := range tr.Steps {
+	out := make([]string, len(tr.Main.Steps))
+	for i, s := range tr.Main.Steps {
 		out[i] = s.Kind
 	}
 	return out
 }
 
 func stepStatuses(tr records.Trace) []string {
-	out := make([]string, len(tr.Steps))
-	for i, s := range tr.Steps {
+	out := make([]string, len(tr.Main.Steps))
+	for i, s := range tr.Main.Steps {
 		out[i] = s.Status
 	}
 	return out

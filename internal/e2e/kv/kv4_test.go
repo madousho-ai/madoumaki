@@ -21,9 +21,9 @@ func TestKV4_CooldownReopensAfterExpiry(t *testing.T) {
 	env := testutil.StartApp(t, testutil.AppOptions{TuneGroupKV: func(o *groupkv.Options) { o.Clock = clk.Now }})
 	g := env.ServeGroup(t, testutil.GroupOptions{Members: []int64{42}})
 	owner := env.Login(t, g.Owner)
-	env.EnableBlueprint(t, owner, g.ID, "cooldown", bp.Chain(bp.Message,
+	bp.CommitMain(t, env, g.ID, owner.TelegramID, bp.Chain(bp.Message,
 		bp.Record(),
-		bp.KVWrite("set", "cool:{{ src.sender.id }}").Set("value", "1").Set("if", "absent").Set("expiry", "seconds").Set("expires_in", "600"),
+		bp.KVWrite("set", "cool:{{ evt.sender.id }}").Set("value", "1").Set("if", "absent").Set("expiry", "seconds").Set("expires_in", "600"),
 	))
 
 	steps := []struct {

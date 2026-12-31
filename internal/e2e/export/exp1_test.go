@@ -13,14 +13,12 @@ import (
 
 func chainRecord() blueprint.Graph { return bp.Chain(bp.Message, bp.Record()) }
 
-// adLabeller records every message, labelling those that contain 广告. A graph has at most one record
-// node, so the two branches are two blueprints with complementary conditions.
+// adLabeller records every message, labelling those that contain 广告: the condition's no branch
+// joins the yes branch at the record node, after the labels.
 func (e *env) adLabeller(t *testing.T) {
 	t.Helper()
-	e.EnableBlueprint(t, e.Owner, e.G.ID, "ads", bp.Chain(bp.Message,
-		bp.Condition(`src.message.text contains "广告"`), bp.AddLabels("广告"), bp.Record()))
-	e.EnableBlueprint(t, e.Owner, e.G.ID, "rest", bp.Chain(bp.Message,
-		bp.Condition(`not (src.message.text contains "广告")`), bp.Record()))
+	bp.CommitMain(t, e, e.G.ID, e.Owner.TelegramID, bp.Chain(bp.Message,
+		bp.Condition(`evt.message.text contains "广告"`).Else(bp.Join("r1")), bp.AddLabels("广告"), bp.Record()))
 }
 
 // EXP-1: filter by label plus newest-n; matched stores the count to export (§16, decided).

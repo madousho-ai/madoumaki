@@ -29,8 +29,8 @@ func TestKV8_WaitingForATurnFreesTheSlot(t *testing.T) {
 	owner := env.Login(t, a.Owner)
 	setLimits(t, env, a.ID, nil, new(1), new(1), false)
 	graph := bp.Chain(bp.Message, bp.Record(), bp.KVWrite("incr", "hits").Set("max_wait", 2))
-	env.EnableBlueprint(t, owner, a.ID, "a", graph)
-	env.EnableBlueprint(t, owner, b.ID, "b", graph)
+	bp.CommitMain(t, env, a.ID, owner.TelegramID, graph)
+	bp.CommitMain(t, env, b.ID, owner.TelegramID, graph)
 
 	gs.Hold()
 	env.TG.PushGroupMessage(a.ChatID, text(42, "1"))

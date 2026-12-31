@@ -44,10 +44,9 @@ func TestSVC6_RebindVoidsOldTasks(t *testing.T) {
 	joinGroup(t, env, y, g.ChatID, g.Owner)
 	waitGrant(t, env, y.ID, g.ID, true)
 
-	env.EnableBlueprint(t, s.Owner, g.ID, "send", bp.Chain(bp.Message,
-		bp.Condition(`src.message.text == "a"`), bp.SendMessage("tmp", 1), bp.Record()))
-	env.EnableBlueprint(t, s.Owner, g.ID, "rec", bp.Chain(bp.Message,
-		bp.Condition(`src.message.text != "a"`), bp.Record()))
+	// The two blueprints, one per text, are the two branches of one condition.
+	bp.CommitMain(t, env, g.ID, s.Owner.TelegramID, bp.Chain(bp.Message,
+		bp.Condition(`evt.message.text == "a"`).Else(bp.Record().Ref("rec")), bp.SendMessage("tmp", 1), bp.Record().Ref("send")))
 
 	env.TG.PushGroupText(g.ChatID, 500, "a")
 	env.WaitRecords(t, g.ID, 1, wait)
@@ -79,7 +78,7 @@ func TestSVC6_RebindVoidsOldTasks(t *testing.T) {
 	env.Settle(t)
 
 	rs := recordsOf(t, env, g.ID)
-	if len(rs) != 2 || i64(rs[0].BotID) != x.ID || i64(rs[1].BotID) != x.ID || rs[0].BlueprintName != "send" || rs[1].BlueprintName != "rec" {
+	if len(rs) != 2 || i64(rs[0].BotID) != x.ID || i64(rs[1].BotID) != x.ID || recordedAt(t, rs[0]) != "main/send" || recordedAt(t, rs[1]) != "main/rec" {
 		t.Fatalf("records %s, want send (a) and rec (c) by X", brief(rs))
 	}
 	if n := len(env.TG.CallsFor(x.Token, "deleteMessage")); n != 0 {

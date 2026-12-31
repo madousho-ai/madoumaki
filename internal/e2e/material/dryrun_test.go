@@ -17,18 +17,11 @@ import (
 	"github.com/madousho-ai/madoumaki/internal/testutil/bp"
 )
 
-func (f *fixture) emptyBlueprint(t *testing.T, c *testutil.Client, event string) int64 {
-	t.Helper()
-	return c.Post(t, testutil.GroupPath(f.g.ID, "blueprints"), map[string]any{"name": "dry" + event, "event": event}).
-		MustStatus(t, http.StatusCreated).ID(t)
-}
-
 // MAT-8: a dry run calls the LLM upstream for real and only plans the rest: no Telegram action, no
 // record, temporary execution log, action log, group KV write or pool image; one usage row from dry_run.
 func TestMAT8_DryRunHasNoSideEffects(t *testing.T) {
 	t.Parallel()
 	f := start(t, nil)
-	id := f.emptyBlueprint(t, f.owner, "message")
 	g := bp.Chain(bp.Message,
 		f.decision(),
 		bp.Condition("d1.spam.prob >= 0.5"),
@@ -42,11 +35,11 @@ func TestMAT8_DryRunHasNoSideEffects(t *testing.T) {
 		t.Fatalf("usage rows from dry_run before the dry run: %d", n)
 	}
 
-	r := f.dryRun(t, f.owner, id, g, formMessage("加我赚钱"), nil)
+	r := f.dryRun(t, f.owner, g, formMessage("加我赚钱"), nil)
 	r.MustStatus(t, http.StatusOK)
 	tr := r.trace
-	if tr.Trigger != records.TriggerDryRun || !strings.HasPrefix(tr.TaskID, "dry-") {
-		t.Fatalf("trigger %q task %q, want dry_run and a dry- task", tr.Trigger, tr.TaskID)
+	if tr.Trigger != records.TriggerDryRun || !strings.HasPrefix(tr.Task, "dry-") {
+		t.Fatalf("trigger %q task %q, want dry_run and a dry- task", tr.Trigger, tr.Task)
 	}
 	if c := step(t, tr, "c1").Condition; c == nil || c.Result == nil || !*c.Result {
 		t.Fatalf("condition %+v, want true", c)
@@ -111,39 +104,36 @@ func sameEffects(a, b sideEffects) bool {
 func TestMAT9_DryRunLimitsAndBadInput(t *testing.T) {
 	t.Parallel()
 	f := start(t, nil)
-	recBP := f.EnableBlueprint(t, f.owner, f.g.ID, "rec", bp.Chain(bp.Message, bp.Record()))
-	f.pushText("本群")
-	own := f.record(t, 1).ID
+	bp.CommitMain(t, f, f.g.ID, f.owner.TelegramID, bp.Chain(bp.Message, bp.Record()))
 
 	other := f.ServeGroup(t, testutil.GroupOptions{Owner: 11, Members: []int64{memberID}})
-	f.EnableBlueprint(t, f.Login(t, other.Owner), other.ID, "rec", bp.Chain(bp.Message, bp.Record()))
+	bp.Commit(t, f, bp.Set{Group: other.ID, By: other.Owner, Main: bp.Chain(bp.Message, bp.Record())})
 	f.TG.PushGroupText(other.ChatID, memberID, "别的群")
 	otherRec := f.WaitRecords(t, other.ID, 1, waitFor)[0].ID
 
-	id := f.emptyBlueprint(t, f.owner, "message")
 	g := bp.Chain(bp.Message, bp.Record())
 	bad := bp.Chain(bp.Message, bp.Decision(bp.Platform(f.up+999, f.preset), bp.YesNo("spam", "x")), bp.Record())
-	join := bp.Chain(bp.MemberJoin, bp.Record())
 	before := f.sideEffects(t)
 
-	f.dryRun(t, f.Login(t, memberID), id, g, formMessage("x"), nil).MustStatus(t, http.StatusNotFound)
-	f.dryRun(t, f.owner, recBP, g, recordSample(otherRec), nil).MustReason(t, http.StatusNotFound, "sample_not_found")
-	f.dryRun(t, f.owner, recBP, join, recordSample(own), nil).MustReason(t, http.StatusUnprocessableEntity, "sample_event_mismatch")
-	f.dryRun(t, f.owner, id, g, formMessage(strings.Repeat("长", 4097)), nil).MustReason(t, http.StatusUnprocessableEntity, "sample_invalid")
-	f.dryRun(t, f.owner, id, g, formMessage("x"), [][]byte{bytes.Repeat([]byte{1}, 4<<20+1)}).MustReason(t, http.StatusUnprocessableEntity, "sample_invalid")
-	f.dryRun(t, f.owner, id, bad, formMessage("x"), nil).MustReason(t, http.StatusUnprocessableEntity, "graph_invalid")
-	huge := append([]byte(`{"graph":{},"sample":{"trace_id":"`), bytes.Repeat([]byte("a"), 24<<20)...)
+	// A dry run runs the workspace's main blueprint, which takes every event: there is no longer a
+	// sample of the wrong event (sample_event_mismatch).
+	f.dryRun(t, f.Login(t, memberID), g, formMessage("x"), nil).MustStatus(t, http.StatusNotFound)
+	f.dryRun(t, f.owner, g, recordSample(otherRec), nil).MustReason(t, http.StatusNotFound, "sample_not_found")
+	f.dryRun(t, f.owner, g, formMessage(strings.Repeat("长", 4097)), nil).MustReason(t, http.StatusUnprocessableEntity, "sample_invalid")
+	f.dryRun(t, f.owner, g, formMessage("x"), [][]byte{bytes.Repeat([]byte{1}, 4<<20+1)}).MustReason(t, http.StatusUnprocessableEntity, "sample_invalid")
+	f.dryRun(t, f.owner, bad, formMessage("x"), nil).MustReason(t, http.StatusUnprocessableEntity, "graph_invalid")
+	huge := append([]byte(`{"base":null,"blueprints":{},"deleted":[],"folders":{},"target":"main","sample":{"trace_id":"`), bytes.Repeat([]byte("a"), 24<<20)...)
 	huge = append(huge, `"}}`...)
-	f.owner.Post(t, testutil.GroupPath(f.g.ID, "blueprints", itoa(id), "dry-run"), huge).MustStatus(t, http.StatusRequestEntityTooLarge)
+	f.owner.Post(t, testutil.GroupPath(f.g.ID, "blueprint-dry-run"), huge).MustStatus(t, http.StatusRequestEntityTooLarge)
 	if n, err := f.Valkey.Exists(context.Background(), kv.DryRateKey(f.g.ID)).Result(); err != nil || n != 0 {
 		t.Fatalf("rejected dry runs counted: key exists %d, %v", n, err)
 	}
 
-	f.dryRun(t, f.owner, id, g, formMessage(strings.Repeat("长", 4096)), nil).MustStatus(t, http.StatusOK)
+	f.dryRun(t, f.owner, g, formMessage(strings.Repeat("长", 4096)), nil).MustStatus(t, http.StatusOK)
 	for i := 2; i <= 10; i++ {
-		f.dryRun(t, f.owner, id, g, formMessage("x"), nil).MustStatus(t, http.StatusOK)
+		f.dryRun(t, f.owner, g, formMessage("x"), nil).MustStatus(t, http.StatusOK)
 	}
-	r := f.dryRun(t, f.owner, id, g, formMessage("x"), nil).MustReason(t, http.StatusTooManyRequests, "dry_run_rate_limited")
+	r := f.dryRun(t, f.owner, g, formMessage("x"), nil).MustReason(t, http.StatusTooManyRequests, "dry_run_rate_limited")
 	if s, err := strconv.Atoi(r.Header.Get("Retry-After")); err != nil || s < 1 || s > 60 {
 		t.Fatalf("Retry-After %q, want 1-60 seconds", r.Header.Get("Retry-After"))
 	}
@@ -161,9 +151,8 @@ func TestMAT9_DryRunValkeyDown(t *testing.T) {
 	if f.Miniredis == nil {
 		t.Skip("needs miniredis to make Valkey fail")
 	}
-	id := f.emptyBlueprint(t, f.owner, "message")
 	f.Miniredis.SetError("ERR injected")
-	r := f.dryRun(t, f.owner, id, bp.Chain(bp.Message, bp.Record()), formMessage("x"), nil)
+	r := f.dryRun(t, f.owner, bp.Chain(bp.Message, bp.Record()), formMessage("x"), nil)
 	f.Miniredis.SetError("")
 	r.MustReason(t, http.StatusServiceUnavailable, "dry_run_unavailable")
 }

@@ -107,7 +107,7 @@ func TestLLM12_BaseProtocols(t *testing.T) {
 			f := start(t, testutil.AppOptions{}, testutil.GroupOptions{})
 			up := f.platform(t, "plat", p)
 			model := map[string]string{fakellm.ProtocolJev: "jev-latest", fakellm.ProtocolOpenAI: "gpt-test", fakellm.ProtocolAnthropic: "claude-test"}[p]
-			f.enable(t, "spam", spamChain(up))
+			bp.CommitMain(t, f.env, f.g.ID, f.owner.TelegramID, spamChain(up))
 
 			f.pushMessage(t, 5001, "加我赚钱")
 			rs := f.env.WaitRecords(t, f.g.ID, 1, 5*time.Second)
@@ -135,8 +135,8 @@ func TestLLM12_BaseProtocols(t *testing.T) {
 			got := u[0]
 			if got.Outcome != "ok" || got.KeyType != "platform" || got.LLMUpstreamKind != "platform" || got.LLMUpstreamID != up.ID ||
 				got.RequestedModel != model || deref64(got.InputTokens) != 120 || deref64(got.OutputTokens) != 12 || got.CacheTokens != nil ||
-				got.Source != "blueprint" || got.TaskRef == nil || *got.TaskRef != tr.TaskID {
-				t.Fatalf("usage row = %s, want ok platform %s 120/12/nil blueprint task %s", fmtUsage(got), model, tr.TaskID)
+				got.Source != "blueprint" || got.TaskRef == nil || *got.TaskRef != tr.Task {
+				t.Fatalf("usage row = %s, want ok platform %s 120/12/nil blueprint task %s", fmtUsage(got), model, tr.Task)
 			}
 		})
 	}
@@ -210,7 +210,7 @@ func TestLLM13_SwitchToToolCalling(t *testing.T) {
 			t.Parallel()
 			f := start(t, testutil.AppOptions{}, testutil.GroupOptions{})
 			f.llm.SetStructured(c.structured)
-			bpID := f.enable(t, "spam", spamChain(f.platform(t, "plat", c.protocol)))
+			bpID := bp.CommitMain(t, f.env, f.g.ID, f.owner.TelegramID, spamChain(f.platform(t, "plat", c.protocol))).Main
 
 			f.pushMessage(t, 5001, "one")
 			f.env.WaitRecords(t, f.g.ID, 1, 5*time.Second)
@@ -272,10 +272,14 @@ func TestLLM14_GroupProxy(t *testing.T) {
 
 	plat := f.platform(t, "plat", fakellm.ProtocolJev)
 	own := f.groupUpstream(t, f.template(t, "tpl", fakellm.ProtocolJev), "own", groupKey)
-	f.enable(t, "plat", spamChain(plat))
-	f.enable(t, "own", spamChain(bp.Upstream{Group: true, ID: own, ModelID: "jev-latest"}))
+	// One main blueprint per group: the two decisions that were two blueprints run one after another.
+	bp.CommitMain(t, f.env, f.g.ID, f.owner.TelegramID, bp.Chain(bp.Message,
+		bp.Decision(plat, bp.YesNo("money", "Is it a money scam?")),
+		bp.Decision(bp.Upstream{Group: true, ID: own, ModelID: "jev-latest"}, bp.YesNo("money", "Is it a money scam?")),
+		bp.Record(),
+	))
 	f.push(t, "加我赚钱")
-	f.env.WaitRecords(t, f.g.ID, 2, 5*time.Second)
+	f.env.WaitRecords(t, f.g.ID, 1, 5*time.Second)
 	f.env.Settle(t)
 
 	if n := len(decisionRequests(f.llm)); n != 2 {
@@ -311,7 +315,7 @@ func TestLLM14_GroupProxy(t *testing.T) {
 func TestLLM15_OpenRouterIdentity(t *testing.T) {
 	t.Parallel()
 	f := start(t, testutil.AppOptions{}, testutil.GroupOptions{})
-	f.enable(t, "spam", spamChain(f.platform(t, "or", fakellm.ProtocolOpenRouterLLM)))
+	bp.CommitMain(t, f.env, f.g.ID, f.owner.TelegramID, spamChain(f.platform(t, "or", fakellm.ProtocolOpenRouterLLM)))
 
 	f.pushMessage(t, 5001, "one")
 	f.env.WaitRecords(t, f.g.ID, 1, 5*time.Second)

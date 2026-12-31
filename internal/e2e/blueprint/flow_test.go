@@ -15,19 +15,13 @@ import (
 
 	"github.com/madousho-ai/madoumaki/internal/records"
 	"github.com/madousho-ai/madoumaki/internal/runner"
-	"github.com/madousho-ai/madoumaki/internal/testutil"
 	"github.com/madousho-ai/madoumaki/internal/testutil/bp"
 	"github.com/madousho-ai/madoumaki/internal/testutil/fakellm"
 )
 
-func (f *fixture) debug(t *testing.T, id int64) {
-	t.Helper()
-	f.Owner.Patch(t, bpPath(f, id), map[string]any{"debug": true}).MustStatus(t, http.StatusOK)
-}
-
 func findStep(t *testing.T, tr records.Trace, kind string) records.Step {
 	t.Helper()
-	for _, s := range tr.Steps {
+	for _, s := range tr.Main.Steps {
 		if s.Kind == kind {
 			return s
 		}
@@ -44,7 +38,7 @@ var unauthorized = fakellm.Step{Status: http.StatusUnauthorized, Body: `{"error"
 func TestBP12_ConditionBranch(t *testing.T) {
 	t.Parallel()
 	f := start(t, nil)
-	f.enable(t, "分叉", bp.Chain(bp.Message, f.money().Ref("d1"), bp.Condition("d1.money.prob >= 0.5"), bp.AddLabels("疑似"), bp.Record()))
+	bp.CommitMain(t, f, f.Group.ID, ownerID, bp.Chain(bp.Message, f.money().Ref("d1"), bp.Condition("d1.money.prob >= 0.5"), bp.AddLabels("疑似"), bp.Record()))
 
 	// Jev numbers questions on the wire: money is q1.
 	f.LLM.SetAnswers(map[string]string{"q1": "0.2"})
@@ -75,11 +69,11 @@ func TestBP12_ConditionBranch(t *testing.T) {
 func TestBP13_UnreachedDecisionCostsNothing(t *testing.T) {
 	t.Parallel()
 	f := start(t, nil)
-	id := f.enable(t, "分支决策", bp.Chain(bp.Message,
-		bp.Condition(`src.message.text == "是"`).Else(bp.Decision(f.upstream(), bp.YesNo("money", "钱")).Ref("d2")),
+	bp.CommitMain(t, f, f.Group.ID, ownerID, bp.Chain(bp.Message,
+		bp.Condition(`evt.message.text == "是"`).Else(bp.Decision(f.upstream(), bp.YesNo("money", "钱")).Ref("d2")),
 		bp.AddLabels("走是"),
 	))
-	f.debug(t, id)
+	id := f.debug(t)
 
 	f.say(user(memberID, "Dee"), "是")
 	yes := f.waitTraces(t, id, 1).Items[0]
@@ -108,12 +102,13 @@ func TestBP14_FailureAfterRecordStillRecords(t *testing.T) {
 	t.Run("记录之后失败", func(t *testing.T) {
 		t.Parallel()
 		f := start(t, nil)
-		id := f.enable(t, "先记录", bp.Chain(bp.Message, bp.Record().Name("记录"), f.money().Ref("d1").Name("金钱")))
+		bp.CommitMain(t, f, f.Group.ID, ownerID, bp.Chain(bp.Message, bp.Record().Name("记录"), f.money().Ref("d1").Name("金钱")))
+		id := bp.MainID(t, f, f.Group.ID)
 		f.LLM.Script(unauthorized)
 		f.say(user(memberID, "Dee"), "boom")
 		d := f.waitRecord(t, 1)
 		f.Settle(t)
-		want := &records.FailedSummary{Node: "金钱", Category: runner.CategoryUpstream, Reason: "invalid_key"}
+		want := &records.FailedSummary{Blueprint: "main", Node: "金钱", Category: runner.CategoryUpstream, Reason: "invalid_key"}
 		if !reflect.DeepEqual(d.Summary.Failed, want) {
 			t.Fatalf("summary.failed %+v, want %+v", d.Summary.Failed, want)
 		}
@@ -125,7 +120,8 @@ func TestBP14_FailureAfterRecordStillRecords(t *testing.T) {
 	t.Run("记录之前失败", func(t *testing.T) {
 		t.Parallel()
 		f := start(t, nil)
-		id := f.enable(t, "后记录", bp.Chain(bp.Message, f.money().Ref("d1"), bp.Record()))
+		bp.CommitMain(t, f, f.Group.ID, ownerID, bp.Chain(bp.Message, f.money().Ref("d1"), bp.Record()))
+		id := bp.MainID(t, f, f.Group.ID)
 		f.LLM.Script(unauthorized)
 		f.say(user(memberID, "Dee"), "boom")
 		f.waitTraces(t, id, 1)
@@ -151,7 +147,8 @@ func TestBP15_ReplyMessage(t *testing.T) {
 	t.Run("决策读被回复的消息", func(t *testing.T) {
 		t.Parallel()
 		f := start(t, nil)
-		id := f.enable(t, "看原文", bp.Chain(bp.Message, f.money().Ref("d1").Wire("event", "reply_message"), bp.Record()))
+		bp.CommitMain(t, f, f.Group.ID, ownerID, bp.Chain(bp.Message, f.money().Ref("d1").Input("material", "evt.reply_message"), bp.Record()))
+		id := bp.MainID(t, f, f.Group.ID)
 		orig := nextMsgID()
 		f.TG.PushGroupMessage(f.Group.ChatID, models.Message{ID: nextMsgID(), From: user(memberID, "Dee"), Text: "回复文本",
 			ReplyToMessage: replyTo(f, orig, user(otherID, "Ann"), "原消息文本")})
@@ -164,9 +161,9 @@ func TestBP15_ReplyMessage(t *testing.T) {
 		f.say(user(memberID, "Dee"), "不是回复")
 		s := f.waitTraces(t, id, 1).Items[0]
 		f.Settle(t)
-		want := &records.StepError{Category: runner.CategoryNilInput, Reason: "event"}
+		want := &records.StepError{Category: runner.CategoryNilInput, Reason: "material"}
 		if s.FailedNode == nil || *s.FailedNode != "d1" || !reflect.DeepEqual(s.Error, want) {
-			t.Fatalf("non-reply trace failed_node %v error %+v, want d1 nil_input/event", deref(s.FailedNode), s.Error)
+			t.Fatalf("non-reply trace failed_node %v error %+v, want d1 nil_input/material", deref(s.FailedNode), s.Error)
 		}
 		if d := f.decisions(); d != 1 {
 			t.Fatalf("fakellm got %d requests in total, want 1", d)
@@ -175,7 +172,7 @@ func TestBP15_ReplyMessage(t *testing.T) {
 	t.Run("记录被回复的消息", func(t *testing.T) {
 		t.Parallel()
 		f := start(t, func(s *setup) { s.group.ChatID = fixedChat })
-		f.enable(t, "记原文", bp.Chain(bp.Message, bp.Record().Wire("event", "reply_message")))
+		bp.CommitMain(t, f, f.Group.ID, ownerID, bp.Chain(bp.Message, bp.Record().Input("subject", "evt.reply_message")))
 		orig := nextMsgID()
 		f.TG.PushGroupMessage(f.Group.ChatID, models.Message{ID: nextMsgID(), From: user(memberID, "Dee"), Text: "回复文本",
 			ReplyToMessage: replyTo(f, orig, &models.User{ID: otherID, FirstName: "Ann", Username: "ann"}, "原消息文本")})
@@ -193,8 +190,8 @@ func TestBP15_ReplyMessage(t *testing.T) {
 func TestBP16_AnonymousAdminIsNoTarget(t *testing.T) {
 	t.Parallel()
 	f := start(t, nil)
-	src := bp.MessageSource().Set("exclude", map[string]any{"admins": false, "bots": false, "channel_forwards": false})
-	id := f.enable(t, "踢人", bp.ChainFrom(src, bp.Kick().Ref("k1")))
+	bp.CommitMain(t, f, f.Group.ID, ownerID, bp.Chain(bp.Message, bp.Kick().Ref("k1")))
+	id := bp.MainID(t, f, f.Group.ID)
 	fg, _ := f.TG.Group(f.Group.ChatID)
 	f.TG.PushGroupMessage(f.Group.ChatID, models.Message{ID: nextMsgID(), Text: "匿名发言",
 		From:       &models.User{ID: 1087968824, IsBot: true, FirstName: "Group", Username: "GroupAnonymousBot"},
@@ -212,10 +209,49 @@ func TestBP16_AnonymousAdminIsNoTarget(t *testing.T) {
 	}
 }
 
-type versionPage struct {
-	Items []struct {
-		Version int `json:"version"`
-	} `json:"items"`
+// BP-19 换了新提交后，旧执行记录仍指着当时的提交，那次提交仍能打开当时的图。
+func TestBP19_RecordKeepsItsCommit(t *testing.T) {
+	t.Parallel()
+	f := start(t, nil)
+	old := bp.CommitMain(t, f, f.Group.ID, ownerID, bp.Chain(bp.Message, bp.AddLabels("旧图"), bp.Record())).Commit
+	f.say(user(memberID, "Dee"), "hi")
+	rec := f.waitRecord(t, 1)
+	f.Settle(t)
+
+	next := bp.CommitMain(t, f, f.Group.ID, ownerID, bp.Chain(bp.Message, bp.AddLabels("新图"), bp.Record())).Commit
+	if next == old {
+		t.Fatalf("second commit %d, want a new one", next)
+	}
+
+	again := f.record(t, rec.ID)
+	if again.CommitID != old || !slices.Equal(again.Labels, []string{"旧图"}) {
+		t.Fatalf("record after the new commit: commit %d labels %v, want %d and [旧图]", again.CommitID, again.Labels, old)
+	}
+	if got := labelsIn(t, f.commitGraph(t, again.CommitID)); got != "旧图" {
+		t.Fatalf("labels in the record's commit %q, want 旧图", got)
+	}
+	if got := labelsIn(t, f.commitGraph(t, next)); got != "新图" {
+		t.Fatalf("labels in the new commit %q, want 新图", got)
+	}
+}
+
+// commitGraph reads the main blueprint's graph of one commit through getBlueprintCommit.
+func (f *fixture) commitGraph(t *testing.T, id int64) json.RawMessage {
+	t.Helper()
+	var c struct {
+		Blueprints []struct {
+			Key   string          `json:"key"`
+			Graph json.RawMessage `json:"graph"`
+		} `json:"blueprints"`
+	}
+	f.Owner.Get(t, f.path("blueprint-commits", itoa64(id))).MustStatus(t, http.StatusOK).JSON(t, &c)
+	for _, b := range c.Blueprints {
+		if b.Key == "main" {
+			return b.Graph
+		}
+	}
+	t.Fatalf("commit %d has no main blueprint", id)
+	return nil
 }
 
 func labelsIn(t *testing.T, g json.RawMessage) string {
@@ -240,80 +276,12 @@ func labelsIn(t *testing.T, g json.RawMessage) string {
 	return strings.Join(out, ",")
 }
 
-func graphJSON(t *testing.T, d recordDetail) json.RawMessage {
-	t.Helper()
-	raw, err := json.Marshal(d.Graph)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return raw
-}
-
-// BP-18 清理旧版本不删有执行记录的版本，也不删刚被换下（宽限期内）的版本。
-func TestBP18_VersionGCKeepsRecordedVersions(t *testing.T) {
-	t.Parallel()
-	clk := testutil.NewClock()
-	f := start(t, func(s *setup) { s.opts.Clock = clk })
-	ver := func(n int) bp.Node { return bp.AddLabels("v" + itoa(n)) }
-	id := f.CreateBlueprint(t, f.Owner, f.Group.ID, "多版本", bp.Chain(bp.Message, ver(1), bp.Record()))
-	f.save(t, f.Owner, id, 1, bp.Chain(bp.Message, ver(2), bp.Record())).MustStatus(t, http.StatusCreated)
-	f.Owner.Patch(t, bpPath(f, id), map[string]any{"enabled": true}).MustStatus(t, http.StatusOK)
-	f.say(user(memberID, "Dee"), "on v2")
-	rec := f.waitRecord(t, 1)
-	f.Owner.Patch(t, bpPath(f, id), map[string]any{"enabled": false}).MustStatus(t, http.StatusOK)
-	f.save(t, f.Owner, id, 2, bp.Chain(bp.Message, ver(3), bp.Record())).MustStatus(t, http.StatusCreated)
-	f.save(t, f.Owner, id, 3, bp.Chain(bp.Message, ver(4), bp.Record())).MustStatus(t, http.StatusCreated)
-	clk.Advance(2 * time.Hour)
-	f.save(t, f.Owner, id, 4, bp.Chain(bp.Message, ver(5), bp.Record())).MustStatus(t, http.StatusCreated)
-
-	var preview struct {
-		Versions int `json:"versions"`
-	}
-	f.Owner.Get(t, f.path("blueprint-gc")).MustStatus(t, http.StatusOK).JSON(t, &preview)
-	var run struct {
-		Deleted int `json:"deleted"`
-	}
-	f.Owner.Post(t, f.path("blueprint-gc"), nil).MustStatus(t, http.StatusOK).JSON(t, &run)
-	if preview.Versions != 2 || run.Deleted != 2 {
-		t.Fatalf("gc preview %d deleted %d, want 2 and 2", preview.Versions, run.Deleted)
-	}
-	vs := testutil.Do[versionPage](t, f.Owner, http.MethodGet, bpPath(f, id, "versions"), nil, http.StatusOK)
-	var left []int
-	for _, v := range vs.Items {
-		left = append(left, v.Version)
-	}
-	if !slices.Equal(left, []int{5, 4, 2}) {
-		t.Fatalf("versions left %v, want [5 4 2]", left)
-	}
-	again := f.record(t, rec.ID)
-	if again.Version != 2 || labelsIn(t, graphJSON(t, again)) != "v2" {
-		t.Fatalf("record after gc: version %d labels %q, want 2 and v2", again.Version, labelsIn(t, graphJSON(t, again)))
-	}
-}
-
-// BP-19 删除蓝图后同名可以再建，旧执行记录仍能打开并带当时的图。
-func TestBP19_DeleteBlueprintKeepsRecords(t *testing.T) {
-	t.Parallel()
-	f := start(t, nil)
-	id := f.enable(t, "旧蓝图", bp.Chain(bp.Message, bp.AddLabels("旧图"), bp.Record()))
-	f.say(user(memberID, "Dee"), "hi")
-	rec := f.waitRecord(t, 1)
-	f.Settle(t)
-
-	f.Owner.Delete(t, bpPath(f, id)).MustStatus(t, http.StatusNoContent)
-	f.Owner.Get(t, bpPath(f, id)).MustStatus(t, http.StatusNotFound)
-	f.CreateBlueprint(t, f.Owner, f.Group.ID, "旧蓝图", bp.Chain(bp.Message, bp.AddLabels("新图"), bp.Record()))
-
-	again := f.record(t, rec.ID)
-	if again.BlueprintID != id || labelsIn(t, graphJSON(t, again)) != "旧图" {
-		t.Fatalf("record after delete: blueprint %d labels %q, want %d and 旧图", again.BlueprintID, labelsIn(t, graphJSON(t, again)), id)
-	}
-}
-
 // BP-20 发言者资料缓存。
 func TestBP20_SenderProfileCache(t *testing.T) {
 	t.Parallel()
-	chain := func(f *fixture) { f.enable(t, "资料", bp.Chain(bp.Message, f.money(), bp.Record())) }
+	chain := func(f *fixture) {
+		bp.CommitMain(t, f, f.Group.ID, ownerID, bp.Chain(bp.Message, f.money(), bp.Record()))
+	}
 	t.Run("缓存期内只查一次", func(t *testing.T) {
 		t.Parallel()
 		f := start(t, nil)
@@ -379,8 +347,8 @@ func TestBP21_RunAtMinusMessageDate(t *testing.T) {
 	f := start(t, func(s *setup) {
 		s.opts.TuneRunner = func(o *runner.Options) { o.Clock = func() time.Time { return at } }
 	})
-	id := f.enable(t, "迟到", bp.Chain(bp.Message, bp.Condition("run.at - src.message.date > 60").Ref("c1")))
-	f.debug(t, id)
+	bp.CommitMain(t, f, f.Group.ID, ownerID, bp.Chain(bp.Message, bp.Condition("run.at - evt.message.date > 60").Ref("c1")))
+	id := f.debug(t)
 
 	push := func(age int64) {
 		f.TG.PushGroupMessage(f.Group.ChatID, models.Message{ID: nextMsgID(), Date: int(at.Unix() - age), From: user(memberID, "Dee"), Text: "x"})

@@ -24,7 +24,7 @@ const contactJSON = `{"type":"contact","name":"Ann Lee","user_id":77,"phone_numb
 func TestMAT11_ContactCard(t *testing.T) {
 	t.Parallel()
 	f := start(t, nil)
-	f.EnableBlueprint(t, f.owner, f.g.ID, "contact", bp.ChainFrom(bp.MessageSource().Set("sender_profile", false), f.decision(), bp.Record()))
+	bp.CommitMain(t, f, f.g.ID, f.owner.TelegramID, bp.Chain(bp.Message, f.decision(), bp.Record()))
 	f.pushMessage(models.Message{Contact: &models.Contact{
 		PhoneNumber: "+15550001", FirstName: "Ann", LastName: "Lee", UserID: 77,
 		VCard: "BEGIN:VCARD\nVERSION:3.0\nFN:Ann Lee\nTEL:+15550001\nNOTE:secret-vcard-note\nEND:VCARD",

@@ -24,7 +24,7 @@ import (
 func TestBP2_NoRecordNodeLeavesNoData(t *testing.T) {
 	t.Parallel()
 	f := start(t, nil)
-	f.enable(t, "无记录", bp.Chain(bp.Message, f.money()))
+	bp.CommitMain(t, f, f.Group.ID, ownerID, bp.Chain(bp.Message, f.money()))
 	const marker = "MARKER-bp2-7c1f0e93"
 
 	f.say(user(memberID, "Dee"), "转账 "+marker)
@@ -42,13 +42,13 @@ func TestBP2_NoRecordNodeLeavesNoData(t *testing.T) {
 	}
 }
 
-// BP-3 去重：同一个更新投两次只执行一次；同一次编辑投两次只多一条，编辑开关关着时编辑不执行。
+// BP-3 去重：同一个更新投两次只执行一次；同一次编辑投两次只多一条。
 func TestBP3_Dedup(t *testing.T) {
 	t.Parallel()
 	t.Run("同一更新投两次", func(t *testing.T) {
 		t.Parallel()
 		f := start(t, nil)
-		f.enable(t, "去重", bp.Chain(bp.Message, f.money(), bp.Record()))
+		bp.CommitMain(t, f, f.Group.ID, ownerID, bp.Chain(bp.Message, f.money(), bp.Record()))
 		fg, _ := f.TG.Group(f.Group.ChatID)
 		m := models.Message{ID: nextMsgID(), Date: int(time.Now().Unix()), Text: "twice",
 			Chat: models.Chat{ID: f.Group.ChatID, Type: models.ChatTypeSupergroup, Title: fg.Title}, From: user(memberID, "Dee")}
@@ -58,10 +58,10 @@ func TestBP3_Dedup(t *testing.T) {
 			t.Fatalf("records %d decisions %d, want 1 and 1", n, d)
 		}
 	})
-	t.Run("编辑开关开着，同一次编辑投两次", func(t *testing.T) {
+	t.Run("同一次编辑投两次", func(t *testing.T) {
 		t.Parallel()
 		f := start(t, nil)
-		f.enable(t, "编辑", bp.ChainFrom(bp.MessageSource().Set("edits", true), f.money(), bp.Record()))
+		bp.CommitMain(t, f, f.Group.ID, ownerID, bp.Chain(bp.Message, f.money(), bp.Record()))
 		id := f.say(user(memberID, "Dee"), "before")
 		f.WaitRecords(t, f.Group.ID, 1, waitFor)
 		edit := models.Message{ID: id, From: user(memberID, "Dee"), Text: "after"}
@@ -80,26 +80,14 @@ func TestBP3_Dedup(t *testing.T) {
 			t.Fatal("original message's record is marked edited")
 		}
 	})
-	t.Run("编辑开关关着", func(t *testing.T) {
-		t.Parallel()
-		f := start(t, nil)
-		f.enable(t, "不看编辑", bp.Chain(bp.Message, f.money(), bp.Record()))
-		id := f.say(user(memberID, "Dee"), "before")
-		f.WaitRecords(t, f.Group.ID, 1, waitFor)
-		f.TG.PushGroupEdit(f.Group.ChatID, models.Message{ID: id, From: user(memberID, "Dee"), Text: "after"}, int(time.Now().Unix())+5)
-		f.Settle(t)
-		if n, d := f.recordCount(t), f.decisions(); n != 1 || d != 1 {
-			t.Fatalf("records %d decisions %d after an edit with edits off, want 1 and 1", n, d)
-		}
-	})
 }
 
 // BP-4 入群、置顶、改群名这几种服务消息不执行蓝图。
 func TestBP4_ServiceMessagesDoNotRun(t *testing.T) {
 	t.Parallel()
 	f := start(t, nil)
-	bpID := f.enable(t, "服务消息", bp.Chain(bp.Message, f.money(), bp.Record()))
-	f.Owner.Patch(t, bpPath(f, bpID), map[string]any{"debug": true}).MustStatus(t, http.StatusOK)
+	bp.CommitMain(t, f, f.Group.ID, ownerID, bp.Chain(bp.Message, f.money(), bp.Record()))
+	bpID := f.debug(t)
 
 	for _, kind := range []string{faketg.ServiceJoin, faketg.ServicePin, faketg.ServiceChatInfo} {
 		f.TG.PushServiceMessage(f.Group.ChatID, kind, memberID)
@@ -123,7 +111,8 @@ func TestBP5_FailureKeepsTraceWithoutLeakingContent(t *testing.T) {
 	f := start(t, func(s *setup) {
 		s.opts.Configure = func(c *config.Config) { c.Log.Level = "debug" }
 	})
-	bpID := f.enable(t, "失败", bp.Chain(bp.Message, f.money().Ref("d1").Name("金钱"), bp.Record()))
+	bp.CommitMain(t, f, f.Group.ID, ownerID, bp.Chain(bp.Message, f.money().Ref("d1").Name("金钱"), bp.Record()))
+	bpID := bp.MainID(t, f, f.Group.ID)
 	const marker = "MARKER-bp5-a91d3c"
 	f.LLM.Script(fakellm.Step{Status: http.StatusUnauthorized, Body: `{"error":{"code":"unauthorized","message":"bad key"}}`})
 
@@ -152,8 +141,8 @@ func TestBP5_FailureKeepsTraceWithoutLeakingContent(t *testing.T) {
 	}
 }
 
-// BP-6 排队超过 queue.max_wait（默认 10 分钟）：不调上游、不做动作，每张启用的蓝图各留一条 expired
-// 临时执行日志；排着的延迟删除照常执行。
+// BP-6 排队超过 queue.max_wait（默认 10 分钟）：不调上游、不做动作，主蓝图留一条 expired 临时执行日志；
+// 排着的延迟删除照常执行。
 func TestBP6_QueuedTooLongExpires(t *testing.T) {
 	t.Parallel()
 	clk := testutil.NewClock()
@@ -161,8 +150,8 @@ func TestBP6_QueuedTooLongExpires(t *testing.T) {
 		s.opts.Clock = clk
 		s.opts.Configure = func(c *config.Config) { c.App.Roles = []string{"http", "bot"} }
 	})
-	send := f.enable(t, "发提醒", bp.Chain(bp.Message, bp.SendMessage("提醒", 2)))
-	judge := f.enable(t, "判断", bp.Chain(bp.Message, f.money(), bp.Record()))
+	bp.CommitMain(t, f, f.Group.ID, ownerID, bp.Chain(bp.Message, bp.SendMessage("提醒", 2), f.money(), bp.Record()))
+	id := bp.MainID(t, f, f.Group.ID)
 
 	w1 := f.StartPeer(t, "worker")
 	f.say(user(memberID, "Dee"), "first")
@@ -184,16 +173,14 @@ func TestBP6_QueuedTooLongExpires(t *testing.T) {
 	clk.Advance(11 * time.Minute)
 	f.StartPeer(t, "worker")
 
-	for _, id := range []int64{send, judge} {
-		p := f.waitTraces(t, id, 1)
-		s := p.Items[0]
-		if p.Total != 1 || s.Outcome != records.OutcomeExpired || s.KeptFor != records.KeptForExpired || s.Error != nil || s.FailedNode != nil ||
-			s.QueuedMS == nil || *s.QueuedMS < (10*time.Minute).Milliseconds() {
-			t.Fatalf("blueprint %d traces total %d, first %+v (queued_ms %v)", id, p.Total, s, deref(s.QueuedMS))
-		}
-		if steps := f.trace(t, id, s.ID).Trace.Steps; len(steps) != 0 {
-			t.Fatalf("expired trace of blueprint %d has steps %v", id, steps)
-		}
+	p := f.waitTraces(t, id, 1)
+	s := p.Items[0]
+	if p.Total != 1 || s.Outcome != records.OutcomeExpired || s.KeptFor != records.KeptForExpired || s.Error != nil || s.FailedNode != nil ||
+		s.QueuedMS == nil || *s.QueuedMS < (10*time.Minute).Milliseconds() {
+		t.Fatalf("main blueprint traces total %d, first %+v (queued_ms %v)", p.Total, s, deref(s.QueuedMS))
+	}
+	if steps := f.trace(t, id, s.ID).Trace.Main.Steps; len(steps) != 0 {
+		t.Fatalf("expired trace has steps %v", steps)
 	}
 	dels := f.TG.WaitFor("deleteMessage", 1, waitFor)
 	if len(dels) != 1 || dels[0].Params["message_id"] != itoa(sent[0].MessageID) || !dels[0].At.After(stoppedAt) {
@@ -208,7 +195,8 @@ func TestBP6_QueuedTooLongExpires(t *testing.T) {
 func TestBP7_AccessAndGroupIsolation(t *testing.T) {
 	t.Parallel()
 	f := start(t, nil)
-	bpA := f.enable(t, "A", bp.Chain(bp.Message, f.money().Ref("d1"), bp.Record()))
+	commitA := bp.CommitMain(t, f, f.Group.ID, ownerID, bp.Chain(bp.Message, f.money().Ref("d1"), bp.Record())).Commit
+	bpA := bp.MainID(t, f, f.Group.ID)
 	f.LLM.Script(fakellm.Step{Status: http.StatusUnauthorized, Body: `{"error":{"code":"unauthorized","message":"bad key"}}`})
 	f.say(user(memberID, "Dee"), "fails")
 	traceA := f.waitTraces(t, bpA, 1).Items[0].ID
@@ -216,36 +204,38 @@ func TestBP7_AccessAndGroupIsolation(t *testing.T) {
 	recA := f.WaitRecords(t, f.Group.ID, 1, waitFor)[0].ID
 
 	gB := f.ServeGroup(t, testutil.GroupOptions{Owner: ownerID, Members: []int64{memberID}})
-	bpB := f.EnableBlueprint(t, f.Owner, gB.ID, "B", bp.Chain(bp.Message, bp.Record()))
+	commitB := bp.Commit(t, f, bp.Set{Group: gB.ID, By: ownerID, Main: bp.Chain(bp.Message, bp.Record())}).Commit
+	bpB := bp.MainID(t, f, gB.ID)
 	f.TG.PushGroupMessage(gB.ChatID, models.Message{ID: nextMsgID(), From: user(memberID, "Dee"), Text: "in B"})
 	recB := f.WaitRecords(t, gB.ID, 1, waitFor)[0].ID
 
 	stray := f.Login(t, strayID)
 	for _, p := range []string{
-		bpPath(f, bpA), bpPath(f, bpA, "traces"), bpPath(f, bpA, "traces", traceA),
+		f.path("blueprints"), f.path("blueprint-commits", itoa64(commitA)), bpPath(f, bpA, "traces"), bpPath(f, bpA, "traces", traceA),
 		f.path("records"), f.path("records", itoa64(recA)),
 	} {
 		stray.Get(t, p).MustStatus(t, http.StatusNotFound)
 	}
-	for _, p := range []string{bpPath(f, bpB), bpPath(f, bpB, "traces"), f.path("records", itoa64(recB))} {
+	for _, p := range []string{f.path("blueprint-commits", itoa64(commitB)), bpPath(f, bpB, "traces"), f.path("records", itoa64(recB))} {
 		f.Owner.Get(t, p).MustStatus(t, http.StatusNotFound)
 	}
-	f.Owner.Get(t, bpPath(f, bpA)).MustStatus(t, http.StatusOK)
+	f.Owner.Get(t, f.path("blueprint-commits", itoa64(commitA))).MustStatus(t, http.StatusOK)
+	f.Owner.Get(t, testutil.GroupPath(gB.ID, "blueprint-commits", itoa64(commitB))).MustStatus(t, http.StatusOK)
 	f.Owner.Get(t, testutil.GroupPath(gB.ID, "records", itoa64(recB))).MustStatus(t, http.StatusOK)
 
 	f.Admin.Post(t, f.path("blueprint-gc"), nil).MustStatus(t, http.StatusForbidden)
 	f.Owner.Get(t, "/api/root/blueprint-gc").MustStatus(t, http.StatusNotFound)
 	f.Owner.Post(t, "/api/root/blueprint-gc", nil).MustStatus(t, http.StatusNotFound)
-	f.Owner.Post(t, f.path("blueprint-gc"), nil).MustStatus(t, http.StatusOK)
 }
 
-// BP-8 总超时：上游不响应时以 timeout/task_timeout 结束，任务暂存已删除。
+// BP-8 总超时：上游不响应时整次执行中止（aborted），错误 timeout/task_timeout，任务暂存已删除。
 func TestBP8_TaskTimeout(t *testing.T) {
 	t.Parallel()
 	f := start(t, func(s *setup) {
 		s.opts.TuneRunner = func(o *runner.Options) { o.TaskTimeout = time.Second }
 	})
-	bpID := f.enable(t, "超时", bp.Chain(bp.Message, f.money().Ref("d1"), bp.Record()))
+	bp.CommitMain(t, f, f.Group.ID, ownerID, bp.Chain(bp.Message, f.money().Ref("d1"), bp.Record()))
+	bpID := bp.MainID(t, f, f.Group.ID)
 	arrived := make(chan struct{}, 1)
 	f.LLM.Script(fakellm.Step{Delay: 30 * time.Second, Arrived: arrived})
 
@@ -258,8 +248,8 @@ func TestBP8_TaskTimeout(t *testing.T) {
 	s := f.waitTraces(t, bpID, 1).Items[0]
 	f.Settle(t)
 	wantErr := &records.StepError{Category: runner.CategoryTimeout, Reason: runner.ReasonTaskTimeout}
-	if s.Outcome != records.OutcomeFailed || s.FailedNode == nil || *s.FailedNode != "d1" || !reflect.DeepEqual(s.Error, wantErr) {
-		t.Fatalf("trace %+v (failed_node %v error %+v), want failed at d1 with timeout/task_timeout", s, deref(s.FailedNode), s.Error)
+	if s.Outcome != records.OutcomeAborted || s.FailedNode == nil || *s.FailedNode != "d1" || !reflect.DeepEqual(s.Error, wantErr) {
+		t.Fatalf("trace %+v (failed_node %v error %+v), want aborted at d1 with timeout/task_timeout", s, deref(s.FailedNode), s.Error)
 	}
 	if keys := f.taskKeys(t); len(keys) != 0 {
 		t.Fatalf("task staging left behind: %v", keys)

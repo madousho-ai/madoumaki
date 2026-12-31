@@ -8,24 +8,13 @@ import (
 	"testing"
 
 	"github.com/madousho-ai/madoumaki/internal/blueprint"
+	"github.com/madousho-ai/madoumaki/internal/testutil/bp"
 )
 
-// CreateBlueprint saves g as a new blueprint of the group, as c, and returns its ID. A blueprint
-// created with a graph starts disabled.
-func (e *AppEnv) CreateBlueprint(t *testing.T, c *Client, groupID int64, name string, g blueprint.Graph) int64 {
-	t.Helper()
-	return c.Post(t, GroupPath(groupID, "blueprints"), map[string]any{"name": name, "graph": g}).
-		MustStatus(t, http.StatusCreated).ID(t)
-}
+var _ bp.Env = (*AppEnv)(nil)
 
-// EnableBlueprint creates g as a blueprint of the group, as c, and enables it.
-func (e *AppEnv) EnableBlueprint(t *testing.T, c *Client, groupID int64, name string, g blueprint.Graph) int64 {
-	t.Helper()
-	id := e.CreateBlueprint(t, c, groupID, name, g)
-	c.Patch(t, GroupPath(groupID, "blueprints", strconv.FormatInt(id, 10)), map[string]any{"enabled": true}).
-		MustStatus(t, http.StatusOK)
-	return id
-}
+// BlueprintService is how bp.Commit reaches the running app.
+func (e *AppEnv) BlueprintService() *blueprint.Service { return e.Blueprints }
 
 // PlatformUpstream creates a platform LLM upstream with one model preset, as Root, and returns
 // their IDs; protocol is e.g. "jev" or "openai-compatible".

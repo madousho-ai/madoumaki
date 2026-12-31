@@ -17,7 +17,7 @@ import (
 // joinMethod reads join.method from the material the decision step sent.
 func joinMethod(t *testing.T, d recordDetail) string {
 	t.Helper()
-	if len(d.Trace.Steps) < 2 || d.Trace.Steps[1].Decision == nil {
+	if len(d.Trace.Main.Steps) < 2 || d.Trace.Main.Steps[1].Decision == nil {
 		t.Fatalf("record %d has no decision step: %v", d.ID, stepKinds(d.Trace))
 	}
 	var m struct {
@@ -25,8 +25,8 @@ func joinMethod(t *testing.T, d recordDetail) string {
 			Method string `json:"method"`
 		} `json:"join"`
 	}
-	if err := json.Unmarshal(d.Trace.Steps[1].Decision.Material, &m); err != nil {
-		t.Fatalf("material %s: %v", d.Trace.Steps[1].Decision.Material, err)
+	if err := json.Unmarshal(d.Trace.Main.Steps[1].Decision.Material, &m); err != nil {
+		t.Fatalf("material %s: %v", d.Trace.Main.Steps[1].Decision.Material, err)
 	}
 	return m.Join.Method
 }
@@ -35,8 +35,7 @@ func joinMethod(t *testing.T, d recordDetail) string {
 func TestBP9_MemberJoin(t *testing.T) {
 	t.Parallel()
 	f := start(t, nil)
-	src := bp.MemberJoinSource().Set("exclude", map[string]any{"bots": true, "added_by_admins": false})
-	f.enable(t, "入群", bp.ChainFrom(src, bp.Decision(f.upstream(), bp.YesNo("spam", "是不是广告号")), bp.Record()))
+	bp.CommitMain(t, f, f.Group.ID, ownerID, bp.Chain(bp.MemberJoin, bp.Decision(f.upstream(), bp.YesNo("spam", "是不是广告号")), bp.Record()))
 	chat := f.Group.ChatID
 
 	if got := f.TG.AllowedUpdates(); !slices.Contains(got, "chat_member") || !slices.Contains(got, "chat_join_request") {

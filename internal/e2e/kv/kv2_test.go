@@ -20,7 +20,7 @@ func TestKV2_ConcurrentIncrementsAreExact(t *testing.T) {
 	g := env.ServeGroup(t, testutil.GroupOptions{Members: []int64{42}})
 	owner := env.Login(t, g.Owner)
 	setLimits(t, env, g.ID, nil, new(-1), new(-1), false)
-	env.EnableBlueprint(t, owner, g.ID, "count", bp.Chain(bp.Message, bp.Record(), bp.KVWrite("incr", "hits")))
+	bp.CommitMain(t, env, g.ID, owner.TelegramID, bp.Chain(bp.Message, bp.Record(), bp.KVWrite("incr", "hits")))
 
 	for range 20 {
 		env.TG.PushGroupMessage(g.ChatID, text(42, "hi"))

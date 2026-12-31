@@ -16,6 +16,7 @@ import (
 
 	"github.com/go-telegram/bot/models"
 
+	"github.com/madousho-ai/madoumaki/internal/blueprint"
 	"github.com/madousho-ai/madoumaki/internal/kv"
 	"github.com/madousho-ai/madoumaki/internal/records"
 	"github.com/madousho-ai/madoumaki/internal/store"
@@ -152,25 +153,25 @@ func (f *fixture) lastDecisionBody(t *testing.T) []byte {
 func decisionStep(t *testing.T, tr records.Trace) records.Step {
 	t.Helper()
 	var out []records.Step
-	for _, s := range tr.Steps {
+	for _, s := range tr.Main.Steps {
 		if s.Decision != nil {
 			out = append(out, s)
 		}
 	}
 	if len(out) != 1 {
-		t.Fatalf("trace has %d decision steps, want 1: %+v", len(out), tr.Steps)
+		t.Fatalf("trace has %d decision steps, want 1: %+v", len(out), tr.Main.Steps)
 	}
 	return out[0]
 }
 
 func step(t *testing.T, tr records.Trace, nodeID string) records.Step {
 	t.Helper()
-	for _, s := range tr.Steps {
+	for _, s := range tr.Main.Steps {
 		if s.NodeID == nodeID {
 			return s
 		}
 	}
-	t.Fatalf("no step for node %s in %+v", nodeID, tr.Steps)
+	t.Fatalf("no step for node %s in %+v", nodeID, tr.Main.Steps)
 	return records.Step{}
 }
 
@@ -272,17 +273,18 @@ type dryResp struct {
 	trace records.Trace
 }
 
-func (f *fixture) dryRun(t *testing.T, c *testutil.Client, bpID int64, g any, sample map[string]any, images [][]byte) dryResp {
+// dryRun dry-runs the workspace with main blueprint g, which need not be committed.
+func (f *fixture) dryRun(t *testing.T, c *testutil.Client, g blueprint.Graph, sample map[string]any, images [][]byte) dryResp {
 	t.Helper()
-	body := map[string]any{"graph": g, "sample": sample}
+	body := bp.HeadBody(t, f, f.g.ID).WithMain(g).DryRun(sample)
 	if images != nil {
-		body["images"] = images
+		body.Images = images
 	}
 	raw, err := json.Marshal(body)
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := c.Post(t, testutil.GroupPath(f.g.ID, "blueprints", strconv.FormatInt(bpID, 10), "dry-run"), raw)
+	r := c.Post(t, testutil.GroupPath(f.g.ID, "blueprint-dry-run"), raw)
 	out := dryResp{Resp: r}
 	if r.Status == http.StatusOK {
 		var v struct {

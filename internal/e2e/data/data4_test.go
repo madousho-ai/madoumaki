@@ -41,8 +41,9 @@ func (e *env) distinctVersions(t *testing.T) []int {
 	return vs
 }
 
-// DATA-4: with a 100-record limit Sweep keeps the newest 100 and takes the deleted records' labels,
-// image refs and the old version only they used with them.
+// DATA-4: with a 100-record limit Sweep keeps the newest 100 and takes the deleted records' labels
+// and image refs with them. Whether the old commit and the version only it used go too is commit GC
+// (internal/e2e/commits/gc_test.go).
 func TestDATA4_SweepByCount(t *testing.T) {
 	t.Parallel()
 	clk := testutil.NewClock()
@@ -54,14 +55,13 @@ func TestDATA4_SweepByCount(t *testing.T) {
 	if err := e.Images.Put(t.Context(), "keyNew", imaging.Image{PNG: []byte("\x89PNG-new"), Width: 1, Height: 1}, false); err != nil {
 		t.Fatal(err)
 	}
-	bpID := e.EnableBlueprint(t, e.Owner, e.G.ID, "rec", chainRecord())
+	bp.CommitMain(t, e, e.G.ID, e.Owner.TelegramID, chainRecord())
 	e.send(t, 20, "旧版本", 1)
 	e.cloneRecords(t, e.G.ID, 49)
 	e.tagRecords(t, "old", "keyOld")
 	oldMax := e.maxRecordID(t, e.G.ID)
 
-	e.Owner.Post(t, testutil.GroupPath(e.G.ID, "blueprints", id(bpID), "versions"),
-		map[string]any{"base_version": 1, "graph": bp.Chain(bp.Message, bp.Record().Name("记录2"))}).MustStatus(t, http.StatusCreated)
+	bp.CommitMain(t, e, e.G.ID, e.Owner.TelegramID, bp.Chain(bp.Message, bp.Record().Name("记录2")))
 	e.send(t, 20, "新版本", 51)
 	var newest store.ExecutionRecord
 	if err := e.DB.Where("group_id = ? AND id > ?", e.G.ID, oldMax).Take(&newest).Error; err != nil {
@@ -71,17 +71,16 @@ func TestDATA4_SweepByCount(t *testing.T) {
 	for i := range clones {
 		clones[i] = newest
 		clones[i].ID = 0
+		clones[i].TaskID = cloneTask(newest.TaskID, i)
 	}
-	if err := e.DB.Omit("Group", "Version").CreateInBatches(&clones, 100).Error; err != nil {
+	if err := e.DB.Omit("Group", "Commit").CreateInBatches(&clones, 100).Error; err != nil {
 		t.Fatal(err)
 	}
 	e.tagRecords(t, "new", "keyNew")
-	if got := e.distinctVersions(t); len(got) != 2 {
+	if got := e.distinctVersions(t); len(got) != 2 || got[0] != 1 || got[1] != 2 {
 		t.Fatalf("versions before Sweep = %v, want [1 2]", got)
 	}
 
-	// Past the GC grace for version 1, which was replaced when version 2 was saved.
-	clk.Advance(2 * time.Hour)
 	e.sweep(t)
 
 	var left []int64
@@ -108,9 +107,6 @@ func TestDATA4_SweepByCount(t *testing.T) {
 	if len(refKeys) != 1 || refKeys[0] != "keyNew" {
 		t.Errorf("image refs left for keys %v, want [keyNew]", refKeys)
 	}
-	if got := e.distinctVersions(t); len(got) != 1 || got[0] != 2 {
-		t.Errorf("versions after Sweep = %v, want [2]", got)
-	}
 }
 
 // DATA-4: with days set to 1, Sweep deletes records and action logs from two days ago.
@@ -119,7 +115,7 @@ func TestDATA4_SweepByDays(t *testing.T) {
 	clk := testutil.NewClock()
 	e := start(t, testutil.AppOptions{Clock: clk}, testutil.GroupOptions{Members: []int64{20}})
 	e.Root(t).Put(t, "/api/root/retention-settings", map[string]any{"records": nil, "days": 1, "usage_days": nil}).MustStatus(t, http.StatusOK)
-	e.EnableBlueprint(t, e.Owner, e.G.ID, "rec", bp.Chain(bp.Message, bp.Delete(), bp.Record()))
+	bp.CommitMain(t, e, e.G.ID, e.Owner.TelegramID, bp.Chain(bp.Message, bp.Delete(), bp.Record()))
 	e.send(t, 20, "两天前", 1)
 	e.WaitIdle(t)
 	oldRecords, oldLogs := e.count(t, &store.ExecutionRecord{}, e.G.ID), e.count(t, &store.ActionLog{}, e.G.ID)

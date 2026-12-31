@@ -3,9 +3,10 @@
 package kv_test
 
 import (
-	"net/http"
+	"errors"
 	"testing"
 
+	"github.com/madousho-ai/madoumaki/internal/blueprint"
 	"github.com/madousho-ai/madoumaki/internal/testutil"
 	"github.com/madousho-ai/madoumaki/internal/testutil/bp"
 )
@@ -21,25 +22,19 @@ func TestKV11_ReadNodeRejectsWriteAndUnknownOps(t *testing.T) {
 	for _, op := range []string{"set", "keys"} {
 		t.Run(op, func(t *testing.T) {
 			t.Parallel()
-			r := owner.Post(t, testutil.GroupPath(g.ID, "blueprints"),
-				map[string]any{"name": "bad", "graph": bp.Chain(bp.Message, bp.KVRead(op, "k"))}).
-				MustStatus(t, http.StatusUnprocessableEntity)
-			if r.Reason != "graph_invalid" {
-				t.Skipf("KV-11: doc expects 422 graph_invalid with op unknown_value; code rejects in the request schema "+
-					"(blueprint.GraphNode.Schema enum) with no X-Madoumaki-Reason: %s", r.Body)
+			_, err := bp.TryCommit(t.Context(), env, bp.Set{Group: g.ID, By: owner.TelegramID, Main: bp.Chain(bp.Message, bp.KVRead(op, "k"))})
+			var oe *blueprint.OpError
+			if !errors.As(err, &oe) {
+				t.Fatalf("commit with kv_read op=%s: err %v, want a graph_invalid OpError", op, err)
 			}
-			var body struct {
-				Errors []struct {
-					Location string `json:"location"`
-					Message  string `json:"message"`
-				} `json:"errors"`
+			if oe.Reason != blueprint.ReasonGraphInvalid || oe.Issues == nil {
+				t.Fatalf("commit with kv_read op=%s: reason %q issues %v, want graph_invalid with issues", op, oe.Reason, oe.Issues)
 			}
-			r.JSON(t, &body)
-			if got, want := mustJSON(t, body.Errors), `[{"location":"nodes/kvdb1/config/op","message":"unknown_value"}]`; got != want {
+			if got, want := mustJSON(t, oe.Issues.Blueprints[blueprint.MainKey].Errors), `[{"Field":"nodes/kvdb1/config/op","Code":"unknown_value"}]`; got != want {
 				t.Fatalf("kv_read op=%s errors %s, want %s", op, got, want)
 			}
 		})
 	}
 	// The same op is fine on a write node, so the rejection is about the node kind.
-	env.CreateBlueprint(t, owner, g.ID, "ok", bp.Chain(bp.Message, bp.KVWrite("set", "k").Set("value", "v")))
+	bp.CommitMain(t, env, g.ID, owner.TelegramID, bp.Chain(bp.Message, bp.KVWrite("set", "k").Set("value", "v")))
 }

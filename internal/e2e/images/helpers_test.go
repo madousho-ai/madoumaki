@@ -18,6 +18,7 @@ import (
 	"github.com/go-telegram/bot/models"
 
 	"github.com/madousho-ai/madoumaki/internal/blueprint"
+	"github.com/madousho-ai/madoumaki/internal/nodes"
 	"github.com/madousho-ai/madoumaki/internal/records"
 	"github.com/madousho-ai/madoumaki/internal/store"
 	"github.com/madousho-ai/madoumaki/internal/testutil"
@@ -58,7 +59,8 @@ type grp struct {
 	testutil.ServedGroup
 
 	owner *testutil.Client
-	bp    int64
+	// head is the commit that made graph the group's main blueprint.
+	head  int64
 	graph blueprint.Graph
 }
 
@@ -66,8 +68,7 @@ type groupOpts struct {
 	owner int64
 	// stored false gives the group a grant exception without image storage, so it only borrows from
 	// the pool.
-	stored        bool
-	senderProfile bool
+	stored bool
 }
 
 func (e *env) group(t *testing.T, o groupOpts) *grp {
@@ -82,12 +83,12 @@ func (e *env) group(t *testing.T, o groupOpts) *grp {
 	if o.stored {
 		storage = "stored"
 	}
-	graph := bp.ChainFrom(bp.MessageSource().Set("images", true).Set("sender_profile", o.senderProfile),
+	graph := bp.ChainFrom(bp.MessageSource().Enrich(nodes.EnrichImages),
 		bp.Decision(bp.Platform(e.up, e.preset), bp.YesNo("spam", "是否广告")),
 		bp.Record().Set("image_storage", storage))
 	c := e.Login(t, g.Owner)
-	id := e.EnableBlueprint(t, c, g.ID, "img", graph)
-	return &grp{ServedGroup: g, owner: c, bp: id, graph: graph}
+	head := bp.CommitMain(t, e.AppEnv, g.ID, c.TelegramID, graph).Commit
+	return &grp{ServedGroup: g, owner: c, head: head, graph: graph}
 }
 
 type recordDetail struct {
@@ -269,15 +270,17 @@ func imageEntry(t *testing.T, tr records.Trace, kind string) records.ImageEntry 
 	return out[0]
 }
 
+// dryRun dry-runs the group's main blueprint, sent as the workspace on top of its head commit, against
+// the execution record.
 func (e *env) dryRun(t *testing.T, g *grp, recordID int64) records.Trace {
 	t.Helper()
-	raw, err := json.Marshal(map[string]any{"graph": g.graph, "sample": map[string]any{"record_id": recordID}})
+	raw, err := json.Marshal(bp.Body(&g.head).WithMain(g.graph).DryRun(map[string]any{"record_id": recordID}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	var v struct {
 		Trace records.Trace `json:"trace"`
 	}
-	g.owner.Post(t, testutil.GroupPath(g.ID, "blueprints", itoa(g.bp), "dry-run"), raw).MustStatus(t, http.StatusOK).JSON(t, &v)
+	g.owner.Post(t, testutil.GroupPath(g.ID, "blueprint-dry-run"), raw).MustStatus(t, http.StatusOK).JSON(t, &v)
 	return v.Trace
 }

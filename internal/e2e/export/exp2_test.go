@@ -33,7 +33,7 @@ const (
 func leakyGraph(upID, presetID int64, instructions string) blueprint.Graph {
 	return bp.Chain(bp.Message,
 		bp.Decision(bp.Platform(upID, presetID), bp.YesNo("spam", instructions)),
-		bp.SendMessage("警告 {{ src.sender.name }}", 0).Wire(nodes.PortMention, nodes.VarSender).
+		bp.SendMessage("警告 {{ evt.sender.name }}", 0).Input(nodes.PortMention, "evt.sender").
 			Set("mention_admins", true).
 			Set("mentions", []any{map[string]any{"id": adminID}, map[string]any{"username": fixedUser}}),
 		bp.DMAdmins(nodes.DMToAdmins, "私聊文案"),
@@ -42,8 +42,8 @@ func leakyGraph(upID, presetID int64, instructions string) blueprint.Graph {
 	)
 }
 
-// startLeaky serves the group and enables leakyGraph on it.
-func startLeaky(t *testing.T, chatID int64, title, username string) (e *env, bpID, upID, presetID int64) {
+// startLeaky serves the group and commits leakyGraph as its main blueprint.
+func startLeaky(t *testing.T, chatID int64, title, username string) (e *env, upID, presetID int64) {
 	t.Helper()
 	llm := fakellm.New(t)
 	llm.SetModels(fakellm.ProtocolJev, []string{modelID})
@@ -54,16 +54,16 @@ func startLeaky(t *testing.T, chatID int64, title, username string) (e *env, bpI
 	}
 	e.setSettings(t, settings{})
 	upID, presetID = e.PlatformUpstream(t, upstreamName, fakellm.ProtocolJev, llm.JevURL(), fakellm.Key, modelID)
-	bpID = e.EnableBlueprint(t, e.Owner, e.G.ID, "leaky", leakyGraph(upID, presetID, "旧问题说明-v1"))
-	return e, bpID, upID, presetID
+	bp.CommitMain(t, e, e.G.ID, e.Owner.TelegramID, leakyGraph(upID, presetID, "旧问题说明-v1"))
+	return e, upID, presetID
 }
 
 // EXP-2: an unredacted export still drops upstream, model, raw response, admins, raw errors and
-// non-event mentions; questions come from the version that ran.
+// non-event mentions; questions come from the commit that ran.
 func TestEXP2_AlwaysDroppedFields(t *testing.T) {
 	t.Parallel()
 	const chat = int64(-1009876543210)
-	e, bpID, upID, presetID := startLeaky(t, chat, "导出群Qx", "")
+	e, upID, presetID := startLeaky(t, chat, "导出群Qx", "")
 
 	e.TG.FailNextWith("deleteMessage", chat, 1, 400, rawTGError)
 	e.send(t, senderID, "加我赚钱", 1)
@@ -74,8 +74,7 @@ func TestEXP2_AlwaysDroppedFields(t *testing.T) {
 	mustContain(t, "record detail", string(detail.Body), upstreamName, modelID, rawMarker, "rawerr-Q9z", fixedUser,
 		strconv.FormatInt(adminID, 10), strconv.FormatInt(ownerID, 10))
 
-	e.Owner.Post(t, testutil.GroupPath(e.G.ID, "blueprints", strconv.FormatInt(bpID, 10), "versions"),
-		map[string]any{"base_version": 1, "graph": leakyGraph(upID, presetID, "新问题说明-v2")}).MustStatus(t, http.StatusCreated)
+	bp.CommitMain(t, e, e.G.ID, e.Owner.TelegramID, leakyGraph(upID, presetID, "新问题说明-v2"))
 
 	var ex exportItem
 	e.submit(t, e.Owner, map[string]any{}).MustStatus(t, http.StatusCreated).JSON(t, &ex)
@@ -89,7 +88,7 @@ func TestEXP2_AlwaysDroppedFields(t *testing.T) {
 		strconv.FormatInt(adminID, 10), strconv.FormatInt(ownerID, 10), "新问题说明-v2")
 	mustContain(t, "package", all, "导出群Qx", strconv.FormatInt(senderID, 10), "加我赚钱")
 
-	steps := path(t, p.lines[0], "trace", "steps").([]any)
+	steps := path(t, p.lines[0], "trace", "main", "steps").([]any)
 	kinds := []string{}
 	for _, s := range steps {
 		kinds = append(kinds, s.(map[string]any)["kind"].(string))

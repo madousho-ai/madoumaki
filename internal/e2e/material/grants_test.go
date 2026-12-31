@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/madousho-ai/madoumaki/internal/nodes"
 	"github.com/madousho-ai/madoumaki/internal/records"
 	"github.com/madousho-ai/madoumaki/internal/testutil/bp"
 )
@@ -41,13 +42,13 @@ func TestMAT1_GrantsOffByDefaultAndRevokeTakesEffect(t *testing.T) {
 	// Saving turns off switches the group is not granted, so the blueprint is saved while granted and
 	// the grant revoked afterwards: what is checked is the grant at execution time.
 	f.setGrants(t, grantSet{References: true})
-	f.EnableBlueprint(t, f.owner, f.g.ID, "refs", bp.ChainFrom(bp.MessageSource().Set("references", true), f.decision(), bp.Record()))
+	bp.CommitMain(t, f, f.g.ID, f.owner.TelegramID, bp.ChainFrom(bp.MessageSource().Enrich(nodes.EnrichReferences), f.decision(), bp.Record()))
 	f.setGrants(t, grantSet{})
 
 	f.pushText("找我 @spam_ch")
 	tr := f.record(t, 1).Trace
-	if tr.Enrichment == nil || tr.Enrichment.References != records.EnrichmentNotGranted {
-		t.Fatalf("enrichment %+v, want references not_granted", tr.Enrichment)
+	if tr.Main.Enrich == nil || tr.Main.Enrich.References != records.EnrichmentNotGranted {
+		t.Fatalf("enrichment %+v, want references not_granted", tr.Main.Enrich)
 	}
 	if n := f.usernameLookups("spam_ch"); n != 0 {
 		t.Fatalf("getChat @spam_ch %d times without the grant, want 0", n)
@@ -59,8 +60,8 @@ func TestMAT1_GrantsOffByDefaultAndRevokeTakesEffect(t *testing.T) {
 	f.setGrants(t, grantSet{References: true})
 	f.pushText("找我 @spam_ch")
 	tr = f.record(t, 2).Trace
-	if tr.Enrichment == nil || tr.Enrichment.References != records.EnrichmentOn {
-		t.Fatalf("enrichment %+v, want references on", tr.Enrichment)
+	if tr.Main.Enrich == nil || tr.Main.Enrich.References != records.EnrichmentOn {
+		t.Fatalf("enrichment %+v, want references on", tr.Main.Enrich)
 	}
 	if n := f.usernameLookups("spam_ch"); n != 1 {
 		t.Fatalf("getChat @spam_ch %d times, want 1", n)
@@ -75,8 +76,8 @@ func TestMAT1_GrantsOffByDefaultAndRevokeTakesEffect(t *testing.T) {
 	f.setGrants(t, grantSet{})
 	f.pushText("找我 @spam_ch")
 	tr = f.record(t, 3).Trace
-	if tr.Enrichment == nil || tr.Enrichment.References != records.EnrichmentNotGranted {
-		t.Fatalf("enrichment after revoking %+v, want references not_granted", tr.Enrichment)
+	if tr.Main.Enrich == nil || tr.Main.Enrich.References != records.EnrichmentNotGranted {
+		t.Fatalf("enrichment after revoking %+v, want references not_granted", tr.Main.Enrich)
 	}
 	if n := f.usernameLookups("spam_ch"); n != 1 {
 		t.Fatalf("getChat @spam_ch %d times after revoking, want still 1", n)

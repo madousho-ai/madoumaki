@@ -5,6 +5,7 @@ package servicebot
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/go-telegram/bot/models"
 
+	"github.com/madousho-ai/madoumaki/internal/records"
 	"github.com/madousho-ai/madoumaki/internal/store"
 	"github.com/madousho-ai/madoumaki/internal/testutil"
 	"github.com/madousho-ai/madoumaki/internal/testutil/faketg"
@@ -221,11 +223,31 @@ func actionLogs(t *testing.T, env *testutil.AppEnv, groupID int64) []store.Actio
 	return rs
 }
 
-// brief renders records as blueprint:bot pairs for failure messages.
+// recordedAt lists the record nodes, as blueprint/node, the execution behind r went through.
+func recordedAt(t *testing.T, r store.ExecutionRecord) string {
+	t.Helper()
+	var tr records.Trace
+	if err := json.Unmarshal([]byte(r.Trace), &tr); err != nil {
+		t.Fatalf("record %d trace: %v", r.ID, err)
+	}
+	parts := make([]string, len(tr.Recorded))
+	for i, at := range tr.Recorded {
+		parts[i] = at.Blueprint + "/" + at.Node
+	}
+	return strings.Join(parts, ",")
+}
+
+// brief renders records as commit:recorded-at:event:bot for failure messages.
 func brief(rs []store.ExecutionRecord) string {
 	parts := make([]string, len(rs))
 	for i, r := range rs {
-		parts[i] = fmt.Sprintf("%s:%s:bot%d", r.BlueprintName, r.Event, i64(r.BotID))
+		var tr records.Trace
+		_ = json.Unmarshal([]byte(r.Trace), &tr)
+		at := make([]string, len(tr.Recorded))
+		for j, a := range tr.Recorded {
+			at[j] = a.Blueprint + "/" + a.Node
+		}
+		parts[i] = fmt.Sprintf("c%d:%s:%s:bot%d", r.CommitID, strings.Join(at, ","), r.Event, i64(r.BotID))
 	}
 	return "[" + strings.Join(parts, " ") + "]"
 }

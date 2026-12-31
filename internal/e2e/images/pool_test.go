@@ -97,11 +97,11 @@ func TestIMG2_CleanupOnlyUnused(t *testing.T) {
 }
 
 // IMG-3: an avatar already in the pool is not downloaded again; both executions send the model the
-// same bytes.
+// same bytes. The sender profile, avatar included, is always looked up.
 func TestIMG3_PooledAvatarNotDownloadedAgain(t *testing.T) {
 	t.Parallel()
 	e := start(t)
-	a := e.group(t, groupOpts{owner: 501, stored: true, senderProfile: true})
+	a := e.group(t, groupOpts{owner: 501, stored: true})
 	e.TG.SetUserBio(memberID, "hi")
 	e.TG.SetUserAvatar(memberID, "av", "av-u")
 	e.TG.AddFile("av", "av-u", pngOf(t, 160, 160))

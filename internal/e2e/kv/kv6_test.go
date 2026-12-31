@@ -38,7 +38,7 @@ func TestKV6_FullStore(t *testing.T) {
 	setLimits(t, env, g.ID, new(2), nil, nil, false)
 	setString(t, owner, g.ID, "a", "5")
 	setString(t, owner, g.ID, "b", "x")
-	env.EnableBlueprint(t, owner, g.ID, "fill", bp.Chain(bp.Message,
+	bp.CommitMain(t, env, g.ID, owner.TelegramID, bp.Chain(bp.Message,
 		bp.Record(),
 		bp.KVWrite("set", "c").Set("value", "v"),
 		bp.KVWrite("incr", "a"),

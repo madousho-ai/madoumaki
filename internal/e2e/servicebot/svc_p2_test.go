@@ -117,7 +117,7 @@ func TestSVC11_OccupiedAndRecovered(t *testing.T) {
 	if sb := getServiceBot(t, s.Owner, g.ID); !sb.Serving {
 		t.Fatalf("after recovery serving=false (%s)", str(sb.NotServingReason))
 	}
-	env.EnableBlueprint(t, s.Owner, g.ID, "rec", bp.Chain(bp.Message, bp.Record()))
+	bp.CommitMain(t, env, g.ID, s.Owner.TelegramID, bp.Chain(bp.Message, bp.Record()))
 	env.TG.PushGroupText(g.ChatID, 500, "back")
 	if rs := env.WaitRecords(t, g.ID, 1, wait); i64(rs[0].BotID) != x.ID {
 		t.Fatalf("record by bot %d, want %d", i64(rs[0].BotID), x.ID)
@@ -136,7 +136,7 @@ func TestSVC11_ShortConflictsNotOccupied(t *testing.T) {
 	}})
 	s := serveWithUserBot(t, env, 7021, testutil.GroupOptions{Members: []int64{500}})
 	g, x := s.G, s.X
-	env.EnableBlueprint(t, s.Owner, g.ID, "rec", bp.Chain(bp.Message, bp.Record()))
+	bp.CommitMain(t, env, g.ID, s.Owner.TelegramID, bp.Chain(bp.Message, bp.Record()))
 
 	before := len(env.TG.CallsFor(x.Token, "getUpdates"))
 	env.TG.FailToken(x.Token, "getUpdates", 4, http.StatusConflict)
@@ -229,7 +229,7 @@ func TestSVC13_InstanceBot(t *testing.T) {
 		if !sb.Serving {
 			t.Fatalf("serving=false (%s) after Root's grant", str(sb.NotServingReason))
 		}
-		env.EnableBlueprint(t, owner, g.ID, "rec", bp.Chain(bp.Message, bp.Record()))
+		bp.CommitMain(t, env, g.ID, owner.TelegramID, bp.Chain(bp.Message, bp.Record()))
 		env.TG.PushGroupText(g.ChatID, 500, "hi")
 		if rs := env.WaitRecords(t, g.ID, 1, wait); i64(rs[0].BotID) != faketg.BotID {
 			t.Fatalf("record by bot %d, want the main bot", i64(rs[0].BotID))
@@ -254,7 +254,7 @@ func TestSVC13_InstanceBot(t *testing.T) {
 		if !sb.Implicit || !sb.Serving {
 			t.Fatalf("never chosen: implicit=%v serving=%v, want true/true", sb.Implicit, sb.Serving)
 		}
-		env.EnableBlueprint(t, owner, row.ID, "rec", bp.Chain(bp.Message, bp.Record()))
+		bp.CommitMain(t, env, row.ID, owner.TelegramID, bp.Chain(bp.Message, bp.Record()))
 		env.TG.PushGroupText(chatID, 500, "hi")
 		if rs := env.WaitRecords(t, row.ID, 1, wait); i64(rs[0].BotID) != faketg.BotID {
 			t.Fatalf("record by bot %d, want the main bot", i64(rs[0].BotID))

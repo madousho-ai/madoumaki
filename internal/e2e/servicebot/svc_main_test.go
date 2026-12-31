@@ -23,7 +23,7 @@ func TestSVC1_RegisterChooseExecute(t *testing.T) {
 	g, x := s.G, s.X
 	mainBefore := len(mainCallsIn(env, g.ChatID, actionMethods...))
 
-	env.EnableBlueprint(t, s.Owner, g.ID, "svc1", bp.Chain(bp.Message, bp.Delete(), bp.SendMessage("已处理", 0), bp.Record()))
+	bp.CommitMain(t, env, g.ID, s.Owner.TelegramID, bp.Chain(bp.Message, bp.Delete(), bp.SendMessage("已处理", 0), bp.Record()))
 	env.TG.PushGroupText(g.ChatID, 500, "spam")
 
 	rs := env.WaitRecords(t, g.ID, 1, wait)
@@ -65,9 +65,13 @@ func TestSVC2_OneTaskPerEvent(t *testing.T) {
 	s := serveWithUserBot(t, env, 7002, testutil.GroupOptions{Members: []int64{500}})
 	g, x := s.G, s.X
 
-	msgBP := env.EnableBlueprint(t, s.Owner, g.ID, "msg", bp.ChainFrom(bp.MessageSource().Set("edits", true), bp.Record()))
-	joinBP := env.EnableBlueprint(t, s.Owner, g.ID, "join", bp.Chain(bp.MemberJoin, bp.Record()))
-	reqBP := env.EnableBlueprint(t, s.Owner, g.ID, "req", bp.Chain(bp.JoinRequest, bp.Record()))
+	// One main blueprint with a line per event, where there were three blueprints; edited messages
+	// always reach the message line (the edits switch is gone).
+	c := bp.CommitMain(t, env, g.ID, s.Owner.TelegramID, bp.Main(
+		bp.On(bp.Message, bp.Record().Ref("rmsg")),
+		bp.On(bp.MemberJoin, bp.Record().Ref("rjoin")),
+		bp.On(bp.JoinRequest, bp.Record().Ref("rreq")),
+	)).Commit
 
 	env.TG.PushGroupMessage(g.ChatID, models.Message{ID: 90001, From: &models.User{ID: 500, FirstName: "m"}, Text: "hello"})
 	env.WaitRecords(t, g.ID, 1, wait)
@@ -80,25 +84,26 @@ func TestSVC2_OneTaskPerEvent(t *testing.T) {
 	env.Settle(t)
 
 	type key struct {
-		bp     int64
-		event  string
-		edited bool
+		commit   int64
+		recorded string
+		event    string
+		edited   bool
 	}
 	got := map[key]int{}
 	for _, r := range recordsOf(t, env, g.ID) {
 		if i64(r.BotID) != x.ID {
 			t.Fatalf("record %d (%s) bot_id=%d, want %d", r.ID, r.Event, i64(r.BotID), x.ID)
 		}
-		got[key{r.BlueprintID, r.Event, r.Edited}]++
+		got[key{r.CommitID, recordedAt(t, r), r.Event, r.Edited}]++
 	}
 	want := map[key]int{
-		{msgBP, bp.Message, false}:     1,
-		{msgBP, bp.Message, true}:      1,
-		{joinBP, bp.MemberJoin, false}: 1,
-		{reqBP, bp.JoinRequest, false}: 1,
+		{c, "main/rmsg", bp.Message, false}:     1,
+		{c, "main/rmsg", bp.Message, true}:      1,
+		{c, "main/rjoin", bp.MemberJoin, false}: 1,
+		{c, "main/rreq", bp.JoinRequest, false}: 1,
 	}
 	if !maps.Equal(got, want) {
-		t.Fatalf("records by blueprint/event/edited = %v, want %v", got, want)
+		t.Fatalf("records by commit/record node/event/edited = %v, want %v", got, want)
 	}
 
 	// chat_member and chat_join_request only arrive when listed explicitly (bot/bot.go AllowedUpdates).

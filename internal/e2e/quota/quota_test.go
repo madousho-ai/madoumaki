@@ -15,6 +15,7 @@ import (
 	"github.com/madousho-ai/madoumaki/internal/config"
 	"github.com/madousho-ai/madoumaki/internal/records"
 	"github.com/madousho-ai/madoumaki/internal/testutil"
+	"github.com/madousho-ai/madoumaki/internal/testutil/bp"
 	"github.com/madousho-ai/madoumaki/internal/testutil/fakellm"
 )
 
@@ -32,7 +33,7 @@ func TestQUO6_CallsQuota(t *testing.T) {
 	f := start(t, testutil.AppOptions{Clock: clk}, testutil.GroupOptions{})
 	up := f.platform(t, "plat", fakellm.ProtocolJev)
 	f.patchUpstream(t, up.ID, map[string]any{"quota": callsQuota("week", 2)})
-	bpID := f.enable(t, "spam", spamChain(up))
+	bpID := bp.CommitMain(t, f.env, f.g.ID, f.owner.TelegramID, spamChain(up)).Main
 
 	for i := range 2 {
 		f.pushMessage(t, 5001+i, "加我赚钱")
@@ -85,7 +86,7 @@ func TestQUO7_TokensQuota(t *testing.T) {
 	f := start(t, testutil.AppOptions{}, testutil.GroupOptions{})
 	up := f.platform(t, "plat", fakellm.ProtocolJev)
 	f.patchUpstream(t, up.ID, map[string]any{"quota": tokensQuota("week", -1, 20, -1)})
-	bpID := f.enable(t, "spam", spamChain(up))
+	bpID := bp.CommitMain(t, f.env, f.g.ID, f.owner.TelegramID, spamChain(up)).Main
 
 	for i := range 2 {
 		f.pushMessage(t, 5001+i, "加我赚钱")
@@ -136,8 +137,8 @@ func TestQUO8_GroupException(t *testing.T) {
 	a := f.g
 	b := f.serve(t, 11)
 	ownerB := f.env.Login(t, 11)
-	bpA := f.enable(t, "spam", spamChain(up))
-	bpB := f.env.EnableBlueprint(t, ownerB, b.ID, "spam", spamChain(up))
+	bpA := bp.CommitMain(t, f.env, f.g.ID, f.owner.TelegramID, spamChain(up)).Main
+	bpB := bp.CommitMain(t, f.env, b.ID, ownerB.TelegramID, spamChain(up)).Main
 	f.setGroupQuota(t, up.ID, a.ID, callsQuota("week", 5))
 
 	for i := range 2 {
@@ -188,7 +189,7 @@ func TestQUO8_GroupException(t *testing.T) {
 	if got := usable(ownerC, c.ID); got != "true" {
 		t.Fatalf("C with default 0: %q, want true", got)
 	}
-	bpC := f.env.EnableBlueprint(t, ownerC, c.ID, "spam", spamChain(up))
+	bpC := bp.CommitMain(t, f.env, c.ID, ownerC.TelegramID, spamChain(up)).Main
 	f.pushTo(t, c, 7001, "c")
 	f.env.Settle(t)
 	failedWith(t, f.lastTrace(t, ownerC, c.ID, bpC), "d1", records.StepError{Category: "quota", Reason: "quota_exhausted"})
@@ -225,8 +226,8 @@ func TestQUO9_QuotaNotLeaked(t *testing.T) {
 	b := f.serve(t, 11)
 	f.setGroupQuota(t, up.ID, a.ID, callsQuota("week", 5))
 	f.setGroupQuota(t, up.ID, b.ID, callsQuota("week", 4321))
-	f.enable(t, "spam", spamChain(up))
-	f.env.EnableBlueprint(t, f.env.Login(t, 11), b.ID, "spam", spamChain(up))
+	bp.CommitMain(t, f.env, f.g.ID, f.owner.TelegramID, spamChain(up))
+	bp.CommitMain(t, f.env, b.ID, f.env.Login(t, 11).TelegramID, spamChain(up))
 	f.pushTo(t, a, 5001, "a")
 	f.pushTo(t, b, 6001, "b")
 	f.env.WaitRecords(t, a.ID, 1, 5*time.Second)
@@ -300,7 +301,7 @@ func TestQUO9_QuotaNotLeaked(t *testing.T) {
 func TestQUO10_UsageByDayInTimezone(t *testing.T) {
 	t.Parallel()
 	f := start(t, testutil.AppOptions{Configure: func(c *config.Config) { c.Quota.Timezone = "Asia/Shanghai" }}, testutil.GroupOptions{})
-	f.enable(t, "spam", spamChain(f.platform(t, "plat", fakellm.ProtocolJev)))
+	bp.CommitMain(t, f.env, f.g.ID, f.owner.TelegramID, spamChain(f.platform(t, "plat", fakellm.ProtocolJev)))
 	f.pushMessage(t, 5001, "加我赚钱")
 	f.env.WaitRecords(t, f.g.ID, 1, 5*time.Second)
 	f.env.Settle(t)

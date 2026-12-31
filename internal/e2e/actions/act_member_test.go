@@ -23,7 +23,7 @@ func TestACT2_BanKeepsMemberOut(t *testing.T) {
 	const spammer = int64(500)
 	g := env.ServeGroup(t, testutil.GroupOptions{Members: []int64{spammer}})
 	owner := env.Login(t, g.Owner)
-	env.EnableBlueprint(t, owner, g.ID, "ban", bp.Chain(bp.Message, bp.Ban()))
+	bp.CommitMain(t, env, g.ID, owner.TelegramID, bp.Chain(bp.Message, bp.Ban()))
 
 	env.TG.PushGroupText(g.ChatID, spammer, "spam")
 	env.Settle(t)
@@ -51,7 +51,7 @@ func TestACT3_BasicGroup(t *testing.T) {
 	const kicked, muted = int64(500), int64(501)
 	g := env.ServeGroup(t, testutil.GroupOptions{ChatID: -5001, Members: []int64{kicked, muted}})
 	owner := env.Login(t, g.Owner)
-	kick := env.EnableBlueprint(t, owner, g.ID, "kick", bp.Chain(bp.Message, bp.Kick()))
+	bp.CommitMain(t, env, g.ID, owner.TelegramID, bp.Chain(bp.Message, bp.Kick()))
 
 	env.TG.PushGroupText(g.ChatID, kicked, "x")
 	env.Settle(t)
@@ -62,8 +62,7 @@ func TestACT3_BasicGroup(t *testing.T) {
 		t.Errorf("kicked member status %q, want left", got)
 	}
 
-	owner.Patch(t, bpPath(g.ID, kick), map[string]any{"enabled": false}).MustStatus(t, http.StatusOK)
-	env.EnableBlueprint(t, owner, g.ID, "mute", bp.Chain(bp.Message, bp.Mute(60)))
+	bp.CommitMain(t, env, g.ID, owner.TelegramID, bp.Chain(bp.Message, bp.Mute(60)))
 	env.TG.PushGroupText(g.ChatID, muted, "x")
 	env.Settle(t)
 	if got, want := callCounts(env.TG, g.ChatID), map[string]int{"banChatMember": 1}; !maps.Equal(got, want) {
@@ -82,18 +81,14 @@ func TestACT3_BasicGroup(t *testing.T) {
 	}
 }
 
-func adminsIncluded() bp.Node {
-	return bp.Source(bp.Message).Set("exclude", map[string]any{"admins": false, "bots": true, "channel_forwards": true})
-}
-
-// ACT-4 (action-nodes).
+// ACT-4 (action-nodes; admins' messages reach the main blueprint, there is no exclusion switch).
 func TestACT4_KickAdminFails(t *testing.T) {
 	t.Parallel()
 	env := testutil.StartApp(t, testutil.AppOptions{})
 	const admin = int64(20)
 	g := env.ServeGroup(t, testutil.GroupOptions{Admins: []int64{admin}})
 	owner := env.Login(t, g.Owner)
-	id := env.EnableBlueprint(t, owner, g.ID, "kick", bp.ChainFrom(adminsIncluded(), bp.Kick().Ref("kick")))
+	id := bp.CommitMain(t, env, g.ID, owner.TelegramID, bp.Chain(bp.Message, bp.Kick().Ref("kick"))).Main
 
 	env.TG.PushGroupText(g.ChatID, admin, "x")
 	env.Settle(t)
@@ -124,7 +119,7 @@ func TestACT5_MissingRightShownToOwner(t *testing.T) {
 	const member = int64(500)
 	g := env.ServeGroup(t, testutil.GroupOptions{Members: []int64{member}})
 	owner := env.Login(t, g.Owner)
-	id := env.EnableBlueprint(t, owner, g.ID, "del", bp.Chain(bp.Message, bp.Delete().Ref("del")))
+	id := bp.CommitMain(t, env, g.ID, owner.TelegramID, bp.Chain(bp.Message, bp.Delete().Ref("del"))).Main
 	env.TG.SetBotRights(g.ChatID, faketg.Rights{Delete: false, Restrict: true, Invite: true, Send: true})
 
 	env.TG.PushGroupText(g.ChatID, member, "x")
@@ -163,10 +158,9 @@ func TestACT6_MuteUntil(t *testing.T) {
 	const timed, forever = int64(500), int64(501)
 	g := env.ServeGroup(t, testutil.GroupOptions{Members: []int64{timed, forever}})
 	owner := env.Login(t, g.Owner)
-	env.EnableBlueprint(t, owner, g.ID, "hour", bp.Chain(bp.Message,
-		bp.Condition(`src.message.text == "hour"`), bp.Mute(3600)))
-	env.EnableBlueprint(t, owner, g.ID, "forever", bp.Chain(bp.Message,
-		bp.Condition(`src.message.text == "forever"`), bp.Mute(0)))
+	bp.CommitMain(t, env, g.ID, owner.TelegramID, bp.Chain(bp.Message,
+		bp.Condition(`evt.message.text == "hour"`).Else(bp.Condition(`evt.message.text == "forever"`), bp.Mute(0)),
+		bp.Mute(3600)))
 
 	env.TG.PushGroupText(g.ChatID, timed, "hour")
 	env.TG.PushGroupText(g.ChatID, forever, "forever")
@@ -213,7 +207,7 @@ func TestACT7_ChannelSender(t *testing.T) {
 		env := testutil.StartApp(t, testutil.AppOptions{})
 		g := env.ServeGroup(t, testutil.GroupOptions{})
 		owner := env.Login(t, g.Owner)
-		env.EnableBlueprint(t, owner, g.ID, "kick", bp.Chain(bp.Message, bp.Kick()))
+		bp.CommitMain(t, env, g.ID, owner.TelegramID, bp.Chain(bp.Message, bp.Kick()))
 		push(env, g.ChatID)
 		env.Settle(t)
 		if got, want := callCounts(env.TG, g.ChatID), map[string]int{"banChatSenderChat": 1}; !maps.Equal(got, want) {
@@ -233,7 +227,7 @@ func TestACT7_ChannelSender(t *testing.T) {
 		g := env.ServeGroup(t, testutil.GroupOptions{})
 		owner := env.Login(t, g.Owner)
 		settings(t, owner, g.ID, false)
-		env.EnableBlueprint(t, owner, g.ID, "mute", bp.Chain(bp.Message, bp.Mute(60)))
+		bp.CommitMain(t, env, g.ID, owner.TelegramID, bp.Chain(bp.Message, bp.Mute(60)))
 		push(env, g.ChatID)
 		env.Settle(t)
 		if got := callCounts(env.TG, g.ChatID); len(got) != 0 {
@@ -251,7 +245,7 @@ func TestACT7_ChannelSender(t *testing.T) {
 		g := env.ServeGroup(t, testutil.GroupOptions{})
 		owner := env.Login(t, g.Owner)
 		settings(t, owner, g.ID, true)
-		env.EnableBlueprint(t, owner, g.ID, "mute", bp.Chain(bp.Message, bp.Mute(60)))
+		bp.CommitMain(t, env, g.ID, owner.TelegramID, bp.Chain(bp.Message, bp.Mute(60)))
 		push(env, g.ChatID)
 		env.Settle(t)
 		if got, want := callCounts(env.TG, g.ChatID), map[string]int{"banChatSenderChat": 1}; !maps.Equal(got, want) {
@@ -264,15 +258,15 @@ func TestACT7_ChannelSender(t *testing.T) {
 	})
 }
 
-// ACT-8 (action-nodes; a message already deleted counts as deleted).
-func TestACT8_TwoBlueprintsDeleteSameMessage(t *testing.T) {
+// ACT-8 (action-nodes; a message already deleted counts as deleted). Two delete nodes in a row stand
+// in for the two blueprints of the old model: a group has one main blueprint.
+func TestACT8_TwoNodesDeleteSameMessage(t *testing.T) {
 	t.Parallel()
 	env := testutil.StartApp(t, testutil.AppOptions{})
 	const member = int64(500)
 	g := env.ServeGroup(t, testutil.GroupOptions{Members: []int64{member}})
 	owner := env.Login(t, g.Owner)
-	env.EnableBlueprint(t, owner, g.ID, "first", bp.Chain(bp.Message, bp.Delete()))
-	env.EnableBlueprint(t, owner, g.ID, "second", bp.Chain(bp.Message, bp.Delete()))
+	id := bp.CommitMain(t, env, g.ID, owner.TelegramID, bp.Chain(bp.Message, bp.Delete().Ref("del1"), bp.Delete().Ref("del2"))).Main
 
 	env.TG.PushGroupText(g.ChatID, member, "x")
 	env.Settle(t)
@@ -285,7 +279,7 @@ func TestACT8_TwoBlueprintsDeleteSameMessage(t *testing.T) {
 	if len(logs) != 2 || logs[0].Result != "ok" || logs[1].Result != "ok" {
 		t.Fatalf("action logs %+v, want 2 ok", logs)
 	}
-	if *logs[0].BlueprintID == *logs[1].BlueprintID {
-		t.Errorf("both logs from blueprint %d, want one per blueprint", *logs[0].BlueprintID)
+	if got := [2][2]any{{deref(logs[0].BlueprintID), deref(logs[0].NodeID)}, {deref(logs[1].BlueprintID), deref(logs[1].NodeID)}}; got != [2][2]any{{id, "del1"}, {id, "del2"}} {
+		t.Errorf("logs from (blueprint, node) %v, want (%d, del1) then (%d, del2)", got, id, id)
 	}
 }

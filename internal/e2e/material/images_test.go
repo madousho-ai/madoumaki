@@ -5,6 +5,7 @@ package material
 import (
 	"testing"
 
+	"github.com/madousho-ai/madoumaki/internal/nodes"
 	"github.com/madousho-ai/madoumaki/internal/records"
 	"github.com/madousho-ai/madoumaki/internal/testutil/bp"
 	"github.com/madousho-ai/madoumaki/internal/testutil/fakellm"
@@ -13,7 +14,7 @@ import (
 func (f *fixture) imagesBlueprint(t *testing.T) {
 	t.Helper()
 	f.setGrants(t, grantSet{Images: true})
-	f.EnableBlueprint(t, f.owner, f.g.ID, "img", bp.ChainFrom(bp.MessageSource().Set("images", true).Set("sender_profile", false), f.decision(), bp.Record()))
+	bp.CommitMain(t, f, f.g.ID, f.owner.TelegramID, bp.ChainFrom(bp.MessageSource().Enrich(nodes.EnrichImages), f.decision(), bp.Record()))
 }
 
 // MAT-6: a photo reaches the model scaled to 512px on its long side; an LLM upstream that does not

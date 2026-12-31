@@ -96,12 +96,20 @@ func TestLLM1_KeysOnlyShowLast4(t *testing.T) {
 	ownID := gcreate.ID(t)
 	badID := f.groupUpstream(t, tpl, "bad", badGroupKey)
 
-	f.enable(t, "plat", spamChain(bp.Platform(platID, preset)))
-	f.enable(t, "own", spamChain(bp.Upstream{Group: true, ID: ownID, ModelID: "jev-latest"}))
-	f.enable(t, "bad", spamChain(bp.Upstream{Group: true, ID: badID, ModelID: "jev-latest"}))
+	// One main blueprint per group: the three decisions that were three blueprints run one after
+	// another, the one with the bad key last so it fails only itself.
+	mainID := bp.CommitMain(t, f.env, f.g.ID, f.owner.TelegramID, bp.Chain(bp.Message,
+		bp.Decision(bp.Platform(platID, preset), bp.YesNo("money", "Is it a money scam?")),
+		bp.Decision(bp.Upstream{Group: true, ID: ownID, ModelID: "jev-latest"}, bp.YesNo("money", "Is it a money scam?")),
+		bp.Decision(bp.Upstream{Group: true, ID: badID, ModelID: "jev-latest"}, bp.YesNo("money", "Is it a money scam?")),
+		bp.Record(),
+	)).Main
 	f.push(t, "加我赚钱")
-	f.env.WaitRecords(t, f.g.ID, 2, 5*time.Second)
 	f.env.Settle(t)
+	tr := f.onlyTrace(t, mainID)
+	if got := []string{stepOf(t, tr, "d1").Status, stepOf(t, tr, "d2").Status, stepOf(t, tr, "d3").Status}; !slices.Equal(got, []string{"ok", "ok", "failed"}) {
+		t.Fatalf("decision step statuses (plat, own, bad) = %q, want [ok ok failed]", got)
+	}
 
 	var auths []string
 	for _, r := range decisionRequests(f.llm) {
@@ -182,7 +190,7 @@ func TestLLM2_CiphertextBoundToUpstream(t *testing.T) {
 	f := start(t, testutil.AppOptions{}, testutil.GroupOptions{})
 	a := f.platform(t, "a", fakellm.ProtocolJev)
 	b := f.platform(t, "b", fakellm.ProtocolJev)
-	bpID := f.enable(t, "b", spamChain(b))
+	bpID := bp.CommitMain(t, f.env, f.g.ID, f.owner.TelegramID, spamChain(b)).Main
 
 	f.push(t, "first")
 	f.env.WaitRecords(t, f.g.ID, 1, 5*time.Second)
@@ -256,7 +264,7 @@ func TestLLM4_InvalidGroupKeyDoesNotUsePlatformKey(t *testing.T) {
 	f.platform(t, "plat", fakellm.ProtocolJev)
 	tpl := f.template(t, "tpl", fakellm.ProtocolJev)
 	own := f.groupUpstream(t, tpl, "own", badGroupKey)
-	bpID := f.enable(t, "own", spamChain(bp.Upstream{Group: true, ID: own, ModelID: "jev-latest"}))
+	bpID := bp.CommitMain(t, f.env, f.g.ID, f.owner.TelegramID, spamChain(bp.Upstream{Group: true, ID: own, ModelID: "jev-latest"})).Main
 
 	f.pushMessage(t, 5001, "加我赚钱")
 	f.env.Settle(t)

@@ -19,9 +19,9 @@ func TestKV5_InterpolatedNameIsNotParsed(t *testing.T) {
 	env := testutil.StartApp(t, testutil.AppOptions{})
 	g := env.ServeGroup(t, testutil.GroupOptions{Members: []int64{42}})
 	owner := env.Login(t, g.Owner)
-	env.EnableBlueprint(t, owner, g.ID, "note", bp.Chain(bp.Message,
+	bp.CommitMain(t, env, g.ID, owner.TelegramID, bp.Chain(bp.Message,
 		bp.Record(),
-		bp.KVWrite("set", "note:{{ src.sender.id }}").Set("value", "{{ src.sender.name }}"),
+		bp.KVWrite("set", "note:{{ evt.sender.id }}").Set("value", "{{ evt.sender.name }}"),
 	))
 
 	tr := pushAndRecord(t, env, owner, g, models.Message{Text: "hi", From: &models.User{ID: 42, FirstName: "x EX 1"}}, 1)

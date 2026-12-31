@@ -22,7 +22,7 @@ func TestACT10_DeleteAfterSurvivesWorkerRestart(t *testing.T) {
 	first := env.StartPeer(t, "worker")
 	g := env.ServeGroup(t, testutil.GroupOptions{})
 	owner := env.Login(t, g.Owner)
-	env.EnableBlueprint(t, owner, g.ID, "notice", bp.Chain(bp.Message, bp.SendMessage("注意", 1)))
+	bp.CommitMain(t, env, g.ID, owner.TelegramID, bp.Chain(bp.Message, bp.SendMessage("注意", 1)))
 
 	env.TG.PushGroupText(g.ChatID, 500, "x")
 	if n := len(env.TG.WaitFor("sendMessage", 1, waitCall)); n != 1 {
