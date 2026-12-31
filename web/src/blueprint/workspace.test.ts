@@ -1690,3 +1690,65 @@ describe('workspace: the merge in detail (T120)', () => {
     expect((stored()[HEAD_KEY] as { conflicts: unknown }).conflicts).toEqual([{ ...old, resolved: true }])
   })
 })
+
+// 导入的子蓝图带着它来自哪个 bundle：只有建它的那次提交用（WorkspaceBlueprintBody.bundle），
+// 后端记下来，再导入同一个文件时导入预览才认得出。一路上任何一层丢了它都认不出
+describe('workspace: where an imported sub blueprint came from', () => {
+  const SOURCE = { id: 'Q6RZ3WJ7KDN2XYMBTAHLVFPSGE', key: 'kb00001a' }
+  const IMPORTED = { name: '广告检测(2)', folder: null, description: '拦广告', bundle: SOURCE, graph: REPLY_GRAPH }
+  const SENT = { name: '广告检测(2)', folder: null, description: '拦广告', bundle: SOURCE, graph: REPLY_GRAPH }
+
+  async function withImport(): Promise<Ws> {
+    const ws = await loaded()
+    ws.setBlueprint('kimp0001', structuredClone(IMPORTED))
+    return ws
+  }
+
+  it('sends it in the commit body', async () => {
+    const ws = await withImport()
+    expect(ws.view.kimp0001.bundle).toEqual(SOURCE)
+    expect(ws.toBody().blueprints.kimp0001).toEqual(SENT)
+  })
+
+  it('still sends it after a reload', async () => {
+    await withImport()
+    setActivePinia(createPinia())
+    const ws = await loaded()
+    expect(ws.view.kimp0001.bundle).toEqual(SOURCE)
+    expect(ws.toBody().blueprints.kimp0001).toEqual(SENT)
+  })
+
+  it('still sends it after another tab wrote it', async () => {
+    const ws = await loaded()
+    await otherTab(ws, HEAD_KEY, HEAD41)
+    await otherTab(ws, `${HEAD_KEY}.kimp0001`, IMPORTED)
+    expect(ws.view.kimp0001.bundle).toEqual(SOURCE)
+    expect(ws.toBody().blueprints.kimp0001).toEqual(SENT)
+  })
+
+  it('still sends it after its graph, name and folder change', async () => {
+    const ws = await withImport()
+    ws.setGraph('kimp0001', AD_GRAPH)
+    ws.setBlueprint('kimp0001', { name: '广告检测3' })
+    ws.setBlueprint('kimp0001', { folder: 'f1' })
+    expect(ws.view.kimp0001.bundle).toEqual(SOURCE)
+    expect(ws.toBody().blueprints.kimp0001).toEqual({ ...SENT, name: '广告检测3', folder: 'f1', graph: AD_GRAPH })
+  })
+
+  it('still sends it after a 409 merge that carries it back', async () => {
+    const ws = await withImport()
+    const body: MergeConflictError = {
+      title: 'Conflict',
+      status: 409,
+      detail: 'conflict',
+      head: { id: 42, by: { id: 4, name: '李四' }, at: '2026-12-31T08:00:00Z' },
+      workspace: { base: 42, blueprints: { kimp0001: structuredClone(SENT) }, deleted: [], folders: { f1: '反垃圾', f2: '欢迎' } },
+      conflicts: [],
+      issues: {},
+      renamed: [],
+    }
+    await merging(ws).adoptMerge(body)
+    expect([ws.base, ws.view.kimp0001.bundle]).toEqual([42, SOURCE])
+    expect(ws.toBody().blueprints.kimp0001).toEqual(SENT)
+  })
+})

@@ -8,7 +8,7 @@ import { groupKey } from '../composables/useGroup'
 import type { BlueprintCommitDetail, BlueprintEvent, BlueprintNodeKind, CommittedBlueprint, ExecutionRecordDetail, Graph, GroupBody, Trace } from '../api/gen/types.gen'
 import ExecutionRecordPage from './ExecutionRecordPage.vue'
 import { STATIC } from '../mock/static'
-import { recordedAt, v4Trace } from '../testing/trace.fixture'
+import { callStep, recordedAt, sourceStep, startStep, subFrame, v4Trace } from '../testing/trace.fixture'
 
 const api = vi.hoisted(() => ({ getExecutionRecord: vi.fn(), getBlueprintOptions: vi.fn(), getBlueprintCommit: vi.fn() }))
 vi.mock('../api/gen/sdk.gen', () => api)
@@ -329,6 +329,57 @@ describe('ExecutionRecordPage', () => {
       expect(api.getBlueprintCommit).toHaveBeenLastCalledWith({ path: { group_id: 12, commit_id: 42 } })
       expect(view(w).attributes('data-state')).toBe('none')
       expect(view(w).attributes('data-graph')).toBe('2')
+    })
+  })
+  // 记录页没载入工作区：调用节点要按那次执行的提交判断子蓝图在不在，拿工作区判断会把在的也报成「不存在」
+  describe('call nodes on the real canvas', () => {
+    const CALLS: Graph = {
+      schema: 4,
+      nodes: [
+        { id: 'message', kind: 'event_source', name: '消息源', ref: '', pos: [0, 0], config: { enrich: {} } },
+        { id: 'cl1', kind: 'call_blueprint', name: '查广告', ref: 'call1', pos: [240, 0], config: { blueprint: 'k3f9a2' } },
+        { id: 'cl2', kind: 'call_blueprint', name: '欢迎', ref: 'call2', pos: [240, 160], config: { blueprint: 'kwel001' } },
+        { id: 'cl3', kind: 'call_blueprint', name: '旧的', ref: 'call3', pos: [240, 320], config: { blueprint: 'kgone01' } },
+      ],
+      edges: [{ from: 'message', port: 'out', to: 'cl1' }],
+    }
+    const SUB: Graph = { schema: 4, nodes: [{ id: 'start', kind: 'start', name: '开始', pos: [0, 0], config: { event: 'message', inputs: [] } } as unknown as NonNullable<Graph['nodes']>[number]], edges: [] }
+
+    beforeEach(() => {
+      vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+      // cl1 走过了子蓝图 k3f9a2；cl2 调的 kwel001 在提交里但这次没走；cl3 调的 kgone01 不在提交里
+      api.getExecutionRecord.mockResolvedValue(
+        res({ ...detail(null), trace: v4Trace({ commit: 42, steps: [sourceStep(), callStep('cl1', { end: 'returned', frame: subFrame([startStep()]) }, { name: '查广告' })] }) }),
+      )
+      api.getBlueprintCommit.mockResolvedValue(res(commit([committed('main', CALLS), committed('k3f9a2', SUB, { name: '广告检测' }), committed('kwel001', SUB, { name: '入群欢迎词' })])))
+      api.getBlueprintOptions.mockResolvedValue(res({ node_kinds: STATIC.blueprint_options.node_kinds, events: STATIC.blueprint_options.events }))
+    })
+    afterEach(() => {
+      vi.unstubAllGlobals()
+    })
+
+    it('names the called sub blueprints of the commit, and marks only the one not in it as missing', async () => {
+      const router = createRouter({
+        history: createMemoryHistory(),
+        routes: [
+          { path: '/groups/:groupId/records/:recordId', component: ExecutionRecordPage },
+          { path: '/:rest(.*)', component: { render: () => h('div') } },
+        ],
+      })
+      await router.push('/groups/12/records/1001')
+      const w = mount(ExecutionRecordPage, {
+        attachTo: document.body,
+        global: { plugins: [i18n, router], provide: { [groupKey as symbol]: { group: ref(group(['group.blueprints.view'])), setGroup: vi.fn(), reload: vi.fn() } } },
+      })
+      await flushPromises()
+      await vi.waitFor(() => {
+        expect(w.find('[data-testid="node-cl3"]').exists()).toBe(true)
+      })
+      expect(w.findAll('[data-testid^="call-target-"], [data-testid^="call-missing-"]').map((e) => [e.attributes('data-testid'), e.text()])).toEqual([
+        ['call-target-cl1', '广告检测'],
+        ['call-target-cl2', '入群欢迎词'],
+        ['call-missing-cl3', i18n.global.t('blueprintNode.call.missing', { key: 'kgone01' })],
+      ])
     })
   })
 })

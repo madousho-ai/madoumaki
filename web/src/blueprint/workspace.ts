@@ -485,7 +485,16 @@ export const useWorkspaceStore = defineStore('blueprint-workspace', {
       this.head = detail.commit
       this.committed = c.blueprints
       this.committedFolders = c.folders
+      // 合并结果里新建的蓝图可能不带简介和 bundle（它们只在建蓝图那次提交里用）：从合并前的工作区补回来，
+      // 否则再导入同一个文件时认不出以前导入过
+      const before = this.blueprints
       this.blueprints = clone(body.workspace.blueprints)
+      for (const [k, b] of Object.entries(this.blueprints)) {
+        const old = before[k] as WorkspaceBlueprint | undefined
+        if (!old || k in c.blueprints) continue
+        if (b.bundle === undefined && old.bundle) b.bundle = clone(old.bundle)
+        if (b.description === undefined && old.description !== undefined) b.description = old.description
+      }
       this.deleted = [...(body.workspace.deleted ?? [])]
       this.folders = clone(body.workspace.folders)
       this.conflicts = (body.conflicts ?? []).map((x) => ({ ...clone(x), resolved: false }))
@@ -583,7 +592,13 @@ export const useWorkspaceStore = defineStore('blueprint-workspace', {
     toBody(): WorkspaceBody {
       const blueprints: WorkspaceBody['blueprints'] = {}
       for (const [k, b] of Object.entries(this.blueprints)) {
-        blueprints[k] = { name: b.name, folder: b.folder, graph: b.graph, ...(b.description !== undefined ? { description: b.description } : {}) }
+        blueprints[k] = {
+          name: b.name,
+          folder: b.folder,
+          graph: b.graph,
+          ...(b.description !== undefined ? { description: b.description } : {}),
+          ...(b.bundle ? { bundle: { id: b.bundle.id, key: b.bundle.key } } : {}),
+        }
       }
       return { base: this.base, blueprints, deleted: [...this.deleted], folders: { ...this.folders } }
     },

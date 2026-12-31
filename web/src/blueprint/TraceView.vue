@@ -11,7 +11,7 @@ import TraceProfiles from './TraceProfiles.vue'
 import TraceSteps from './TraceSteps.vue'
 import { graphToFlow, type CanvasEdge, type CanvasNode } from './flow'
 import { EMPTY_PORTS, portTable, type PortLookup } from './ports'
-import { failedAt, findFrame, MAIN_FRAME, tracePorts, walkedEdges } from './trace'
+import { failedAt, findFrame, MAIN_FRAME, traceFrames, tracePorts, walkedEdges } from './trace'
 
 // graph 是主蓝图帧那张图，graphs 按蓝图键给执行指向的提交里的其它图。
 // graphState 说明为什么没有图：gone 提交已被清理、failed 取图失败、denied 没有查看蓝图的权限；不给且没有图时按 gone
@@ -23,6 +23,8 @@ const props = defineProps<{
   graphState?: GraphState | null
   nodeKinds?: BlueprintNodeKind[] | null
   events?: BlueprintEvent[] | null
+  // 那次执行所在提交里各蓝图的名字
+  names?: Record<string, string>
 }>()
 const emit = defineEmits<{ retryGraph: [] }>()
 
@@ -78,7 +80,20 @@ const upstreams = computed(() => {
   return m
 })
 
+const frameNames = computed(() => new Map(traceFrames(props.trace).map((f) => [f.frame.blueprint.key, f.frame.blueprint.name])))
+
+// 按那次执行的提交判断子蓝图在不在：工作区可能没载入、或是另一个群的，拿它判断会误报「不存在」。
+// 取不到提交内容时判断不了
+function calleeName(key: string): string | null | undefined {
+  const name = frameNames.value.get(key) ?? props.names?.[key]
+  if (name) return name
+  const graphs = props.graphs ?? {}
+  if (key in graphs) return key
+  return Object.keys(graphs).length ? null : undefined
+}
+
 provide(canvasHostKey, {
+  calleeName,
   errorCount: () => 0,
   warningCount: () => 0,
   nodeWarnings: () => [],

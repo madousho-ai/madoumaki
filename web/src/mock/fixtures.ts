@@ -212,12 +212,12 @@ export const AD_SUB_GRAPH: Graph = {
       name: '像广告吗',
       ref: 'd1',
       pos: [260, 0],
-      inputs: { material: ref('input.i_msg') },
+      inputs: { material: ref('input.消息') },
       config: { llm_upstream: { kind: 'platform', id: 3 }, model: { preset_id: 11 }, blocks: ['message'], questions: [{ name: 'ad', type: 'yes_no', instructions: '这条消息是不是广告？', options: [] }] },
     },
-    { id: 'c1', kind: 'condition', name: '够格了吗', ref: 'c1', pos: [520, 0], config: { expr: 'd1.ad.prob >= input.i_thr' } },
+    { id: 'c1', kind: 'condition', name: '够格了吗', ref: 'c1', pos: [520, 0], config: { expr: 'd1.ad.prob >= input.阈值' } },
     { id: 'r1', kind: 'record_sink', name: '记录被回复的那条', ref: 'r1', pos: [780, -60], inputs: { subject: ref('evt.reply_message') }, config: { image_storage: 'metadata' } },
-    { id: 'a1', kind: 'delete_message', name: '删掉', ref: 'a1', pos: [1040, -60], inputs: { message: ref('input.i_msg') }, config: {} },
+    { id: 'a1', kind: 'delete_message', name: '删掉', ref: 'a1', pos: [1040, -60], inputs: { message: ref('input.消息') }, config: {} },
     { id: 's1', kind: 'stop', name: '到此为止', ref: 's1', pos: [1300, -60], config: {} },
   ],
   edges: [
@@ -233,7 +233,7 @@ export const UNCALLED_SUB_GRAPH: Graph = {
   schema: STATIC.blueprint_options.schema_version,
   nodes: [
     start('member_join', [{ id: 'i_who', name: '新人', type: 'participant', required: true, help: '' }]),
-    { id: 'w1', kind: 'send_message', name: '欢迎', ref: 'w1', pos: [260, 0], inputs: { '@mention': ref('input.i_who') }, config: { text: '欢迎！', mentions: [], mention_admins: false, delete_after: 60 } },
+    { id: 'w1', kind: 'send_message', name: '欢迎', ref: 'w1', pos: [260, 0], inputs: { '@mention': ref('input.新人') }, config: { text: '欢迎！', mentions: [], mention_admins: false, delete_after: 60 } },
   ],
   edges: [{ from: 'start', port: 'out', to: 'w1' }],
 }

@@ -7,7 +7,7 @@ import type { BlueprintGcPreview, BlueprintHistoryEntry, BlueprintIssues, GraphI
 import { REASON_HEADER, statusOf, unwrap } from '../../api/result'
 import AppIcon from '../../components/AppIcon.vue'
 import { useConfirm } from '../../composables/useConfirm'
-import { dateTime, relativeTime } from '../../format'
+import { dateTime, relativePast } from '../../format'
 import { MAIN_KEY, useWorkspaceStore } from '../workspace'
 import CommitDiff from './CommitDiff.vue'
 
@@ -56,13 +56,6 @@ async function load(next = false) {
     more.value = false
   }
 }
-
-watch(show, (open) => {
-  if (!open) return
-  opened.value = null
-  void load()
-  if (props.canManage) void loadGc()
-})
 
 function nameOf(key: string): string {
   if (key === MAIN_KEY) return t('blueprintEditor.mainName')
@@ -184,6 +177,19 @@ async function runGc() {
     gcBusy.value = false
   }
 }
+
+// 页面第一次打开抽屉时才挂上这个组件，挂上时 show 已经是真：不立即执行就不会加载。
+// 放在最后：立即执行时要用到上面声明的 gc 等状态
+watch(
+  show,
+  (open) => {
+    if (!open) return
+    opened.value = null
+    void load()
+    if (props.canManage) void loadGc()
+  },
+  { immediate: true },
+)
 </script>
 
 <template>
@@ -278,7 +284,7 @@ async function runGc() {
                   class="hp-when muted"
                   :datetime="e.created_at"
                   :title="dateTime(e.created_at)"
-                >{{ relativeTime(e.created_at, locale, now) }}</time>
+                >{{ relativePast(e.created_at, locale, now) }}</time>
               </div>
               <p
                 class="hp-message"

@@ -190,7 +190,8 @@ describe('mock commit history, restore and clean up', () => {
     const all = [...first.items, ...second.items]
     expect(all.at(-1)?.id).toBe(FIRST_COMMIT_ID)
     expect(new Set(all.map((e) => e.kind))).toEqual(new Set(['normal', 'merge', 'restore', 'import']))
-    expect(all.find((e) => e.kind === 'merge')?.mine).toBeTruthy()
+    const merge = all.find((e) => e.kind === 'merge') as { committed_by: unknown; mine?: { committed_by: unknown } } | undefined
+    expect(merge?.mine?.committed_by).toEqual(merge?.committed_by)
     expect(all.find((e) => e.kind === 'restore')?.restored_from).toBe(RESTORED_FROM_ID)
     expect(all.every((e) => (e.changed.length ?? 0) > 0)).toBe(true)
   })
@@ -535,13 +536,26 @@ describe('mock merge conflict demo (US5)', () => {
     expect(presence.head.id).toBe(id)
     const stale = await commit(HEAD_COMMIT_ID, '')
     expect([stale.status, mergeConflictOf(409, stale.headers.get('X-Madoumaki-Reason'), await stale.json())]).toEqual([409, null])
-    // 留下的「旧的举报处理」本来就有结构错误：这里按用户放弃那次调用处理掉
-    const { [BROKEN_SUB_KEY]: _broken, ...kept } = first.workspace.blueprints
-    const main = { ...kept.main, graph: { ...kept.main.graph, nodes: (kept.main.graph.nodes ?? []).filter((n) => n.id !== 'cb1') } }
-    expect(_broken).toBeDefined()
-    const next = await send('POST', 'blueprint-commits', { base: id, blueprints: { ...kept, main }, deleted: [], folders: first.workspace.folders, message: MERGE_DEMO_NAMES.conflict })
+    const next = await send('POST', 'blueprint-commits', { ...first.workspace, message: MERGE_DEMO_NAMES.conflict })
     expect(next.status).toBe(201)
     expect((await json<{ commit: { id: number } }>(next)).commit.id).toBe(id + 1)
+  })
+
+  it('takes the returned workspace as it is, every conflict handled, as a normal commit on Bob’s', async () => {
+    const r = await commit(HEAD_COMMIT_ID, `顺手：${MERGE_DEMO_NAMES.conflict}一下`)
+    expect(r.status).toBe(409)
+    const { head, workspace } = await json<MergeConflictError>(r)
+    const callee = workspace.blueprints[BROKEN_SUB_KEY]
+    expect(callee.graph.nodes?.find((n) => n.kind === 'delete_message')?.inputs?.message).toEqual({ ref: 'evt.message' })
+    const next = await send('POST', 'blueprint-commits', { ...workspace, message: '处理完冲突' })
+    expect(next.status).toBe(201)
+    const done = await json<{ commit: { id: number; parent: number | null } }>(next)
+    expect(done.commit).toMatchObject({ id: head.id + 1 })
+  })
+
+  it('fires only on a blueprint name that is exactly the trigger', async () => {
+    const r = await send('POST', 'blueprint-commits', { base: HEAD_COMMIT_ID, blueprints: { kx: { name: `${MERGE_DEMO_NAMES.conflict}2`, folder: null, graph: { schema: STATIC.blueprint_options.schema_version, nodes: [], edges: [] } } }, deleted: [], folders: { f1: '反垃圾', f2: '欢迎' }, message: '' })
+    expect(r.status).not.toBe(409)
   })
 
   it('answers a merge with no conflicts that fails the check on too many nodes', async () => {

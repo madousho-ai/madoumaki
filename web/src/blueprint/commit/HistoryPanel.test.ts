@@ -230,6 +230,36 @@ describe('HistoryPanel', () => {
       expect(ids(w)).toEqual(['history-45', 'history-44', 'history-42', 'history-41'])
     })
 
+    // 页面第一次打开抽屉时才挂上面板，挂上时 show 已经是 true：上面那条先挂载再打开，抓不到这种
+    it('loads the first page when mounted already open', async () => {
+      await workspace()
+      const w = mount(HistoryPanel, {
+        props: { groupId: 12, canManage: true, show: true },
+        global: globals(),
+      })
+      await flushPromises()
+      expect(api.listBlueprintCommits.mock.calls).toEqual([[{ path: { group_id: 12 }, query: { limit: 20 } }]])
+      expect(api.previewBlueprintGc).toHaveBeenCalledTimes(1)
+      expect(ids(w)).toEqual(['history-45', 'history-44', 'history-42', 'history-41'])
+      expect(w.find('[data-testid="history-empty"]').exists()).toBe(false)
+    })
+
+    // 服务器时钟比本机快几秒时，刚提交的那条不该显示成「…后」；早些的照常是「…前」
+    it.each([
+      ['en', /\bin\b/, '2 minutes ago'],
+      ['zh-CN', /后/, '2分钟前'],
+    ] as const)('puts no commit in the future when the server clock is a few seconds ahead (%s)', async (locale, future, earlier) => {
+      i18n.global.locale.value = locale
+      vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-12-30T09:59:55Z') })
+      api.listBlueprintCommits.mockResolvedValue(ok({ items: [entry(45), entry(44, { created_at: '2026-12-30T09:57:55Z' })], next_cursor: null }))
+      await workspace()
+      const w = await mountPanel()
+      const times = w.findAll('.hp-item time').map((e) => e.text())
+      vi.useRealTimers()
+      expect(times[0]).not.toMatch(future)
+      expect(times[1]).toBe(earlier)
+    })
+
     it('asks for the next page with the cursor of the last one and appends it, then offers no more', async () => {
       await workspace()
       const w = await mountPanel()

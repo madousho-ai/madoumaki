@@ -96,14 +96,15 @@ function gcRun(groupId: number) {
 
 const owner = (groupId: number) => fx.MY_GROUPS.find((g) => g.id === groupId)?.admin_type === 'owner'
 
-// 页面演示用的拒绝：工作区里有一张叫这些名字的蓝图就触发；节点数超出限额是真算的
+// 页面演示用的拒绝：工作区里有一张叫这些名字的蓝图、或提交说明里含这些词就触发；节点数超出限额是真算的
 export const REFUSAL_NAMES = { rateLimited: '演示限流', baseGone: '演示基础已清理', tooMany: '演示蓝图太多' } as const
 
-function refusal(body: WorkspaceBody): Response | null {
+function refusal(body: WorkspaceBody & { message?: string }): Response | null {
   const names = Object.values(body.blueprints).map((b) => b.name)
-  if (names.includes(REFUSAL_NAMES.rateLimited)) return HttpResponse.json({ title: 'Too Many Requests', status: 429 }, { status: 429, headers: { 'X-Madoumaki-Reason': 'rate_limited', 'Retry-After': '3' } })
-  if (names.includes(REFUSAL_NAMES.baseGone)) return problem(410, 'Gone', 'base_gone')
-  const errors = names.includes(REFUSAL_NAMES.tooMany) ? [{ location: 'body.blueprints', message: 'too_many', value: {} }] : []
+  const has = (w: string) => names.includes(w) || (body.message ?? '').includes(w)
+  if (has(REFUSAL_NAMES.rateLimited)) return HttpResponse.json({ title: 'Too Many Requests', status: 429 }, { status: 429, headers: { 'X-Madoumaki-Reason': 'rate_limited', 'Retry-After': '3' } })
+  if (has(REFUSAL_NAMES.baseGone)) return problem(410, 'Gone', 'base_gone')
+  const errors = has(REFUSAL_NAMES.tooMany) ? [{ location: 'body.blueprints', message: 'too_many', value: {} }] : []
   for (const [k, b] of Object.entries(body.blueprints)) {
     if ((b.graph.nodes ?? []).length > STATIC.blueprint_options.limits.nodes) errors.push({ location: `body.blueprints/${k}/graph/nodes`, message: 'too_many_nodes', value: {} })
   }
@@ -277,7 +278,7 @@ function checkGraph(graph: Graph, main: boolean, set: Resolved): BlueprintIssues
         errors.push({ location: at, code: 'input_outside_sub', param: path })
         continue
       }
-      const plain = root === 'input' && !more.length ? declared.find((x) => x.id === prop) : undefined
+      const plain = root === 'input' && !more.length ? declared.find((x) => x.name === prop) : undefined
       const v = plain ? { type: plain.type } : root === 'evt' && !more.length ? (prop === undefined ? vars[0] : vars.find((x) => x.name === prop)) : undefined
       if (!v) errors.push({ location: at, code: 'ref_unknown', param: path })
       else if (p.type && p.type !== v.type && !(typeGroups[p.type] ?? []).includes(v.type)) errors.push({ location: at, code: 'ref_type', param: path })

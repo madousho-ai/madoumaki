@@ -318,4 +318,46 @@ describe('WorkspaceBar', () => {
     await w.get('[data-testid="open-history"]').trigger('click')
     expect(w.emitted('history')).toEqual([[]])
   })
+  // 刚提交完的 head 是「现在」：栏里的时钟最多一分钟才走一次，服务器时钟也可能比本机快几秒，都不该显示成「…后」
+  describe('how long ago the head was committed', () => {
+    const at = (iso: string) => ({ ...ref(43), created_at: iso })
+    const time = (w: Wrapper) => w.get('[data-testid="workspace-clean"] time').text()
+
+    it('says a commit two minutes ago is two minutes ago', async () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-12-30T10:02:00Z') })
+      await workspace({ changes: false })
+      const w = mountBar()
+      expect(time(w)).toBe('2 minutes ago')
+      i18n.global.locale.value = 'zh-CN'
+      await flushPromises()
+      expect(time(w)).toBe('2分钟前')
+    })
+
+    it.each([
+      ['en', /\bin\b/],
+      ['zh-CN', /后/],
+    ] as const)('does not put a commit made after the bar opened in the future (%s)', async (locale, future) => {
+      i18n.global.locale.value = locale
+      vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-12-30T10:00:00Z') })
+      const ws = await workspace({ changes: false })
+      const w = mountBar()
+      vi.setSystemTime(Date.parse('2026-12-30T10:00:04Z'))
+      ws.head = at('2026-12-30T10:00:04Z')
+      ws.list = { ...ws.list!, head: ws.head }
+      ws.base = 43
+      await flushPromises()
+      expect(time(w)).not.toMatch(future)
+    })
+
+    it.each([
+      ['en', /\bin\b/],
+      ['zh-CN', /后/],
+    ] as const)('does not put a commit a few seconds ahead by the server clock in the future (%s)', async (locale, future) => {
+      i18n.global.locale.value = locale
+      vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-12-30T09:59:55Z') })
+      await workspace({ changes: false })
+      const w = mountBar()
+      expect(time(w)).not.toMatch(future)
+    })
+  })
 })

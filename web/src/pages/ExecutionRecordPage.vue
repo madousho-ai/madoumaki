@@ -19,6 +19,7 @@ const { group } = useGroup()
 
 const record = ref<ExecutionRecordDetail | null>(null)
 const graphs = ref<Record<string, Graph>>({})
+const names = ref<Record<string, string>>({})
 const graphState = ref<'loading' | 'gone' | 'failed' | 'denied' | null>(null)
 const graph = computed(() => (record.value ? (graphs.value[record.value.trace.main.blueprint.key] ?? null) : null))
 const nodeKinds = ref<BlueprintNodeKind[] | null>(null)
@@ -50,6 +51,7 @@ async function load() {
     if (gen !== generation) return
     record.value = r
     graphs.value = {}
+    names.value = {}
     loadError.value = null
     void loadGraph(gen, r)
   } catch (err) {
@@ -73,10 +75,12 @@ async function loadGraph(gen: number, r: ExecutionRecordDetail) {
     const c = unwrap(await getBlueprintCommit({ path: { group_id: groupId.value, commit_id: r.commit_id } }))
     if (gen !== generation) return
     graphs.value = Object.fromEntries((c.blueprints ?? []).map((b) => [b.key, b.graph]))
+    names.value = Object.fromEntries((c.blueprints ?? []).map((b) => [b.key, b.name]))
     graphState.value = graphs.value[r.trace.main.blueprint.key] ? null : 'gone'
   } catch (err) {
     if (gen !== generation) return
     graphs.value = {}
+    names.value = {}
     const status = statusOf(err)
     graphState.value = status === 404 ? 'gone' : status === 403 ? 'denied' : 'failed'
   }
@@ -226,6 +230,7 @@ watch(
     :trace="record.trace"
     :graph="graph"
     :graphs="graphs"
+    :names="names"
     :graph-state="graphState"
     :node-kinds="nodeKinds"
     :events="events"

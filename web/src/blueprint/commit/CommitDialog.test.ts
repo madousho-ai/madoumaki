@@ -272,6 +272,41 @@ describe('CommitDialog', () => {
     })
   })
 
+  // 提交只检查改过的蓝图和主蓝图（graph.md §4「范围」）：没改过的子蓝图有错也不拦，对话框不能说「改好后才能提交」
+  describe('check errors of blueprints the commit does not check', () => {
+    async function mainOnly() {
+      const ws = await workspace({ changes: false })
+      ws.setGraph('main', MAIN_EDITED)
+      return ws
+    }
+
+    it('does not say errors of an unchanged sub blueprint must be fixed first, and commits', async () => {
+      await mainOnly()
+      api.commitBlueprints.mockResolvedValue(ok(result(ref(43)), 201))
+      const w = mountDialog({ errors: { hello: [problem(1)] } })
+      await flushPromises()
+      expect(w.text().includes(t('blueprintCommit.checkErrors', { n: 1 }))).toBe(false)
+      expect(disabled(w)).toBe(false)
+      await submit(w)
+      expect(Object.keys((api.commitBlueprints.mock.calls[0][0] as { body: { blueprints: object } }).body.blueprints)).toEqual(['main'])
+      expect(w.emitted('update:show')).toEqual([[false]])
+    })
+
+    it('says errors of the main blueprint must be fixed first', async () => {
+      await mainOnly()
+      const w = mountDialog({ errors: { main: [problem(2)] } })
+      await flushPromises()
+      expect(w.get('[data-testid="commit-problems"] .cd-warn').text()).toBe(t('blueprintCommit.checkErrors', { n: 1 }))
+    })
+
+    it('says errors of a changed sub blueprint must be fixed first', async () => {
+      await workspace()
+      const w = mountDialog({ errors: { spam: [problem(3)] } })
+      await flushPromises()
+      expect(w.get('[data-testid="commit-problems"] .cd-warn').text()).toBe(t('blueprintCommit.checkErrors', { n: 1 }))
+    })
+  })
+
   describe('201 created', () => {
     it('adopts the new commit as the base, clears the changes and emits committed', async () => {
       const ws = await workspace()

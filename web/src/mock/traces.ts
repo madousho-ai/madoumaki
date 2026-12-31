@@ -82,15 +82,15 @@ function cond(id: string, name: string, expr: string, reads: NonNullable<Step['c
 }
 
 const SUB_START = step('start', 'start', '开始')
-const subDecision = (prob: number) => step('k1', 'decision', '像广告吗', { duration_ms: 900, inputs: { material: refIn('input.i_msg', 'message') }, decision: decision(prob) })
+const subDecision = (prob: number) => step('k1', 'decision', '像广告吗', { duration_ms: 900, inputs: { material: refIn('input.消息', 'message') }, decision: decision(prob) })
 const subCheck = (prob: number) =>
   cond(
     'c1',
     '够格了吗',
-    'd1.ad.prob >= input.i_thr',
+    'd1.ad.prob >= input.阈值',
     [
       { path: 'd1.ad.prob', nil: false, value: prob },
-      { path: 'input.i_thr', nil: false, value: 0.9 },
+      { path: 'input.阈值', nil: false, value: 0.9 },
     ],
     prob >= 0.9,
   )
@@ -98,7 +98,7 @@ const SUB_RECORD = step('r1', 'record_sink', '记录被回复的那条', {
   inputs: { subject: refIn('evt.reply_message', 'reply_message', true) },
   record: { downgraded: false, image_storage: 'metadata', labels: [], subject_missing: true },
 })
-const subDelete = (over: Partial<Step> = {}) => step('a1', 'delete_message', '删掉', { duration_ms: 120, inputs: { message: refIn('input.i_msg', 'message') }, action: action('delete_message'), ...over })
+const subDelete = (over: Partial<Step> = {}) => step('a1', 'delete_message', '删掉', { duration_ms: 120, inputs: { message: refIn('input.消息', 'message') }, action: action('delete_message'), ...over })
 const SUB_STOP = step('s1', 'stop', '到此为止', { port: null })
 
 // 帧的 inputs 按普通输入名字，调用步骤的 inputs 按普通输入 ID
@@ -135,7 +135,7 @@ function must<T>(v: T | undefined): T {
 const nested = (task: string, steps: Step[], over: Partial<Trace> = {}): Trace => fx.trace(steps, { task, started_at: ago(30), labels: [], ...over })
 
 const RETURNED_FRAME = adFrame([SUB_START, subDecision(0.85), subCheck(0.85)])
-const CAUGHT_FRAME = adFrame([SUB_START, step('k1', 'decision', '像广告吗', { duration_ms: 30_000, status: 'failed', port: null, inputs: { material: refIn('input.i_msg', 'message') }, error: UPSTREAM_ERR })])
+const CAUGHT_FRAME = adFrame([SUB_START, step('k1', 'decision', '像广告吗', { duration_ms: 30_000, status: 'failed', port: null, inputs: { material: refIn('input.消息', 'message') }, error: UPSTREAM_ERR })])
 
 export const TRACES = {
   // 走到头：回到主蓝图从 out 接着走，主蓝图的记录节点记下
@@ -153,7 +153,7 @@ export const TRACES = {
     { commit: UNCAUGHT_COMMIT_ID, outcome: 'failed', recorded: [{ blueprint: fx.AD_SUB_KEY, node: 'r1' }] },
   ),
   // 中止：总时限到了，调用步骤失败、没有端口，「失败」输出不走
-  aborted: nested('task24', [...HEAD, callStep({ end: 'aborted', frame: adFrame([SUB_START, step('k1', 'decision', '像广告吗', { duration_ms: 118_000, status: 'failed', port: null, inputs: { material: refIn('input.i_msg', 'message') }, error: ABORT_ERR })]) }, { status: 'failed', port: null, error: ABORT_ERR })], {
+  aborted: nested('task24', [...HEAD, callStep({ end: 'aborted', frame: adFrame([SUB_START, step('k1', 'decision', '像广告吗', { duration_ms: 118_000, status: 'failed', port: null, inputs: { material: refIn('input.消息', 'message') }, error: ABORT_ERR })]) }, { status: 'failed', port: null, error: ABORT_ERR })], {
     outcome: 'aborted',
     recorded: [],
     duration_ms: 120_000,

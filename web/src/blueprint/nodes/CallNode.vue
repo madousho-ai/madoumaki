@@ -4,15 +4,21 @@ import { useI18n } from 'vue-i18n'
 import type { NodeProps } from '@xyflow/vue'
 import type { CanvasNode } from '../flow'
 import type { CallConfig } from '../sub'
+import { useCanvas } from '../context'
 import { useWorkspaceStore } from '../workspace'
 import NodeShell from './NodeShell.vue'
 
 const props = defineProps<NodeProps<CanvasNode>>()
 const { t } = useI18n()
 const ws = useWorkspaceStore()
+const canvas = useCanvas()
 const callee = computed(() => (props.data.config as Partial<CallConfig>).blueprint ?? '')
-// 名字从工作区现读：子蓝图改了名，节点上立刻跟着变
-const target = computed(() => (callee.value ? ws.view[callee.value] : undefined))
+// 编辑器里名字从工作区现读：子蓝图改了名，节点上立刻跟着变。执行记录的画布按那次执行的提交判断，由宿主给
+const targetName = computed<string | null | undefined>(() => {
+  if (!callee.value) return null
+  if (canvas.calleeName) return canvas.calleeName(callee.value)
+  return ws.view[callee.value]?.name ?? null
+})
 const bypassed = computed(() => !!ws.list?.bypasses?.includes(props.id))
 </script>
 
@@ -32,13 +38,13 @@ const bypassed = computed(() => !!ws.list?.bypasses?.includes(props.id))
       :data-testid="`call-bypassed-${id}`"
     >{{ t('blueprintNode.call.bypassed') }}</span>
     <span
-      v-if="target"
+      v-if="targetName"
       class="bp-call-target"
-      :title="target.name"
+      :title="targetName"
       :data-testid="`call-target-${id}`"
-    >{{ target.name }}</span>
+    >{{ targetName }}</span>
     <span
-      v-else
+      v-else-if="targetName === null"
       class="bp-call-missing"
       :data-testid="`call-missing-${id}`"
     >{{ callee ? t('blueprintNode.call.missing', { key: callee }) : t('blueprintNode.call.none') }}</span>

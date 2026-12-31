@@ -56,11 +56,13 @@ const changes = computed(() =>
     .sort((a, b) => Number(b.key === MAIN_KEY) - Number(a.key === MAIN_KEY) || a.name.localeCompare(b.name)),
 )
 
-// 打开时先给出检查已经报出的结构错误；提交被 422 拒绝后换成服务器这次的结果
+// 打开时先给出检查已经报出的结构错误；提交被 422 拒绝后换成服务器这次的结果。
+// 提交只检查改过的蓝图和主蓝图（graph.md §4 范围）：没改过的子蓝图的错误不拦提交，这里不列，免得说「改好后才能提交」却提交得了
+const checkedKeys = computed(() => new Set([MAIN_KEY, ...ws.changedKeys.filter((k) => !ws.deleted.includes(k))]))
 const problems = computed(() => {
   const by = rejected.value ?? props.errors ?? {}
   return Object.entries(by)
-    .filter(([, list]) => list.length > 0)
+    .filter(([key, list]) => list.length > 0 && (rejected.value !== null || checkedKeys.value.has(key)))
     .map(([key, list]) => ({
       key,
       name: nameOf(key),

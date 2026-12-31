@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { NButton } from 'naive-ui'
 import AppIcon from '../../components/AppIcon.vue'
-import { dateTime, relativeTime } from '../../format'
+import { dateTime, relativePast } from '../../format'
 import { MAIN_KEY, useWorkspaceStore } from '../workspace'
 
 // 蓝图页顶部的一条：工作区有没有没提交的改动、存没存进浏览器、有没有被别的标签页盖掉，和提交历史的入口
@@ -88,7 +88,7 @@ function discardAll() {
         <time
           :datetime="head.created_at"
           :title="dateTime(head.created_at)"
-        >{{ relativeTime(head.created_at, locale, now) }}</time>
+        >{{ relativePast(head.created_at, locale, now) }}</time>
       </span>
       <span
         v-else

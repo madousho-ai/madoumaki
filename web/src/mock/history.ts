@@ -96,7 +96,7 @@ function steps(): Step[] {
       node(m.graph, 'l1').config = { labels: ['新人'] }
     },
   })
-  out.push({ id: 38, kind: 'merge', mine: true, by: BOB, message: '合并 Bob 的改动', edit: (bs) => (must(bs.get(fx.AD_SUB_KEY)).name = '广告检测（试）') })
+  out.push({ id: 38, kind: 'merge', mine: true, by: fx.ME_REF, message: '合并 Bob 的改动', edit: (bs) => (must(bs.get(fx.AD_SUB_KEY)).name = '广告检测（试）') })
   out.push({
     id: 39,
     message: '先停掉广告检测',
@@ -138,7 +138,7 @@ function commitOf(prev: fx.MockCommit | null, bs: Map<string, CommittedBlueprint
     kind: s.kind ?? 'normal',
     message: s.message ?? '',
     restored_from: s.restoredFrom ?? null,
-    ...(s.mine ? { mine: { id: s.id, kind: 'mine', changed, committed_by: fx.ME_REF, created_at: at, message: '我这边改了子蓝图名字', restored_from: null } } : {}),
+    ...(s.mine ? { mine: { id: s.id, kind: 'mine', changed, committed_by: by, created_at: at, message: '我这边改了子蓝图名字', restored_from: null } } : {}),
   }
 }
 

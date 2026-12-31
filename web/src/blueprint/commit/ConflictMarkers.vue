@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { NButton } from 'naive-ui'
 import type { Graph, MergeRenamed } from '../../api/gen/types.gen'
 import AppIcon from '../../components/AppIcon.vue'
-import { relativeTime } from '../../format'
+import { relativePast } from '../../format'
 import { useIssueText } from '../text'
 import { MAIN_KEY, useWorkspaceStore, type WorkspaceConflict } from '../workspace'
 import { useWhereText } from './where'
@@ -72,9 +72,13 @@ function placeText(c: WorkspaceConflict): string {
   return parts.filter((p): p is string => !!p).join(' · ')
 }
 
-function valueText(c: WorkspaceConflict, v: unknown): string {
+function valueText(c: WorkspaceConflict, v: unknown, side?: string): string {
   if (v === null || v === undefined || v === '') {
     if (c.port) return t('blueprintConflict.unlinked')
+    // callee 的值是调用节点指向哪张；基础里没有这个节点（是新加的调用）时为 null，
+    // 但那张子蓝图在基础里一定还在（合并只在这时报 callee），「原来」写它的名字而不是「删掉了」
+    const callee = c.mine ?? c.theirs
+    if (c.kind === 'callee' && side === 'base' && typeof callee === 'string') return blueprintName(callee)
     return c.kind === 'deleted' || c.kind === 'callee' ? t('blueprintConflict.deleted') : t('blueprintConflict.empty')
   }
   if (c.port && typeof v === 'string') return where.nodeName(graphOf(c.blueprint), v)
@@ -121,9 +125,12 @@ const rows = computed(() =>
       { side: 'base', label: t('blueprintConflict.base'), v: c.base },
       { side: 'theirs', label: t('blueprintConflict.theirs', { name: c.by.name }), v: c.theirs },
       { side: 'mine', label: t('blueprintConflict.mine'), v: c.mine },
-    ].map((x) => ({ ...x, text: valueText(c, x.v), full: fullText(x.v) })),
+    ].map((x) => ({ ...x, text: valueText(c, x.v, x.side), full: fullText(x.v) })),
   })),
 )
+
+const openRows = computed(() => rows.value.filter((r) => r.state === 'pending'))
+const doneRows = computed(() => rows.value.filter((r) => r.state !== 'pending'))
 
 function renamedText(r: MergeRenamed): string {
   const params = { from: r.from, to: r.to, blueprint: blueprintName(r.blueprint), node: r.node ? where.nodeName(graphOf(r.blueprint), r.node) : '' }
@@ -167,7 +174,7 @@ const summary = computed(() => {
         <strong>{{ t('blueprintConflict.title', { id: merge.head.id }) }}</strong>
         <span class="muted">
           {{ t('blueprintConflict.desc', { name: merge.head.by.name, id: merge.head.id }) }}
-          <time :datetime="merge.head.at">{{ relativeTime(merge.head.at, locale) }}</time>
+          <time :datetime="merge.head.at">{{ relativePast(merge.head.at, locale) }}</time>
         </span>
       </div>
       <span
@@ -178,126 +185,209 @@ const summary = computed(() => {
       >{{ summary }}</span>
     </header>
 
-    <div
-      v-if="!ws.conflicts.length && errorCount"
-      class="cm-issues"
-      data-testid="conflict-issues"
-    >
-      <p>{{ t('blueprintConflict.onlyErrorsWhy') }}</p>
-      <ul>
-        <li
-          v-for="b in checkErrors"
-          :key="b.key"
-          :data-testid="`conflict-issues-${b.key}`"
-        >
-          <button
-            type="button"
-            class="cm-link"
-            @click="emit('open', b.key)"
-          >
-            {{ b.name }}
-          </button>{{ t('blueprintCommit.whereSep') }}{{ b.texts.slice(0, SHOWN_ISSUES).join(' ') }}
-        </li>
-      </ul>
-    </div>
-
-    <ol
-      v-if="rows.length"
-      class="cm-list"
-    >
-      <li
-        v-for="r in rows"
-        :key="r.c.id"
-        class="cm-item"
-        :class="r.state"
-        :data-state="r.state"
-        :data-testid="`conflict-item-${r.c.id}`"
+    <div class="cm-body">
+      <div
+        v-if="!ws.conflicts.length && errorCount"
+        class="cm-issues"
+        data-testid="conflict-issues"
       >
-        <div class="cm-where">
-          <button
-            v-if="r.jumpable"
-            type="button"
-            class="cm-link"
-            :data-testid="`conflict-item-${r.c.id}-open`"
-            @click="jump(r.c)"
+        <p>{{ t('blueprintConflict.onlyErrorsWhy') }}</p>
+        <ul>
+          <li
+            v-for="b in checkErrors"
+            :key="b.key"
+            :data-testid="`conflict-issues-${b.key}`"
           >
-            {{ r.place }}
-          </button>
-          <span v-else>{{ r.place }}</span>
-          <code
-            v-if="r.field"
-            class="mono cm-field"
-          >{{ r.field }}</code>
-          <span
-            v-if="r.c.kind === 'order'"
-            class="muted cm-kind"
-          >{{ t('blueprintConflict.kind.order') }}</span>
-          <span
-            v-else-if="r.c.kind !== 'value'"
-            class="muted cm-kind"
-          >{{ t(`blueprintConflict.kind.${r.c.kind}`) }}</span>
-        </div>
-        <dl class="cm-values">
-          <div
-            v-for="v in r.values"
-            :key="v.side"
-            class="cm-value"
-            :class="v.side"
-            :data-testid="`conflict-item-${r.c.id}-${v.side}`"
-          >
-            <dt>{{ v.label }}</dt>
-            <dd :title="v.full">
-              {{ v.text }}
-            </dd>
+            <button
+              type="button"
+              class="cm-link"
+              @click="emit('open', b.key)"
+            >
+              {{ b.name }}
+            </button>{{ t('blueprintCommit.whereSep') }}{{ b.texts.slice(0, SHOWN_ISSUES).join(' ') }}
+          </li>
+        </ul>
+      </div>
+
+      <ol
+        v-if="openRows.length"
+        class="cm-list"
+      >
+        <li
+          v-for="r in openRows"
+          :key="r.c.id"
+          class="cm-item"
+          :class="r.state"
+          :data-state="r.state"
+          :data-testid="`conflict-item-${r.c.id}`"
+        >
+          <div class="cm-where">
+            <button
+              v-if="r.jumpable"
+              type="button"
+              class="cm-link"
+              :data-testid="`conflict-item-${r.c.id}-open`"
+              @click="jump(r.c)"
+            >
+              {{ r.place }}
+            </button>
+            <span v-else>{{ r.place }}</span>
+            <code
+              v-if="r.field"
+              class="mono cm-field"
+            >{{ r.field }}</code>
+            <span
+              v-if="r.c.kind === 'order'"
+              class="muted cm-kind"
+            >{{ t('blueprintConflict.kind.order') }}</span>
+            <span
+              v-else-if="r.c.kind !== 'value'"
+              class="muted cm-kind"
+            >{{ t(`blueprintConflict.kind.${r.c.kind}`) }}</span>
           </div>
-        </dl>
-        <div class="cm-state">
-          <NButton
-            v-if="r.state === 'pending'"
-            size="tiny"
-            class="rg-subtle"
-            :data-testid="`conflict-item-${r.c.id}-resolve`"
-            @click="ws.resolveConflict(r.c.id)"
-          >
-            <AppIcon
-              name="check"
-              :size="12"
-            />{{ t('blueprintConflict.resolve') }}
-          </NButton>
-          <span
-            v-else
-            class="badge compact tone-good"
-          >{{ r.state === 'changed' ? t('blueprintConflict.changed') : t('blueprintConflict.resolved') }}</span>
-        </div>
-      </li>
-    </ol>
-
-    <div
-      v-if="merge.renamed.length"
-      class="cm-renamed"
-      data-testid="conflict-renamed"
-    >
-      <p class="cm-renamed-h">
-        <AppIcon
-          name="pencil"
-          :size="12"
-        />{{ t('blueprintConflict.renamed', { n: merge.renamed.length }) }}
-      </p>
-      <ul>
-        <li
-          v-for="(r, i) in merge.renamed"
-          :key="i"
-          :data-testid="`conflict-renamed-${i}`"
-        >
-          {{ renamedText(r) }}
+          <dl class="cm-values">
+            <div
+              v-for="v in r.values"
+              :key="v.side"
+              class="cm-value"
+              :class="v.side"
+              :data-testid="`conflict-item-${r.c.id}-${v.side}`"
+            >
+              <dt>{{ v.label }}</dt>
+              <dd :title="v.full">
+                {{ v.text }}
+              </dd>
+            </div>
+          </dl>
+          <div class="cm-state">
+            <NButton
+              v-if="r.state === 'pending'"
+              size="tiny"
+              class="rg-subtle"
+              :data-testid="`conflict-item-${r.c.id}-resolve`"
+              @click="ws.resolveConflict(r.c.id)"
+            >
+              <AppIcon
+                name="check"
+                :size="12"
+              />{{ t('blueprintConflict.resolve') }}
+            </NButton>
+            <span
+              v-else
+              class="badge compact tone-good"
+            >{{ r.state === 'changed' ? t('blueprintConflict.changed') : t('blueprintConflict.resolved') }}</span>
+          </div>
         </li>
-      </ul>
-      <p
-        v-if="merge.renamed.some((r) => r.kind === 'ref')"
-        class="muted cm-renamed-note"
+      </ol>
+
+      <!-- 已处理的收到底下：仍留在 DOM 里，改回去变回待处理时会自己回到上面 -->
+      <details
+        v-if="doneRows.length"
+        class="cm-done"
+        data-testid="conflict-done"
       >
-        {{ t('blueprintConflict.renamedNote') }}
-      </p>
+        <summary>
+          <AppIcon
+            name="check"
+            :size="12"
+          />{{ t('blueprintConflict.resolved') }}<span class="cm-done-n">{{ doneRows.length }}</span>
+        </summary>
+        <ol class="cm-list">
+          <li
+            v-for="r in doneRows"
+            :key="r.c.id"
+            class="cm-item"
+            :class="r.state"
+            :data-state="r.state"
+            :data-testid="`conflict-item-${r.c.id}`"
+          >
+            <div class="cm-where">
+              <button
+                v-if="r.jumpable"
+                type="button"
+                class="cm-link"
+                :data-testid="`conflict-item-${r.c.id}-open`"
+                @click="jump(r.c)"
+              >
+                {{ r.place }}
+              </button>
+              <span v-else>{{ r.place }}</span>
+              <code
+                v-if="r.field"
+                class="mono cm-field"
+              >{{ r.field }}</code>
+              <span
+                v-if="r.c.kind === 'order'"
+                class="muted cm-kind"
+              >{{ t('blueprintConflict.kind.order') }}</span>
+              <span
+                v-else-if="r.c.kind !== 'value'"
+                class="muted cm-kind"
+              >{{ t(`blueprintConflict.kind.${r.c.kind}`) }}</span>
+            </div>
+            <dl class="cm-values">
+              <div
+                v-for="v in r.values"
+                :key="v.side"
+                class="cm-value"
+                :class="v.side"
+                :data-testid="`conflict-item-${r.c.id}-${v.side}`"
+              >
+                <dt>{{ v.label }}</dt>
+                <dd :title="v.full">
+                  {{ v.text }}
+                </dd>
+              </div>
+            </dl>
+            <div class="cm-state">
+              <NButton
+                v-if="r.state === 'pending'"
+                size="tiny"
+                class="rg-subtle"
+                :data-testid="`conflict-item-${r.c.id}-resolve`"
+                @click="ws.resolveConflict(r.c.id)"
+              >
+                <AppIcon
+                  name="check"
+                  :size="12"
+                />{{ t('blueprintConflict.resolve') }}
+              </NButton>
+              <span
+                v-else
+                class="badge compact tone-good"
+              >{{ r.state === 'changed' ? t('blueprintConflict.changed') : t('blueprintConflict.resolved') }}</span>
+            </div>
+          </li>
+        </ol>
+      </details>
+
+      <div
+        v-if="merge.renamed.length"
+        class="cm-renamed"
+        data-testid="conflict-renamed"
+      >
+        <p class="cm-renamed-h">
+          <AppIcon
+            name="pencil"
+            :size="12"
+          />{{ t('blueprintConflict.renamed', { n: merge.renamed.length }) }}
+        </p>
+        <ul>
+          <li
+            v-for="(r, i) in merge.renamed"
+            :key="i"
+            :data-testid="`conflict-renamed-${i}`"
+          >
+            {{ renamedText(r) }}
+          </li>
+        </ul>
+        <p
+          v-if="merge.renamed.some((r) => r.kind === 'ref')"
+          class="muted cm-renamed-note"
+        >
+          {{ t('blueprintConflict.renamedNote') }}
+        </p>
+      </div>
     </div>
   </section>
 
@@ -374,6 +464,38 @@ const summary = computed(() => {
     var(--surface);
   box-shadow: inset 3px 0 var(--cm-tone);
   font-size: 12.5px;
+  /* 冲突多时别把画布挤出一屏：标题留着，下面滚 */
+  grid-template-rows: auto minmax(0, 1fr);
+  max-height: min(42vh, 400px);
+}
+.cm-body {
+  display: grid;
+  gap: 10px;
+  min-height: 0;
+  margin-right: -6px;
+  padding-right: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.cm-done summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--soft);
+  font-size: 12px;
+  cursor: pointer;
+  user-select: none;
+}
+.cm-done[open] summary {
+  margin-bottom: 6px;
+}
+.cm-done-n {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 600;
 }
 .cm.settled {
   --cm-tone: var(--accent);
@@ -454,7 +576,7 @@ const summary = computed(() => {
 .cm-item:not(.pending) {
   opacity: 0.62;
 }
-.cm-item:not(.pending) .cm-values {
+.cm-compact .cm-item:not(.pending) .cm-values {
   text-decoration: line-through;
   text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent);
 }

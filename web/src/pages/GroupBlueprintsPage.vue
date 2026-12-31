@@ -6,7 +6,7 @@ import { listActionFailures, listFailedTraces, listGroupKvBusyFailures, listQuot
 import type { ActionFailureItem, GroupKvBusyFailure, QuotaFailureItem } from '../api/gen/types.gen'
 import { unwrap } from '../api/result'
 import { useGroup } from '../composables/useGroup'
-import { dateTime, dayTime, relativeTime } from '../format'
+import { dateTime, dayTime, relativePast } from '../format'
 import AppIcon from '../components/AppIcon.vue'
 import { MAIN_KEY, useWorkspaceStore } from '../blueprint/workspace'
 import FolderTree from '../blueprint/FolderTree.vue'
@@ -121,7 +121,7 @@ const shownId = computed(() => (ws.groupId === groupId.value ? (ws.list?.bluepri
 const shownFailed = computed(() => (shownId.value ? (failedTraces.value.get(shownId.value) ?? 0) : 0))
 const tracesLink = computed(() => ({ path: `/groups/${groupId.value}/blueprints/${key.value}`, query: { traces: '1' } }))
 
-const ago = (iso: string) => relativeTime(iso, locale.value, now.value)
+const ago = (iso: string) => relativePast(iso, locale.value, now.value)
 
 let timer: ReturnType<typeof setInterval> | undefined
 onMounted(() => (timer = setInterval(() => (now.value = Date.now()), 60_000)))

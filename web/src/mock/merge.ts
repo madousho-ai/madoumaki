@@ -15,9 +15,17 @@ type Node = NonNullable<Graph['nodes']>[number]
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
 
 export function mergeDemoOf(body: WorkspaceBody & { message?: string }): MergeDemo | null {
-  const names = [body.message ?? '', ...Object.values(body.blueprints).map((b) => b.name)]
-  for (const [k, n] of Object.entries(MERGE_DEMO_NAMES)) if (names.includes(n)) return k as MergeDemo
+  const names = Object.values(body.blueprints).map((b) => b.name)
+  // 提交说明里含触发词就算；蓝图名要完全相同，免得改名时误触
+  for (const [k, n] of Object.entries(MERGE_DEMO_NAMES)) if ((body.message ?? '').includes(n) || names.includes(n)) return k as MergeDemo
   return null
+}
+
+// head 里这张子蓝图故意坏着（演示检查结果）；合并里我保留下来的那份是修好的，处理完冲突就能提交
+function repaired(g: Graph): Graph {
+  const out = clone(g)
+  out.nodes = (out.nodes ?? []).map((n) => (n.kind === 'delete_message' && !n.inputs?.message ? { ...n, inputs: { ...n.inputs, message: { ref: 'evt.message' } } } : n))
+  return out
 }
 
 function node(g: Graph, id: string): Node | undefined {
@@ -103,7 +111,7 @@ function conflictDemo(head: fx.MockCommit, main: CommittedBlueprint, body: Works
       ...Object.fromEntries(Object.entries(body.blueprints).filter(([k]) => k !== 'main' && !blueprints.some((b) => b.key === k))),
       main: { name: main.name, folder: main.folder, graph: mine },
       [fx.UNCALLED_SUB_KEY]: { ...asBody(welcome), name: '新人欢迎词', description: '' },
-      [fx.BROKEN_SUB_KEY]: { ...asBody(broken), description: '' },
+      [fx.BROKEN_SUB_KEY]: { ...asBody(broken), description: '', graph: repaired(broken.graph) },
       kmine01: { name: '复读检测(2)', folder: null, graph: clone(SUB_GRAPH), description: '复读的另一种查法', bundle: { id: 'demo-bundle-repeat', key: 'krpt001' } },
     },
     deleted: [],

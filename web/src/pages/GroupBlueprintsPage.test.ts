@@ -18,10 +18,16 @@ const api = vi.hoisted(() => ({
   listFailedTraces: vi.fn(),
   listGroupKvBusyFailures: vi.fn(),
   reportBlueprintPresence: vi.fn(),
+  listBlueprintCommits: vi.fn(),
+  previewBlueprintGc: vi.fn(),
 }))
 vi.mock('../api/gen/sdk.gen', () => api)
 // 文件夹树删除时要确认，用到 useDialog；这里只看页面挂不挂它
-vi.mock('naive-ui', async (orig) => ({ ...(await orig<typeof import('naive-ui')>()), useDialog: () => ({ warning: vi.fn(), error: vi.fn() }) }))
+vi.mock('naive-ui', async (orig) => ({
+  ...(await orig<typeof import('naive-ui')>()),
+  useDialog: () => ({ warning: vi.fn(), error: vi.fn() }),
+  useMessage: () => ({ success: vi.fn(), info: vi.fn(), error: vi.fn(), warning: vi.fn() }),
+}))
 
 const EditorStub = defineComponent({
   name: 'BlueprintEditorPage',
@@ -96,7 +102,16 @@ function failed(status: number, reason?: string, errors: unknown[] = []) {
   return { data: undefined, error: { status, errors }, response: new Response(null, { status, headers }) }
 }
 
-async function mountPage(actions: string[], { view = true, path = '/groups/12/blueprints' } = {}) {
+// 真的提交历史抽屉：抽屉本身换成按 show 显示内容
+const Show = defineComponent({
+  props: { show: Boolean },
+  setup(props, { slots }) {
+    return () => (props.show ? h('div', slots.default?.()) : null)
+  },
+})
+const Pass = defineComponent({ setup: (_, { slots }) => () => h('div', [slots.header?.(), slots.default?.()]) })
+
+async function mountPage(actions: string[], { view = true, path = '/groups/12/blueprints', realHistory = false } = {}) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -112,7 +127,7 @@ async function mountPage(actions: string[], { view = true, path = '/groups/12/bl
   const wrapper = mount(GroupBlueprintsPage, {
     global: {
       plugins: [i18n, router],
-      stubs: { BlueprintEditorPage: EditorStub, HistoryPanel: HistoryStub },
+      stubs: realHistory ? { BlueprintEditorPage: EditorStub, NDrawer: Show, Drawer: Show, NDrawerContent: Pass, DrawerContent: Pass } : { BlueprintEditorPage: EditorStub, HistoryPanel: HistoryStub },
       provide: { [groupKey as symbol]: { group: ref(group(actions, view)), setGroup: vi.fn(), reload: vi.fn() } },
     },
   })
@@ -380,6 +395,20 @@ describe('GroupBlueprintsPage', () => {
       await wrapper.get('[data-testid="open-history"]').trigger('click')
       const panel = wrapper.get('[data-testid="history-panel"]')
       expect([panel.attributes('data-show'), panel.attributes('data-group'), panel.attributes('data-manage')]).toEqual(['true', '12', 'true'])
+    })
+
+    // 页面第一次打开时才挂上抽屉，挂上时 show 已经是 true：上面那条用了 HistoryPanel 的替身，抓不到它不发请求
+    it('lists the commits the first time the history is opened', async () => {
+      api.listBlueprintCommits.mockResolvedValue(res({ items: [{ id: 31, kind: 'normal', message: '第一次', changed: ['main'], committed_by: HEAD.committed_by, created_at: HEAD.created_at, restored_from: null }], next_cursor: null }))
+      api.previewBlueprintGc.mockResolvedValue(res({ commits: 0, versions: 0 }))
+      const { wrapper } = await mountPage(['group.blueprints.manage'], { realHistory: true })
+      ready()
+      await flushPromises()
+      await wrapper.get('[data-testid="open-history"]').trigger('click')
+      await flushPromises()
+      expect(api.listBlueprintCommits).toHaveBeenCalledTimes(1)
+      expect(wrapper.findAll('.hp-item').map((li) => li.attributes('data-testid'))).toEqual(['history-31'])
+      expect(wrapper.find('[data-testid="history-empty"]').exists()).toBe(false)
     })
 
     it('keeps the history mounted but closed after it closes', async () => {

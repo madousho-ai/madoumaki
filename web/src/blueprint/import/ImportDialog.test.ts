@@ -8,6 +8,7 @@ import { STATIC } from '../../mock/static'
 import { placeholders } from '../../testing/i18n'
 import { useWorkspaceStore } from '../workspace'
 import ImportDialog from './ImportDialog.vue'
+import CommitDialog from '../commit/CommitDialog.vue'
 import { abandonImport, activeImport } from './session'
 
 const api = vi.hoisted(() => ({ previewBlueprintImport: vi.fn(), commitBlueprints: vi.fn(), listBlueprints: vi.fn(), getBlueprintCommit: vi.fn(), getBlueprintOptions: vi.fn() }))
@@ -566,5 +567,28 @@ describe('when the import itself is refused', () => {
     await submit(w)
     expect(w.get('[data-testid="import-error"]').text()).toBe(t('blueprintImport.error.base_gone', { limit: 20 }))
     expect([subKeys(ws), w.props('show'), w.emitted('imported')]).toEqual([[], true, undefined])
+  })
+})
+
+// 导入之后照常提交：新子蓝图带着它来自哪个 bundle，后端才记得、再导入时预览才认得出
+describe('committing what was imported', () => {
+  it('sends where each new sub blueprint came from in the commit request', async () => {
+    const ws = workspace()
+    const w = await opened(SUBS)
+    await submit(w)
+    await w.get('[data-testid="import-cancel"]').trigger('click')
+    const keys = (w.emitted('imported')?.[0]?.[0] as { keys: Record<string, string> }).keys
+    api.commitBlueprints.mockResolvedValue(fail(500))
+    const c = mount(CommitDialog, { props: { show: true }, global: { plugins: [i18n, pinia], stubs: { NModal: Show, Modal: Show } } })
+    await flushPromises()
+    await c.get('[data-testid="commit-form"]').trigger('submit')
+    await flushPromises()
+    const body = (api.commitBlueprints.mock.calls[0][0] as { body: { blueprints: Record<string, { bundle?: unknown }> } }).body
+    expect(Object.keys(body.blueprints).sort()).toEqual([keys.kb00001a, keys.kb00002b].sort())
+    expect([body.blueprints[keys.kb00001a].bundle, body.blueprints[keys.kb00002b].bundle]).toEqual([
+      { id: ID, key: 'kb00001a' },
+      { id: ID, key: 'kb00002b' },
+    ])
+    expect(ws.view[keys.kb00001a].bundle).toEqual({ id: ID, key: 'kb00001a' })
   })
 })
