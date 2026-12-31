@@ -60,8 +60,9 @@ type BlueprintCommitDetail struct {
 type BlueprintCommitDetailOutput struct{ Body BlueprintCommitDetail }
 
 type ListBlueprintCommitsInput struct {
-	GroupID int64 `path:"group_id"`
 	PageInput
+
+	GroupID int64 `path:"group_id"`
 }
 
 type BlueprintHistoryEntry struct {

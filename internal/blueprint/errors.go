@@ -5,7 +5,6 @@ import "strings"
 const (
 	ReasonInvalidInput = "invalid_input"
 	ReasonGraphInvalid = "graph_invalid"
-	ReasonLimit        = "limit"
 	ReasonBaseGone     = "base_gone"
 	ReasonConflict     = "conflict"
 	ReasonHeadMoved    = "head_moved"

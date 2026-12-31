@@ -36,7 +36,7 @@ func DefaultStartConfig() StartConfig {
 	return StartConfig{Event: EventMessage, Inputs: []PlainInput{}}
 }
 
-func (c *StartConfig) Signature() Signature {
+func (c StartConfig) Signature() Signature {
 	return Signature{Event: c.Event, Inputs: append([]PlainInput(nil), c.Inputs...)}
 }
 
@@ -52,7 +52,7 @@ type plainInputJSON struct {
 func (c StartConfig) MarshalJSON() ([]byte, error) {
 	ins := make([]plainInputJSON, len(c.Inputs))
 	for i, p := range c.Inputs {
-		ins[i] = plainInputJSON{ID: p.ID, Name: p.Name, Type: p.Type, Required: p.Required, Default: p.Default, Help: p.Help}
+		ins[i] = plainInputJSON(p)
 	}
 	enrich, err := enrichJSON(c.Event, c.Enrich)
 	if err != nil {

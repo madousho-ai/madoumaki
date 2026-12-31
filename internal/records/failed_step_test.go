@@ -72,8 +72,6 @@ type listedFailure struct {
 	Error           *StepError
 }
 
-func strp(s string) *string { return &s }
-
 // The log list names the failure the way the summary does (FailedStep): the step inside an aborted call, not
 // the call; nothing for a failure the failed output caught; and the trace's own error when no step failed.
 func TestListTracesNamesTheFailureTheWayTheSummaryDoes(t *testing.T) {
@@ -92,13 +90,13 @@ func TestListTracesNamesTheFailureTheWayTheSummaryDoes(t *testing.T) {
 	}{
 		{"aborted inside a call", OutcomeAborted, nil, []Step{step("m1"), {NodeID: "c1", Kind: "call_blueprint", Status: StatusFailed, Error: timeout,
 			Call: &Call{End: CallAborted, Frame: &Frame{Blueprint: adBP, Steps: []Step{startStep(), failedStep("a2", "封禁", "timeout", "task_timeout")}}}}},
-			listedFailure{strp("a2"), strp("k3f9a2"), timeout}},
+			listedFailure{new("a2"), new("k3f9a2"), timeout}},
 		{"uncaught in a call", OutcomeFailed, nil, []Step{step("m1"), caught()},
-			listedFailure{strp("a1"), strp("k3f9a2"), rights}},
+			listedFailure{new("a1"), new("k3f9a2"), rights}},
 		{"caught, execution ok", OutcomeOK, nil, []Step{caught(), step("m2")}, listedFailure{}},
 		{"caught, then the trace's own error", OutcomeAborted, timeout, []Step{caught(), step("m2")}, listedFailure{nil, nil, timeout}},
 		{"a step's error wins over the trace's", OutcomeFailed, timeout, []Step{failedStep("m1", "封禁", "action", "not_enough_rights")},
-			listedFailure{strp("m1"), strp("main"), rights}},
+			listedFailure{new("m1"), new("main"), rights}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

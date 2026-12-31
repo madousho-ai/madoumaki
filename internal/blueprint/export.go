@@ -148,15 +148,25 @@ func (e *exporter) graph(ctx context.Context, key string, g Graph) (Graph, error
 	return out, nil
 }
 
-// prefixKey adds the prefix to a KV node's key and runs the node's own config check on the result, so a
-// prefixed key is held to exactly the rules a typed one is.
-func (e *exporter) prefixKey(key string, n GraphNode) (json.RawMessage, error) {
+// kvKey reads the key of a KV node's config. The configs come from a commit that passed the check, so
+// one without a readable string key is exported as is rather than failing the whole export.
+func kvKey(cfg json.RawMessage) (map[string]json.RawMessage, string, bool) {
 	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(n.Config, &fields); err != nil {
-		return n.Config, nil
+	if json.Unmarshal(cfg, &fields) != nil {
+		return nil, "", false
 	}
 	var k string
 	if raw, ok := fields["key"]; !ok || json.Unmarshal(raw, &k) != nil {
+		return nil, "", false
+	}
+	return fields, k, true
+}
+
+// prefixKey adds the prefix to a KV node's key and runs the node's own config check on the result, so a
+// prefixed key is held to exactly the rules a typed one is.
+func (e *exporter) prefixKey(key string, n GraphNode) (json.RawMessage, error) {
+	fields, k, ok := kvKey(n.Config)
+	if !ok {
 		return n.Config, nil
 	}
 	b, err := json.Marshal(e.prefix + k)

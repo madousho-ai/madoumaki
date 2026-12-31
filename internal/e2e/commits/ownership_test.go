@@ -34,6 +34,7 @@ func TestAnotherGroupsCommitIsNotReadableThroughThisGroup(t *testing.T) {
 		status int
 	}{{"own commit", c1, http.StatusOK}, {"another group's commit", otherC1, http.StatusNotFound}} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			f.Owner.Get(t, f.path("blueprint-commits", idStr(c.id))).MustStatus(t, c.status)
 			f.Owner.Get(t, f.path("blueprint-commits", idStr(c.id), "diff")).MustStatus(t, c.status)
 		})

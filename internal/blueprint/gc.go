@@ -21,10 +21,11 @@ type GCCounts struct {
 }
 
 type GCResult struct {
+	GCCounts
+
 	GroupID int64
 	Title   string
-	GCCounts
-	Error *string
+	Error   *string
 }
 
 func (s *Service) gcCutoff() time.Time { return s.now().Add(-GCKeep) }

@@ -119,9 +119,6 @@ func changedKeys(ctx context.Context, db *gorm.DB, groupID int64, lc *loadedComm
 }
 
 func (s *Service) headView(ctx context.Context, db *gorm.DB, groupID int64, lc *loadedCommit) (*HeadView, error) {
-	if lc == nil {
-		return nil, nil
-	}
 	changed, err := changedKeys(ctx, db, groupID, lc)
 	if err != nil {
 		return nil, err
@@ -151,8 +148,10 @@ func (s *Service) List(ctx context.Context, groupID int64) (*ListView, error) {
 		Folders: []FolderView{}, Blueprints: []Item{}, Bypasses: []string{},
 		MainDisabled: grp.MainBlueprintDisabled, BlueprintLimit: limit, BlueprintLimitCustom: custom, FolderLimit: MaxFolders,
 	}
-	if out.Head, err = s.headView(ctx, db, groupID, lc); err != nil {
-		return nil, err
+	if lc != nil {
+		if out.Head, err = s.headView(ctx, db, groupID, lc); err != nil {
+			return nil, err
+		}
 	}
 	set, ids := EmptySet(), map[string]int64{}
 	if lc != nil {
@@ -343,8 +342,10 @@ func (s *Service) ReportPresence(ctx context.Context, st EditorStore, groupID, u
 	if err != nil {
 		return nil, err
 	}
-	if out.Head, err = s.headView(ctx, s.o.DB, groupID, lc); err != nil {
-		return nil, err
+	if lc != nil {
+		if out.Head, err = s.headView(ctx, s.o.DB, groupID, lc); err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
 }

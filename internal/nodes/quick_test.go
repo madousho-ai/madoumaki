@@ -14,6 +14,7 @@ import (
 // equivalent expressions are checked with. adminCalls counts admin list reads.
 type macroEnv struct {
 	Env
+
 	event      string
 	snap       material.Snapshot
 	admins     []Admin

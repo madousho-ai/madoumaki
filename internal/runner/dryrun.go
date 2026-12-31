@@ -139,8 +139,7 @@ func (r *Runner) dryRunSub(ctx context.Context, s *execState, key string, inputs
 }
 
 func dryStep(tr *records.Trace, node *blueprint.GraphNode, step *records.Step) {
-	switch node.Kind {
-	case nodes.KindRecordSink:
+	if node.Kind == nodes.KindRecordSink {
 		rec := &records.StepRecord{WouldRecord: true, Labels: slices.Clone(tr.Labels), ImageStorage: records.ImageStorageMetadata}
 		if step.Record != nil {
 			rec.SubjectMissing = step.Record.SubjectMissing

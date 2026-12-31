@@ -701,85 +701,108 @@ func tidyMine(b, h, m Set) (Set, []Renamed) {
 	for _, k := range m.Keys() {
 		sb := m.Blueprints[k]
 		hb, inH := h.Blueprints[k]
-		bb := b.Blueprints[k]
 		if !inH {
 			out.Blueprints[k] = sb
 			continue
 		}
+		bb := b.Blueprints[k]
 		inBase := func(id string) bool {
 			return slices.ContainsFunc(bb.Graph.Nodes, func(n GraphNode) bool { return n.ID == id })
 		}
 		g := copyGraph(sb.Graph)
-		changed := false
-		taken := map[string]bool{}
-		for _, n := range hb.Graph.Nodes {
-			taken[n.ID] = true
-		}
-		for _, n := range g.Nodes {
-			taken[n.ID] = true
-		}
-		for i := range g.Nodes {
-			n := &g.Nodes[i]
-			if inBase(n.ID) || !slices.ContainsFunc(hb.Graph.Nodes, func(x GraphNode) bool { return x.ID == n.ID }) {
-				continue
-			}
-			from, to := n.ID, newNodeID(taken)
-			taken[to] = true
-			n.ID = to
-			for j := range g.Edges {
-				if g.Edges[j].From == from {
-					g.Edges[j].From = to
-				}
-				if g.Edges[j].To == from {
-					g.Edges[j].To = to
-				}
-			}
-			renamed = append(renamed, Renamed{Blueprint: k, Kind: RenamedID, Node: to, From: from, To: to})
-			changed = true
-		}
-		refs := map[string]bool{}
-		for _, n := range hb.Graph.Nodes {
-			if n.Ref != "" {
-				refs[n.Ref] = true
-			}
-		}
-		for _, n := range g.Nodes {
-			if n.Ref != "" {
-				refs[n.Ref] = true
-			}
-		}
-		for i := range g.Nodes {
-			n := &g.Nodes[i]
-			if n.Ref == "" || inBase(n.ID) {
-				continue
-			}
-			if !slices.ContainsFunc(hb.Graph.Nodes, func(x GraphNode) bool { return x.Ref == n.Ref && x.ID != n.ID }) {
-				continue
-			}
-			kind, ok := nodes.Get(n.Kind)
-			if !ok {
-				continue
-			}
-			from := n.Ref
-			to := ""
-			for j := 1; ; j++ {
-				if c := kind.RefPrefix() + strconv.Itoa(j); !refs[c] {
-					to = c
-					break
-				}
-			}
-			refs[to] = true
-			n.Ref = to
-			renameRefs(&g, from, to)
-			renamed = append(renamed, Renamed{Blueprint: k, Kind: RenamedRef, Node: n.ID, From: from, To: to})
-			changed = true
-		}
-		if changed {
+		ids := tidyNodeIDs(k, &g, hb.Graph, inBase)
+		refs := tidyRefs(k, &g, hb.Graph, inBase)
+		if len(ids)+len(refs) > 0 {
 			sb.Graph = g
 			sb.VersionID = nil
 		}
+		renamed = append(renamed, ids...)
+		renamed = append(renamed, refs...)
 		out.Blueprints[k] = sb
 	}
+	renamed = append(renamed, tidyNames(b, h, &out)...)
+	return out, renamed
+}
+
+// tidyNodeIDs gives my new nodes whose ID h also has a new random ID, edges following.
+func tidyNodeIDs(k string, g *Graph, hg Graph, inBase func(string) bool) []Renamed {
+	var renamed []Renamed
+	taken := map[string]bool{}
+	for _, n := range hg.Nodes {
+		taken[n.ID] = true
+	}
+	for _, n := range g.Nodes {
+		taken[n.ID] = true
+	}
+	for i := range g.Nodes {
+		n := &g.Nodes[i]
+		if inBase(n.ID) || !slices.ContainsFunc(hg.Nodes, func(x GraphNode) bool { return x.ID == n.ID }) {
+			continue
+		}
+		from, to := n.ID, newNodeID(taken)
+		taken[to] = true
+		n.ID = to
+		for j := range g.Edges {
+			if g.Edges[j].From == from {
+				g.Edges[j].From = to
+			}
+			if g.Edges[j].To == from {
+				g.Edges[j].To = to
+			}
+		}
+		renamed = append(renamed, Renamed{Blueprint: k, Kind: RenamedID, Node: to, From: from, To: to})
+	}
+	return renamed
+}
+
+// tidyRefs gives my new nodes whose ref another node of h has the next free ref of their kind, my
+// references to them following. It runs after tidyNodeIDs, on the IDs that left.
+func tidyRefs(k string, g *Graph, hg Graph, inBase func(string) bool) []Renamed {
+	var renamed []Renamed
+	refs := map[string]bool{}
+	for _, n := range hg.Nodes {
+		if n.Ref != "" {
+			refs[n.Ref] = true
+		}
+	}
+	for _, n := range g.Nodes {
+		if n.Ref != "" {
+			refs[n.Ref] = true
+		}
+	}
+	for i := range g.Nodes {
+		n := &g.Nodes[i]
+		if n.Ref == "" || inBase(n.ID) {
+			continue
+		}
+		if !slices.ContainsFunc(hg.Nodes, func(x GraphNode) bool { return x.Ref == n.Ref && x.ID != n.ID }) {
+			continue
+		}
+		kind, ok := nodes.Get(n.Kind)
+		if !ok {
+			continue
+		}
+		from := n.Ref
+		to := nextRef(kind.RefPrefix(), refs)
+		refs[to] = true
+		n.Ref = to
+		renameRefs(g, from, to)
+		renamed = append(renamed, Renamed{Blueprint: k, Kind: RenamedRef, Node: n.ID, From: from, To: to})
+	}
+	return renamed
+}
+
+func nextRef(prefix string, taken map[string]bool) string {
+	for j := 1; ; j++ {
+		if c := prefix + strconv.Itoa(j); !taken[c] {
+			return c
+		}
+	}
+}
+
+// tidyNames renames my new sub blueprints named like another one in h, in key order.
+func tidyNames(b, h Set, out *Set) []Renamed {
+	var renamed []Renamed
 	names := map[string]bool{}
 	for _, hb := range h.Blueprints {
 		names[hb.Name] = true
@@ -797,19 +820,21 @@ func tidyMine(b, h, m Set) (Set, []Renamed) {
 			continue
 		}
 		from := sb.Name
-		for i := 2; ; i++ {
-			suffix := "(" + strconv.Itoa(i) + ")"
-			c := cutName(from, MaxName-utf8.RuneCountInString(suffix)) + suffix
-			if !names[c] {
-				sb.Name = c
-				break
-			}
-		}
+		sb.Name = freeName(from, names)
 		names[sb.Name] = true
 		out.Blueprints[k] = sb
 		renamed = append(renamed, Renamed{Blueprint: k, Kind: RenamedName, From: from, To: sb.Name})
 	}
-	return out, renamed
+	return renamed
+}
+
+func freeName(from string, taken map[string]bool) string {
+	for i := 2; ; i++ {
+		suffix := "(" + strconv.Itoa(i) + ")"
+		if c := cutName(from, MaxName-utf8.RuneCountInString(suffix)) + suffix; !taken[c] {
+			return c
+		}
+	}
 }
 
 func cutName(s string, n int) string {

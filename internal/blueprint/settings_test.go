@@ -40,7 +40,7 @@ func readMainSwitchState(t *testing.T, f baseFixture, groupID int64) mainSwitchS
 func TestSetMainDisabledFlipsOnlyTheGroupColumn(t *testing.T) {
 	f := seedBase(t)
 	ctx := context.Background()
-	other := insertGroup(t, ctx, f.db, -1001000000002)
+	other := insertGroup(t, f.db, -1001000000002)
 	// seedBase: one commit holding four versions (two of the main blueprint, one per sub blueprint).
 	want := mainSwitchState{Disabled: false, Head: f.commit, Commits: 1, Versions: 4}
 	if got := readMainSwitchState(t, f, f.groupID); got != want {

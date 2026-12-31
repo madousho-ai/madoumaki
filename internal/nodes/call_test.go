@@ -266,6 +266,7 @@ func TestCallReadInputsRequiredNil(t *testing.T) {
 
 type callerEnv struct {
 	Env
+
 	got []CallRequest
 	res CallResult
 	err error
@@ -349,20 +350,20 @@ func TestCallRunErrors(t *testing.T) {
 		boom := errors.New("boom")
 		env := &callerEnv{err: boom, res: CallResult{End: CallReturned}}
 		got, err := runCall(t, env, boundCall(t), nil)
-		if err != boom || !reflect.DeepEqual(got, Result{}) {
+		if !errors.Is(err, boom) || !reflect.DeepEqual(got, Result{}) {
 			t.Fatalf("Run = %+v, %v; want {}, boom", got, err)
 		}
 	})
 	t.Run("an environment that cannot call", func(t *testing.T) {
 		got, err := runCall(t, adminsEnv{}, boundCall(t), nil)
-		if err != ErrCallUnsupported || !reflect.DeepEqual(got, Result{}) {
+		if !errors.Is(err, ErrCallUnsupported) || !reflect.DeepEqual(got, Result{}) {
 			t.Fatalf("Run = %+v, %v; want {}, ErrCallUnsupported", got, err)
 		}
 	})
 	t.Run("a call node that was not bound to its callee", func(t *testing.T) {
 		env := &callerEnv{res: CallResult{End: CallReturned}}
 		got, err := runCall(t, env, parseCfg(t, "call_blueprint", `{"blueprint":"k1"}`), nil)
-		if err != ErrCalleeUnbound || !reflect.DeepEqual(got, Result{}) {
+		if !errors.Is(err, ErrCalleeUnbound) || !reflect.DeepEqual(got, Result{}) {
 			t.Fatalf("Run = %+v, %v; want {}, ErrCalleeUnbound", got, err)
 		}
 		if len(env.got) != 0 {
@@ -377,7 +378,7 @@ func TestCallRunRejectsAnEndItDoesNotKnow(t *testing.T) {
 		t.Run(end, func(t *testing.T) {
 			env := &callerEnv{res: CallResult{End: end}}
 			got, err := runCall(t, env, boundCall(t), map[string]Value{"i_m": Arg{}})
-			if err != ErrCallEndUnknown || !reflect.DeepEqual(got, Result{}) {
+			if !errors.Is(err, ErrCallEndUnknown) || !reflect.DeepEqual(got, Result{}) {
 				t.Fatalf("Run = %+v, %v; want {}, ErrCallEndUnknown", got, err)
 			}
 		})

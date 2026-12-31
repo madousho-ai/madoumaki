@@ -448,6 +448,7 @@ func TestMainBlueprintDisabledSwitchWritesNoCommit(t *testing.T) {
 		cl   *testutil.Client
 	}{{"member", f.Login(t, memberID)}, {"stranger", f.Login(t, strangerID)}} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			c.cl.Put(t, testutil.GroupPath(f.g.ID, "main-blueprint", "disabled"), map[string]any{"disabled": true}).
 				MustStatus(t, http.StatusNotFound)
 			testutil.Eq(t, "column", f.disabledColumn(t), false)

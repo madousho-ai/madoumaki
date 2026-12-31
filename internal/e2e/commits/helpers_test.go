@@ -63,8 +63,6 @@ func start(t *testing.T, tune func(*testutil.AppOptions)) *fixture {
 
 func (f *fixture) path(rest ...string) string { return testutil.GroupPath(f.Group.ID, rest...) }
 
-func ptr[T any](v T) *T { return &v }
-
 func idStr(n int64) string { return strconv.FormatInt(n, 10) }
 
 // ---- responses ----

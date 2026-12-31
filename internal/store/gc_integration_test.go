@@ -99,7 +99,9 @@ func TestGCCountsOnlyCommitsSupersededBeforeTheCutoffThatNothingKeeps(t *testing
 	if err != nil || n != 1 {
 		t.Fatalf("CountGCCommits = %d, %v; want 1 (early only)", n, err)
 	}
-	n, err = store.CountGCCommits(ctx, f.db, f.g, cutoff.Add(time.Nanosecond))
+	// A microsecond, not a nanosecond: PostgreSQL's timestamptz stops at microseconds, so cutoff+1ns
+	// reaches it as the cutoff itself.
+	n, err = store.CountGCCommits(ctx, f.db, f.g, cutoff.Add(time.Microsecond))
 	if err != nil || n != 2 {
 		t.Fatalf("CountGCCommits just past the cutoff = %d, %v; want 2 (early, edge)", n, err)
 	}
@@ -108,7 +110,7 @@ func TestGCCountsOnlyCommitsSupersededBeforeTheCutoffThatNothingKeeps(t *testing
 	if err != nil || v != 3 {
 		t.Fatalf("CountGCVersions = %d, %v; want 3 (vEarly, vGone, vUnused)", v, err)
 	}
-	v, err = store.CountGCVersions(ctx, f.db, f.g, cutoff.Add(time.Nanosecond))
+	v, err = store.CountGCVersions(ctx, f.db, f.g, cutoff.Add(time.Microsecond))
 	if err != nil || v != 3 {
 		t.Fatalf("CountGCVersions just past the cutoff = %d, %v; want 3: vShared is still pinned's", v, err)
 	}

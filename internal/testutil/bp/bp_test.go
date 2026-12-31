@@ -31,8 +31,6 @@ func mustJSON(t *testing.T, v any) string {
 	return string(raw)
 }
 
-func ptr[T any](v T) *T { return &v }
-
 func panicOf(f func()) (msg string) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -442,7 +440,7 @@ func TestBodyIsTheWireShapeOfAnUnchangedWorkspace(t *testing.T) {
 			`{"base":7,"blueprints":{"main":{"name":"主蓝图","folder":null,"graph":` + string(JSON(Chain(Message))) + `}},"deleted":[],"folders":{}}`},
 		{"folder added", Body(nil).WithFolder("f1", "反垃圾").WithFolder("f2", "欢迎"),
 			`{"base":null,"blueprints":{},"deleted":[],"folders":{"f1":"反垃圾","f2":"欢迎"}}`},
-		{"blueprint in a folder with a description", Body(nil).WithBlueprint("k1", WorkspaceBlueprint{Name: "广告", Folder: ptr("f1"), Graph: blueprint.Graph{Schema: 4, Nodes: []blueprint.GraphNode{}, Edges: []blueprint.Edge{}}, Description: ptr("说明")}),
+		{"blueprint in a folder with a description", Body(nil).WithBlueprint("k1", WorkspaceBlueprint{Name: "广告", Folder: new("f1"), Graph: blueprint.Graph{Schema: 4, Nodes: []blueprint.GraphNode{}, Edges: []blueprint.Edge{}}, Description: new("说明")}),
 			`{"base":null,"blueprints":{"k1":{"name":"广告","folder":"f1","graph":{"schema":4,"nodes":[],"edges":[]},"description":"说明"}},"deleted":[],"folders":{}}`},
 	}
 	for _, c := range cases {
@@ -489,13 +487,13 @@ func TestServiceBodyIsTheWorkspaceTheBlueprintServiceTakes(t *testing.T) {
 	head := int64(7)
 	g := Chain(Message, Record())
 	w := Body(&head).WithFolder("f1", "反垃圾").WithMain(g).
-		WithBlueprint("k1", WorkspaceBlueprint{Name: "广告", Folder: ptr("f1"), Graph: g, Description: ptr("说明")})
+		WithBlueprint("k1", WorkspaceBlueprint{Name: "广告", Folder: new("f1"), Graph: g, Description: new("说明")})
 	got := w.service()
 	want := blueprint.WorkspaceBody{
 		Base: &head,
 		Blueprints: map[string]blueprint.WorkspaceBlueprint{
 			"main": {Name: "主蓝图", Graph: g},
-			"k1":   {Name: "广告", Folder: "f1", Graph: g, Description: ptr("说明")},
+			"k1":   {Name: "广告", Folder: "f1", Graph: g, Description: new("说明")},
 		},
 		Deleted: []string{},
 		Folders: map[string]string{"f1": "反垃圾"},

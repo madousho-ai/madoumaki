@@ -170,7 +170,6 @@ func TestT156_RequestTimesAtTheSizeLimits(t *testing.T) {
 		"  history list, %d commits on the page:  %s\n",
 		dbName(), &checkAll, &checkOne, &first, &one, &merge, len(page.Items), &history)
 	t.Log(report)
-	fmt.Print(report)
 }
 
 func dbName() string {

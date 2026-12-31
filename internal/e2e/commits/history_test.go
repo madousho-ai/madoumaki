@@ -51,8 +51,8 @@ func (f *fixture) history(t *testing.T, c *testutil.Client, groupID int64, limit
 	return testutil.Do[historyPage](t, c, http.MethodGet, p, nil, http.StatusOK)
 }
 
-func owner() actorRef { return actorRef{TelegramID: ownerID, DisplayName: ptr("User 10")} }
-func admin() actorRef { return actorRef{TelegramID: adminID, DisplayName: ptr("User 11")} }
+func owner() actorRef { return actorRef{TelegramID: ownerID, DisplayName: new("User 10")} }
+func admin() actorRef { return actorRef{TelegramID: adminID, DisplayName: new("User 11")} }
 
 // US4 场景 6: the history runs along first parents, newest first, a cursor page at a time; each entry
 // has who, when, the kind, the message and which blueprints changed against its first parent.
@@ -90,6 +90,7 @@ func TestHistoryListsFirstParentsNewestFirst(t *testing.T) {
 		cl   *testutil.Client
 	}{{"member", f.Member}, {"stranger", f.Login(t, strangerID)}} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			c.cl.Get(t, f.path("blueprint-commits")).MustStatus(t, http.StatusNotFound)
 		})
 	}
@@ -305,7 +306,8 @@ func TestC24_RestoreWritesARestoreCommitOnTheOldVersions(t *testing.T) {
 // writes nothing; with the current head it goes through. Members, strangers, another group's commit
 // and a missing one are 404.
 func TestC25_RestoreOnAStaleSeenHeadIsRefused(t *testing.T) {
-	t.Parallel()
+	// Not parallel: the subtests must run in order between the steps around them, which they would not
+	// as parallel subtests, and tparallel wants a parallel test's subtests parallel too.
 	f := start(t, nil)
 	gid := f.Group.ID
 	c1 := f.commitMain(t, nil, recordChain())

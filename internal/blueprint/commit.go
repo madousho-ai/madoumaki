@@ -336,14 +336,6 @@ func wiredEvents(main Graph) []string {
 	return out
 }
 
-func subCount(s Set) int {
-	n := len(s.Blueprints)
-	if _, ok := s.Blueprints[MainKey]; ok {
-		n--
-	}
-	return n
-}
-
 // writeCommit runs inside the transaction and uses only tx (F6: SQLite has
 // one connection, so reaching for s.o.DB here would deadlock).
 func (s *Service) writeCommit(ctx context.Context, tx *gorm.DB, groupID, by int64, c *candidate, message string) (int64, error) {

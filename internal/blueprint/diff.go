@@ -19,48 +19,48 @@ const (
 
 // FieldChange is one path that differs; Before or After is nil where the path is absent.
 type FieldChange struct {
-	Field    string
-	Before   json.RawMessage
-	After    json.RawMessage
-	Position bool
-	Order    bool
+	Field    string          `json:"field"`
+	Before   json.RawMessage `json:"before,omitempty"`
+	After    json.RawMessage `json:"after,omitempty"`
+	Position bool            `json:"position,omitempty"`
+	Order    bool            `json:"order,omitempty"`
 }
 
 type NodeDiff struct {
-	ID     string
-	Kind   string
-	Change string
-	Fields []FieldChange
+	ID     string        `json:"id"`
+	Kind   string        `json:"kind"`
+	Change string        `json:"change"`
+	Fields []FieldChange `json:"fields"`
 }
 
 type EdgeDiff struct {
-	From   string
-	Port   string
-	Change string
+	From   string `json:"from"`
+	Port   string `json:"port"`
+	Change string `json:"change"`
 	// Before and After are the target node IDs; "" where the edge is absent.
-	Before string
-	After  string
+	Before string `json:"before,omitempty"`
+	After  string `json:"after,omitempty"`
 }
 
 type BlueprintDiff struct {
-	Key    string
-	Change string
+	Key    string `json:"key"`
+	Change string `json:"change"`
 	// Fields are the blueprint's own paths: name and folder.
-	Fields []FieldChange
-	Nodes  []NodeDiff
-	Edges  []EdgeDiff
+	Fields []FieldChange `json:"fields"`
+	Nodes  []NodeDiff    `json:"nodes"`
+	Edges  []EdgeDiff    `json:"edges"`
 }
 
 type FolderDiff struct {
-	Key    string
-	Change string
-	Before string
-	After  string
+	Key    string `json:"key"`
+	Change string `json:"change"`
+	Before string `json:"before,omitempty"`
+	After  string `json:"after,omitempty"`
 }
 
 type SetDiff struct {
-	Folders    []FolderDiff
-	Blueprints []BlueprintDiff
+	Folders    []FolderDiff    `json:"folders"`
+	Blueprints []BlueprintDiff `json:"blueprints"`
 }
 
 func change(before, after bool) string {
@@ -84,12 +84,8 @@ func rawString(v json.RawMessage) string {
 func DiffSets(before, after Set) SetDiff {
 	a, b := Paths(before), Paths(after)
 	all := map[Path]PathValue{}
-	for p, v := range a {
-		all[p] = v
-	}
-	for p, v := range b {
-		all[p] = v
-	}
+	maps.Copy(all, a)
+	maps.Copy(all, b)
 	out := SetDiff{Folders: []FolderDiff{}, Blueprints: []BlueprintDiff{}}
 	bps := map[string]*BlueprintDiff{}
 	nodesOf := map[[2]string]*NodeDiff{}
@@ -173,12 +169,13 @@ func sortedNodeKeys(m map[[2]string]*NodeDiff, blueprint string) [][2]string {
 }
 
 type CommitDiff struct {
+	SetDiff
+
 	Commit HeadView
 	// Parent is the first parent; ParentGone is set when it was removed by GC,
 	// in which case the diff is against an empty set like a first commit's.
 	Parent     *int64
 	ParentGone bool
-	SetDiff
 }
 
 // Diff compares a commit with its first parent. A first commit is compared

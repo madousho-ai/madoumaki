@@ -3,6 +3,7 @@ package blueprint
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 
 	"github.com/madousho-ai/madoumaki/internal/store"
@@ -74,9 +75,7 @@ func (s *Service) Restore(ctx context.Context, groupID, by, oldID, seenHead int6
 // editor to take in and fix when the old state does not pass the check.
 func restoreWorkspace(old, head Set, base *int64) WorkspaceBody {
 	ws := WorkspaceBody{Base: base, Blueprints: map[string]WorkspaceBlueprint{}, Deleted: []string{}, Folders: map[string]string{}}
-	for k, n := range old.Folders {
-		ws.Folders[k] = n
-	}
+	maps.Copy(ws.Folders, old.Folders)
 	for k, b := range old.Blueprints {
 		ws.Blueprints[k] = WorkspaceBlueprint{Name: b.Name, Folder: b.Folder, Graph: b.Graph}
 	}

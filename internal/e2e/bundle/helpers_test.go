@@ -71,8 +71,6 @@ func (f *fixture) path(rest ...string) string { return testutil.GroupPath(f.Grou
 
 func idStr(n int64) string { return strconv.FormatInt(n, 10) }
 
-func ptr[T any](v T) *T { return &v }
-
 // ---- commits ----
 
 // bundleRef is where an imported blueprint came from: data-model §3 `bundle?` of a workspace blueprint.

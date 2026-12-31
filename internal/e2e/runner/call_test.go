@@ -22,6 +22,7 @@ import (
 // callFixture serves a group with a member whose messages run the main blueprint.
 type callFixture struct {
 	*testutil.AppEnv
+
 	llm   *fakellm.Server
 	g     testutil.ServedGroup
 	owner *testutil.Client

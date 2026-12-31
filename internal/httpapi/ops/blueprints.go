@@ -61,6 +61,7 @@ type BlueprintBypassBody struct {
 
 type SetBlueprintBypassInput struct {
 	GroupPathInput
+
 	NodeID string `path:"node_id" maxLength:"16"`
 	Body   BlueprintBypassBody
 }
@@ -75,6 +76,7 @@ type MainBlueprintDisabledBody struct {
 
 type SetMainBlueprintDisabledInput struct {
 	GroupPathInput
+
 	Body MainBlueprintDisabledBody
 }
 

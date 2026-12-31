@@ -17,8 +17,6 @@ import (
 
 var at = time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
 
-func ptr[T any](v T) *T { return &v }
-
 func newGroup(t *testing.T, db *gorm.DB, chatID int64) int64 {
 	t.Helper()
 	g := &store.Group{ChatID: chatID, Title: "测试群", Type: "supergroup", BotStatus: store.BotStatusPresent, JoinedAt: at}
@@ -465,7 +463,7 @@ func TestManySubBlueprintsButOneMainPerGroup(t *testing.T) {
 	newSub(t, db, g, "k77xq1")
 	mainID := newMain(t, db, g)
 
-	second := &store.Blueprint{GroupID: g, Key: "kmain2", IsMain: ptr(true), NextVersion: 1, CreatedBy: 1001}
+	second := &store.Blueprint{GroupID: g, Key: "kmain2", IsMain: new(true), NextVersion: 1, CreatedBy: 1001}
 	if err := store.InsertBlueprint(ctx, db, second); !errors.Is(err, store.ErrDuplicate) {
 		t.Fatalf("second is_main=true blueprint err = %v, want ErrDuplicate", err)
 	}

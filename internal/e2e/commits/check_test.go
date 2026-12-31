@@ -104,7 +104,8 @@ func padded(t *testing.T, body any, size int) []byte {
 // H4, H5: check and commit take a 2 MiB body (huma's default limit of 1 MiB does not apply) and
 // refuse a 9 MiB one with 413, writing nothing.
 func TestH4H5_CheckAndCommitBodyLimit(t *testing.T) {
-	t.Parallel()
+	// Not parallel: the subtests must run in order between the steps around them, which they would not
+	// as parallel subtests, and tparallel wants a parallel test's subtests parallel too.
 	f := startMini(t)
 	gid := f.Group.ID
 	c1 := f.commitMain(t, nil, recordChain())
@@ -148,6 +149,7 @@ func TestH6_CheckByNonManagerIsNotFound(t *testing.T) {
 		cl   *testutil.Client
 	}{{"member", f.Member}, {"stranger", f.Login(t, strangerID)}} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			f.checkIn(t, c.cl, gid, w).MustStatus(t, http.StatusNotFound)
 		})
 	}
@@ -157,7 +159,8 @@ func TestH6_CheckByNonManagerIsNotFound(t *testing.T) {
 // R14: a workspace may change at most the sub blueprint limit + 1 blueprints. Sub blueprints over a
 // limit Root lowered later keep running and may be changed, a limit + 1 at a time.
 func TestChangedBlueprintsAreAtMostTheSubLimitPlusOne(t *testing.T) {
-	t.Parallel()
+	// Not parallel: the subtests must run in order between the steps around them, which they would not
+	// as parallel subtests, and tparallel wants a parallel test's subtests parallel too.
 	f := startMini(t)
 	gid := f.Group.ID
 	c1 := f.mustCommit(t, f.Owner, bp.Body(nil).WithMain(recordChain()).WithSub(adSub()).WithSub(spamSub()), "").Commit.ID
@@ -200,7 +203,8 @@ func labelsChain(n int) bp.Workspace {
 // R14: a blueprint has at most 50 nodes, event sources included. 50 commits; 51 is refused by check
 // and commit alike before any check of the graph, with 422 invalid_input, writing nothing.
 func TestBlueprintIsAtMostFiftyNodes(t *testing.T) {
-	t.Parallel()
+	// Not parallel: the subtests must run in order between the steps around them, which they would not
+	// as parallel subtests, and tparallel wants a parallel test's subtests parallel too.
 	f := startMini(t)
 	gid := f.Group.ID
 	before := f.CommitState(t, gid)

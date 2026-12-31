@@ -207,7 +207,8 @@ func TestRetentionSweepRunsGCEveryRound(t *testing.T) {
 // Cleaning up is the owner's (group.blueprints.gc): an admin sees the group but may not (403), members
 // and strangers do not see it (404); nothing is deleted on a refusal.
 func TestGCIsTheOwners(t *testing.T) {
-	t.Parallel()
+	// Not parallel: the subtests must run in order between the steps around them, which they would not
+	// as parallel subtests, and tparallel wants a parallel test's subtests parallel too.
 	f := start(t, nil)
 	gid := f.Group.ID
 	c1 := f.commitMain(t, nil, recordChain())

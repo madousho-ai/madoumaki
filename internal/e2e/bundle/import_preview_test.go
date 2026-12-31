@@ -168,7 +168,7 @@ func TestAConflictKeepsTheBundleAndDescriptionOfANewSubBlueprint(t *testing.T) {
 	}
 	r.JSON(t, &body)
 	kn := body.Workspace.Blueprints["kn"]
-	testutil.Eq(t, "kn's description", kn.Description, ptr("新简介"))
+	testutil.Eq(t, "kn's description", kn.Description, new("新简介"))
 	testutil.Eq(t, "kn's bundle", kn.Bundle, &bundleRef{ID: bundleX, Key: "bn"})
 	testutil.Eq(t, "nothing written", f.CommitState(t, gid), before)
 }

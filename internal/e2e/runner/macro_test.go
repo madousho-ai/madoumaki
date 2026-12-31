@@ -389,13 +389,18 @@ func TestUS3_S6_BranchNamesComeWithTheCommit(t *testing.T) {
 		srcMacro, okStep("r1", "record_sink", "out"),
 		switchStep("sw1", "b2", eval("b1", false, textRead("/start")), eval("b2", true, textRead("/start"))),
 	})
+	type branch struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+		Expr string `json:"expr"`
+	}
 	var cfg struct {
-		Branches []struct{ ID, Name, Expr string } `json:"branches"`
+		Branches []branch `json:"branches"`
 	}
 	if err := json.Unmarshal(nodeConfig(t, f, *tr.Commit, "sw1"), &cfg); err != nil {
 		t.Fatal(err)
 	}
-	testutil.Eq(t, "branches of the executed commit", cfg.Branches, []struct{ ID, Name, Expr string }{
+	testutil.Eq(t, "branches of the executed commit", cfg.Branches, []branch{
 		{"b1", "/help", `evt.message.text == "/help"`},
 		{"b2", "", `evt.message.text == "/start"`},
 	})

@@ -129,12 +129,10 @@ func TestC6_ConcurrentCommitsOnOneBaseNeverBothFastForward(t *testing.T) {
 		cl   *testutil.Client
 		body any
 	}{{f.Owner, ownerBody}, {f.Admin, adminBody}} {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			<-go1
 			statuses[i] = c.cl.Post(t, f.path("blueprint-commits"), c.body).Status
-		}()
+		})
 	}
 	close(go1)
 	wg.Wait()

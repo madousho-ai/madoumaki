@@ -92,7 +92,7 @@ func NewMainGraph() Graph {
 // ("dm_admins" → "DmAdminsNode"); generated clients depend on these names.
 func nodeSchemaName(kind string) string {
 	var b strings.Builder
-	for _, part := range strings.Split(kind, "_") {
+	for part := range strings.SplitSeq(kind, "_") {
 		if part == "" {
 			continue
 		}

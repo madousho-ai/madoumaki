@@ -36,6 +36,7 @@ type presenceAnswer struct {
 
 type presenceFixture struct {
 	*fixture
+
 	app *testutil.Clock
 }
 

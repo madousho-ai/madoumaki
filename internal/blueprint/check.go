@@ -13,6 +13,7 @@ import (
 
 type CheckResult struct {
 	Result
+
 	Head *HeadView
 }
 
@@ -132,9 +133,11 @@ func (s *Service) Check(ctx context.Context, groupID int64, req WorkspaceBody) (
 	if err != nil {
 		return nil, err
 	}
-	hv, err := s.headView(ctx, s.o.DB, groupID, lc)
-	if err != nil {
-		return nil, err
+	var hv *HeadView
+	if lc != nil {
+		if hv, err = s.headView(ctx, s.o.DB, groupID, lc); err != nil {
+			return nil, err
+		}
 	}
 	return &CheckResult{Result: res, Head: hv}, nil
 }

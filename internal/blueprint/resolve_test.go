@@ -54,19 +54,19 @@ var (
 	],"edges":[]`)
 )
 
-func insertVersion(t *testing.T, ctx context.Context, db *gorm.DB, groupID, blueprintID int64, version int, graph string) int64 {
+func insertVersion(t *testing.T, db *gorm.DB, groupID, blueprintID int64, version int, graph string) int64 {
 	t.Helper()
 	v := &store.BlueprintVersion{BlueprintID: blueprintID, GroupID: groupID, Version: version, Graph: graph, SavedBy: 1, SavedAt: fixtureAt}
-	if err := store.InsertVersion(ctx, db, v); err != nil {
+	if err := store.InsertVersion(t.Context(), db, v); err != nil {
 		t.Fatalf("insert version: %v", err)
 	}
 	return v.ID
 }
 
-func insertGroup(t *testing.T, ctx context.Context, db *gorm.DB, chatID int64) int64 {
+func insertGroup(t *testing.T, db *gorm.DB, chatID int64) int64 {
 	t.Helper()
 	g := &store.Group{ChatID: chatID, Title: "测试群", Type: "supergroup", BotStatus: store.BotStatusPresent, JoinedAt: fixtureAt}
-	if err := store.CreateGroup(ctx, db, g); err != nil {
+	if err := store.CreateGroup(t.Context(), db, g); err != nil {
 		t.Fatalf("create group: %v", err)
 	}
 	return g.ID
@@ -79,7 +79,7 @@ func seedBase(t *testing.T) baseFixture {
 	ctx := context.Background()
 	db := testdb.Open(t)
 	f := baseFixture{svc: New(Options{DB: db, Clock: func() time.Time { return fixtureAt }}), db: db}
-	f.groupID = insertGroup(t, ctx, db, -1001000000001)
+	f.groupID = insertGroup(t, db, -1001000000001)
 
 	main, err := store.EnsureMainBlueprint(ctx, db, f.groupID, 1, "")
 	if err != nil {
@@ -93,10 +93,10 @@ func seedBase(t *testing.T) baseFixture {
 		}
 	}
 	// An older main version first, so version IDs differ from blueprint IDs.
-	insertVersion(t, ctx, db, f.groupID, main.ID, 1, storedGraph(`"nodes":[],"edges":[]`))
-	f.mainVer = insertVersion(t, ctx, db, f.groupID, main.ID, 2, baseMainGraph)
-	f.adVer = insertVersion(t, ctx, db, f.groupID, ad.ID, 1, baseAdGraph)
-	f.welVer = insertVersion(t, ctx, db, f.groupID, wel.ID, 1, baseWelcomeGraph)
+	insertVersion(t, db, f.groupID, main.ID, 1, storedGraph(`"nodes":[],"edges":[]`))
+	f.mainVer = insertVersion(t, db, f.groupID, main.ID, 2, baseMainGraph)
+	f.adVer = insertVersion(t, db, f.groupID, ad.ID, 1, baseAdGraph)
+	f.welVer = insertVersion(t, db, f.groupID, wel.ID, 1, baseWelcomeGraph)
 
 	f1, f2 := "f1", "f2"
 	c := &store.BlueprintCommit{
@@ -384,7 +384,7 @@ func TestResolveWithoutABaseStartsFromTheEmptySet(t *testing.T) {
 	ctx := context.Background()
 	db := testdb.Open(t)
 	svc := New(Options{DB: db, Clock: func() time.Time { return fixtureAt }})
-	groupID := insertGroup(t, ctx, db, -1001000000002)
+	groupID := insertGroup(t, db, -1001000000002)
 	sub := Graph{
 		Schema: GraphSchemaVersion,
 		Nodes:  []GraphNode{{ID: "st", Kind: "start", Config: []byte(`{}`)}},
@@ -446,7 +446,7 @@ func TestResolveReportsAPurgedBaseAsGone(t *testing.T) {
 
 func TestResolveDoesNotReadAnotherGroupsCommitAsTheBase(t *testing.T) {
 	f := seedBase(t)
-	other := insertGroup(t, context.Background(), f.db, -1001000000003)
+	other := insertGroup(t, f.db, -1001000000003)
 	base := f.commit
 	req := WorkspaceBody{Base: &base, Blueprints: map[string]WorkspaceBlueprint{}, Deleted: []string{}, Folders: map[string]string{}}
 

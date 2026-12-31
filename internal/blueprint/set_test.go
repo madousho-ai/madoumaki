@@ -175,8 +175,7 @@ func TestDecodeGraphDoesNotAddEventSourcesToASubBlueprint(t *testing.T) {
 
 func TestDecodeGraphRejectsInvalidJSON(t *testing.T) {
 	_, err := DecodeGraph([]byte(`{"schema":`), true)
-	var syn *json.SyntaxError
-	if !errors.As(err, &syn) {
+	if _, ok := errors.AsType[*json.SyntaxError](err); !ok {
 		t.Fatalf("DecodeGraph of truncated JSON: err = %v, want a *json.SyntaxError", err)
 	}
 }

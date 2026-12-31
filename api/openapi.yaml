@@ -9123,12 +9123,6 @@ paths:
     get:
       operationId: listBlueprintCommits
       parameters:
-        - in: path
-          name: group_id
-          required: true
-          schema:
-            format: int64
-            type: integer
         - description: Opaque cursor from next_cursor of the previous page
           explode: false
           in: query
@@ -9144,6 +9138,12 @@ paths:
             format: int64
             maximum: 100
             minimum: 1
+            type: integer
+        - in: path
+          name: group_id
+          required: true
+          schema:
+            format: int64
             type: integer
       responses:
         "200":

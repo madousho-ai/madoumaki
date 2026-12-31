@@ -120,20 +120,25 @@ func canonJSON(t *testing.T, raw json.RawMessage) any {
 func canonSet(t *testing.T, s Set) string {
 	t.Helper()
 	type cnode struct {
-		ID, Kind, Ref, Name, Description string
-		Pos                              [2]float64
-		Config                           any
-		Inputs                           map[string]nodes.Input
+		ID          string                 `json:"id"`
+		Kind        string                 `json:"kind"`
+		Ref         string                 `json:"ref"`
+		Name        string                 `json:"name"`
+		Description string                 `json:"description"`
+		Pos         [2]float64             `json:"pos"`
+		Config      any                    `json:"config"`
+		Inputs      map[string]nodes.Input `json:"inputs"`
 	}
 	type cbp struct {
-		Name, Folder string
-		Schema       int
-		Nodes        []cnode
-		Edges        []Edge
+		Name   string  `json:"name"`
+		Folder string  `json:"folder"`
+		Schema int     `json:"schema"`
+		Nodes  []cnode `json:"nodes"`
+		Edges  []Edge  `json:"edges"`
 	}
 	out := struct {
-		Folders    map[string]string
-		Blueprints map[string]cbp
+		Folders    map[string]string `json:"folders"`
+		Blueprints map[string]cbp    `json:"blueprints"`
 	}{Folders: map[string]string{}, Blueprints: map[string]cbp{}}
 	maps.Copy(out.Folders, s.Folders)
 	for k, b := range s.Blueprints {

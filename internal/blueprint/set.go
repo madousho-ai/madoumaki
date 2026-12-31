@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 
 	"gorm.io/gorm"
@@ -189,9 +190,7 @@ func (s *Service) resolve(ctx context.Context, db *gorm.DB, groupID int64, base 
 			return Set{}, nil, err
 		}
 		out = Set{Base: lc.set.Base, Blueprints: map[string]SetBlueprint{}}
-		for k, b := range lc.set.Blueprints {
-			out.Blueprints[k] = b
-		}
+		maps.Copy(out.Blueprints, lc.set.Blueprints)
 	}
 	for _, k := range req.Deleted {
 		if k != MainKey {
@@ -206,9 +205,7 @@ func (s *Service) resolve(ctx context.Context, db *gorm.DB, groupID int64, base 
 		out.Blueprints[k] = SetBlueprint{Name: b.Name, Folder: b.Folder, Graph: g}
 	}
 	out.Folders = make(map[string]string, len(req.Folders))
-	for k, n := range req.Folders {
-		out.Folders[k] = n
-	}
+	maps.Copy(out.Folders, req.Folders)
 	// Deleting a folder takes its blueprints out of it. Only blueprints taken from the base are
 	// moved here: the editor did not send them, so it cannot have done it. A sent blueprint still
 	// naming a missing folder is the editor's mistake and the check reports folder_missing.

@@ -73,7 +73,7 @@ func seedBypass(t *testing.T) *bypassFixture {
 	ctx := context.Background()
 	db := testdb.Open(t)
 	f := &bypassFixture{svc: New(Options{DB: db, Clock: func() time.Time { return fixtureAt }}), ids: map[string]int64{}}
-	f.groupID = insertGroup(t, ctx, db, -1001000000002)
+	f.groupID = insertGroup(t, db, -1001000000002)
 	f.commit(t, map[string]WorkspaceBlueprint{
 		MainKey: {Name: "主蓝图", Graph: bpMain("ka", "kb")},
 		"ka":    {Name: "广告检测", Graph: bpStartOnly()},
@@ -170,7 +170,7 @@ func TestSetBypassWithoutAHeadCommitIsNotFound(t *testing.T) {
 	ctx := context.Background()
 	db := testdb.Open(t)
 	svc := New(Options{DB: db, Clock: func() time.Time { return fixtureAt }})
-	groupID := insertGroup(t, ctx, db, -1001000000003)
+	groupID := insertGroup(t, db, -1001000000003)
 
 	if err := svc.SetBypass(ctx, groupID, "c1", true, 42); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("SetBypass = %v, want store.ErrNotFound", err)

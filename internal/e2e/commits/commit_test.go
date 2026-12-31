@@ -41,7 +41,7 @@ func TestC1_FirstCommitCreatesHeadAndMainRow(t *testing.T) {
 	resp.JSON(t, &r)
 	c1 := f.HeadCommitID(t, gid)
 	testutil.Eq(t, "response commit", *r.Commit, commitRef{
-		ID: c1, CommittedBy: actorRef{TelegramID: ownerID, DisplayName: ptr("User 10")}, CreatedAt: "2026-12-30T08:00:00Z", Changed: []string{"main"},
+		ID: c1, CommittedBy: actorRef{TelegramID: ownerID, DisplayName: new("User 10")}, CreatedAt: "2026-12-30T08:00:00Z", Changed: []string{"main"},
 	})
 	testutil.Eq(t, "turned off", r.TurnedOff, map[string][]turnedOff{})
 	testutil.Eq(t, "issue keys", len(r.Issues), 1)
@@ -83,7 +83,7 @@ func TestC2_FastForwardSetsParentAndSupersedesHead(t *testing.T) {
 	r := f.mustCommit(t, f.Admin, bp.Body(&c1).WithMain(g2), "")
 	c2 := r.Commit.ID
 	testutil.Eq(t, "response commit", *r.Commit, commitRef{
-		ID: c2, CommittedBy: actorRef{TelegramID: adminID, DisplayName: ptr("User 11")}, CreatedAt: "2026-12-30T08:01:30Z", Changed: []string{"main"},
+		ID: c2, CommittedBy: actorRef{TelegramID: adminID, DisplayName: new("User 11")}, CreatedAt: "2026-12-30T08:01:30Z", Changed: []string{"main"},
 	})
 	testutil.Eq(t, "head", f.HeadCommitID(t, gid), c2)
 
@@ -108,7 +108,8 @@ func TestC2_FastForwardSetsParentAndSupersedesHead(t *testing.T) {
 
 // C3
 func TestC3_SameContentAsHeadWritesNothing(t *testing.T) {
-	t.Parallel()
+	// Not parallel: the subtests must run in order between the steps around them, which they would not
+	// as parallel subtests, and tparallel wants a parallel test's subtests parallel too.
 	f := start(t, nil)
 	gid := f.Group.ID
 	c1 := f.commitMain(t, nil, recordChain())
@@ -202,6 +203,7 @@ func TestC5_StructuralErrorRejectsFastForward(t *testing.T) {
 		{"two nodes with one ref", dupRef, []problem{{Location: "nodes/x2/ref", Code: "dup_ref"}}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			resp := f.commit(t, f.Owner, bp.Body(&c1).WithMain(c.g), "").MustReason(t, http.StatusUnprocessableEntity, "graph_invalid")
 			var body graphInvalidBody
 			resp.JSON(t, &body)
@@ -247,6 +249,7 @@ func TestCommitOnMissingBaseIsGone(t *testing.T) {
 		{"another group's commit", otherC1},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			f.commit(t, f.Owner, bp.Body(&c.base).WithMain(bp.Chain(bp.Message, bp.Record().Ref("r2"))), "").
 				MustReason(t, http.StatusGone, "base_gone")
 			testutil.Eq(t, "database", f.CommitState(t, gid), before)
@@ -278,6 +281,7 @@ func TestCommitByNonAdminWritesNothing(t *testing.T) {
 		cl   *testutil.Client
 	}{{"member", f.Member}, {"stranger", stranger}} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			f.commit(t, c.cl, bp.Body(&c1).WithMain(bp.Chain(bp.Message, bp.Record().Ref("r2"))), "").MustStatus(t, http.StatusNotFound)
 			testutil.Eq(t, "database", f.CommitState(t, gid), before)
 		})
@@ -300,7 +304,7 @@ func TestGetCommitReturnsItsWholeSet(t *testing.T) {
 
 	d1 := testutil.Do[commitDetail](t, f.Owner, http.MethodGet, f.path("blueprint-commits", idStr(c1)), nil, http.StatusOK)
 	testutil.Eq(t, "commit 1", d1.Commit, commitRef{
-		ID: c1, CommittedBy: actorRef{TelegramID: ownerID, DisplayName: ptr("User 10")}, CreatedAt: "2026-12-30T08:00:00Z", Changed: []string{"main"},
+		ID: c1, CommittedBy: actorRef{TelegramID: ownerID, DisplayName: new("User 10")}, CreatedAt: "2026-12-30T08:00:00Z", Changed: []string{"main"},
 	})
 	testutil.Eq(t, "commit 1 folders", d1.Folders, []folderItem{})
 	testutil.Eq(t, "commit 1 blueprints", len(d1.Blueprints), 1)
@@ -310,7 +314,7 @@ func TestGetCommitReturnsItsWholeSet(t *testing.T) {
 
 	d2 := testutil.Do[commitDetail](t, f.Admin, http.MethodGet, f.path("blueprint-commits", idStr(c2)), nil, http.StatusOK)
 	testutil.Eq(t, "commit 2", d2.Commit, commitRef{
-		ID: c2, CommittedBy: actorRef{TelegramID: adminID, DisplayName: ptr("User 11")}, CreatedAt: "2026-12-30T08:01:00Z", Changed: []string{"main"},
+		ID: c2, CommittedBy: actorRef{TelegramID: adminID, DisplayName: new("User 11")}, CreatedAt: "2026-12-30T08:01:00Z", Changed: []string{"main"},
 	})
 	testutil.Eq(t, "commit 2 folders", d2.Folders, []folderItem{{Key: "f1", Name: "反垃圾"}})
 	testutil.Eq(t, "commit 2 blueprints", len(d2.Blueprints), 1)
@@ -415,7 +419,7 @@ func TestC4_OnlyMovingANodeTakesANewVersion(t *testing.T) {
 	resp.JSON(t, &r)
 	c2 := f.HeadCommitID(t, gid)
 	testutil.Eq(t, "response commit", *r.Commit, commitRef{
-		ID: c2, CommittedBy: actorRef{TelegramID: ownerID, DisplayName: ptr("User 10")}, CreatedAt: "2026-12-30T08:01:00Z", Changed: []string{"main"},
+		ID: c2, CommittedBy: actorRef{TelegramID: ownerID, DisplayName: new("User 10")}, CreatedAt: "2026-12-30T08:01:00Z", Changed: []string{"main"},
 	})
 
 	vs := f.Versions(t, gid)
@@ -466,7 +470,7 @@ func TestC4_RenamingASubBlueprintReusesItsVersion(t *testing.T) {
 	resp.JSON(t, &r)
 	c2 := f.HeadCommitID(t, gid)
 	testutil.Eq(t, "response commit", *r.Commit, commitRef{
-		ID: c2, CommittedBy: actorRef{TelegramID: ownerID, DisplayName: ptr("User 10")}, CreatedAt: "2026-12-30T08:01:00Z", Changed: []string{"adchk"},
+		ID: c2, CommittedBy: actorRef{TelegramID: ownerID, DisplayName: new("User 10")}, CreatedAt: "2026-12-30T08:01:00Z", Changed: []string{"adchk"},
 	})
 	testutil.Eq(t, "version rows after the rename", f.VersionRows(t, gid), versions)
 	// The order of the two blueprint rows is the commit's insert order, which nothing promises.

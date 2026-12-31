@@ -25,14 +25,14 @@ func InsertCommit(ctx context.Context, tx *gorm.DB, c *BlueprintCommit, items []
 // SQLite has no row locks, so this conditional update is what serializes commits: it must be the
 // first statement in the transaction that actually writes, which takes SQLite's write lock before
 // anything else is read or written. Moving it later lets two commits both see the old head.
-func AdvanceHead(tx *gorm.DB, groupID int64, old *int64, new int64) (bool, error) {
+func AdvanceHead(tx *gorm.DB, groupID int64, old *int64, next int64) (bool, error) {
 	q := tx.Model(&Group{}).Where("id = ?", groupID)
 	if old == nil {
 		q = q.Where("head_commit_id IS NULL")
 	} else {
 		q = q.Where("head_commit_id = ?", *old)
 	}
-	res := q.UpdateColumn("head_commit_id", new)
+	res := q.UpdateColumn("head_commit_id", next)
 	if res.Error != nil {
 		return false, translate(res.Error)
 	}

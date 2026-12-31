@@ -783,6 +783,7 @@ func (w Workspace) WithFolder(key, name string) Workspace {
 // CommitBody is the request body of a commit.
 type CommitBody struct {
 	Workspace
+
 	Message string `json:"message"`
 }
 
@@ -793,6 +794,7 @@ func (w Workspace) WithMessage(message string) CommitBody {
 // DryRunBody is the request body of a dry run of the main blueprint.
 type DryRunBody struct {
 	Workspace
+
 	Target string `json:"target"`
 	// Sample is exactly one of record_id, trace_id and form.
 	Sample any      `json:"sample"`

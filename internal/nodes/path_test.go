@@ -9,12 +9,12 @@ type pathWant struct {
 
 func resolvePath(ctx ParseContext, path string) (pathWant, string) {
 	info, code := ResolvePath(ctx, path)
-	return pathWant{Type: info.Type, Nullable: info.Nullable}, code
+	return pathWant(info), code
 }
 
 func checkPath(ctx ParseContext, path, want string) (pathWant, string) {
 	info, code := CheckPath(ctx, path, want)
-	return pathWant{Type: info.Type, Nullable: info.Nullable}, code
+	return pathWant(info), code
 }
 
 func mainCtx(event string) ParseContext {

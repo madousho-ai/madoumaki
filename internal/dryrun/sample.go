@@ -56,11 +56,12 @@ func (s *Service) sample(ctx context.Context, grp *store.Group, mainID int64, sm
 
 	var tr *records.Trace
 	var err error
-	if sm.RecordID != nil {
+	switch {
+	case sm.RecordID != nil:
 		_, tr, err = s.o.Records.GetRecord(ctx, grp.ID, *sm.RecordID)
-	} else if mainID == 0 {
+	case mainID == 0:
 		err = store.ErrNotFound
-	} else {
+	default:
 		// Traces are kept per blueprint; only the main blueprint's are samples here.
 		tr, err = s.o.Records.GetTrace(ctx, mainID, *sm.TraceID)
 		if err == nil && tr.GroupID != grp.ID {

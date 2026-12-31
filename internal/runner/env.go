@@ -71,6 +71,7 @@ func newExecState(r *Runner, taskID string, g *store.Group, tr *records.Trace, l
 // this graph runs against.
 type frame struct {
 	*execState
+
 	bp     records.FrameBlueprint
 	graph  *blueprint.Graph
 	main   bool
@@ -216,7 +217,7 @@ func (f *frame) Call(ctx context.Context, req nodes.CallRequest) (nodes.CallResu
 	case frameAborted:
 		f.call.End = records.CallAborted
 		return nodes.CallResult{}, &abortError{cause: lastError(rec)}
-	default:
+	case frameReturned:
 		res.End = nodes.CallReturned
 	}
 	f.call.End = res.End
@@ -264,9 +265,9 @@ func (f *frame) nilSource(ref string) string {
 }
 
 func lastError(f *records.Frame) records.StepError {
-	for i := len(f.Steps) - 1; i >= 0; i-- {
-		if e := f.Steps[i].Error; e != nil {
-			return *e
+	for _, s := range slices.Backward(f.Steps) {
+		if s.Error != nil {
+			return *s.Error
 		}
 	}
 	return internalErr()
@@ -367,25 +368,25 @@ func (f *frame) parseContext(ctx context.Context, cfg nodes.Config) nodes.ParseC
 	return pc
 }
 
-func (e *frame) Snapshot() material.Snapshot { return e.snap }
-func (e *frame) TaskID() string              { return e.taskID }
-func (e *frame) GroupID() int64              { return e.group.ID }
+func (f *frame) Snapshot() material.Snapshot { return f.snap }
+func (f *frame) TaskID() string              { return f.taskID }
+func (f *frame) GroupID() int64              { return f.group.ID }
 
-func (e *frame) Group() nodes.GroupInfo {
-	return nodes.GroupInfo{ID: e.group.ID, ChatID: e.group.ChatID, Type: e.group.Type, Title: e.group.Title}
+func (f *frame) Group() nodes.GroupInfo {
+	return nodes.GroupInfo{ID: f.group.ID, ChatID: f.group.ChatID, Type: f.group.Type, Title: f.group.Title}
 }
 
-func (e *frame) Deleted(messageID int) bool { return e.deleted[messageID] }
+func (f *frame) Deleted(messageID int) bool { return f.deleted[messageID] }
 
-func (e *frame) KV(ctx context.Context, req nodes.KVRequest) (nodes.KVOutcome, error) {
-	svc := e.r.o.GroupKV
+func (f *frame) KV(ctx context.Context, req nodes.KVRequest) (nodes.KVOutcome, error) {
+	svc := f.r.o.GroupKV
 	if svc == nil {
 		return nodes.KVOutcome{}, errors.New("runner: no group kv service")
 	}
-	if e.dry {
-		return e.kvDry(ctx, svc, req)
+	if f.dry {
+		return f.kvDry(ctx, svc, req)
 	}
-	eff, err := svc.Cached(ctx, e.group.ID)
+	eff, err := svc.Cached(ctx, f.group.ID)
 	if err != nil {
 		return nodes.KVOutcome{}, &groupkv.Error{Reason: groupkv.ReasonStorage}
 	}
@@ -394,96 +395,96 @@ func (e *frame) KV(ctx context.Context, req nodes.KVRequest) (nodes.KVOutcome, e
 	}
 	var waited time.Duration
 	if eff.Rate != groupkv.Unlimited {
-		leave, ok := e.r.admit(e.group.ID)
+		leave, ok := f.r.admit(f.group.ID)
 		if !ok {
 			return nodes.KVOutcome{}, &groupkv.Error{Reason: groupkv.ReasonBusy}
 		}
 		defer leave()
-		t, err := svc.Take(ctx, e.group.ID, req.MaxWait)
+		t, err := svc.Take(ctx, f.group.ID, req.MaxWait)
 		if err != nil {
 			return nodes.KVOutcome{}, err
 		}
 		if !t.Free && t.Wait > 0 {
-			start := e.r.now()
-			err := e.r.park(ctx, e.exec, func(ctx context.Context) error {
+			start := f.r.now()
+			err := f.r.park(ctx, f.exec, func(ctx context.Context) error {
 				defer leave()
 				return svc.Await(ctx, t)
 			})
-			waited = e.r.now().Sub(start)
+			waited = f.r.now().Sub(start)
 			if err != nil {
 				return nodes.KVOutcome{Waited: waited}, err
 			}
 		}
 		leave()
 	}
-	res, err := svc.Exec(ctx, groupkv.Request{GroupID: e.group.ID, Cmd: req.Cmd, Args: req.Args})
+	res, err := svc.Exec(ctx, groupkv.Request{GroupID: f.group.ID, Cmd: req.Cmd, Args: req.Args})
 	if err != nil {
 		return nodes.KVOutcome{Waited: waited}, err
 	}
 	return nodes.KVOutcome{Result: res, Waited: waited}, nil
 }
 
-func (e *frame) kvDry(ctx context.Context, svc *groupkv.Service, req nodes.KVRequest) (nodes.KVOutcome, error) {
-	eff, err := svc.Effective(ctx, e.group.ID)
+func (f *frame) kvDry(ctx context.Context, svc *groupkv.Service, req nodes.KVRequest) (nodes.KVOutcome, error) {
+	eff, err := svc.Effective(ctx, f.group.ID)
 	if err != nil {
 		return nodes.KVOutcome{}, &groupkv.Error{Reason: groupkv.ReasonStorage}
 	}
 	if eff.Disabled {
 		return nodes.KVOutcome{}, &groupkv.Error{Reason: groupkv.ReasonDisabled}
 	}
-	if e.overlay == nil {
-		e.overlay = groupkv.NewOverlay()
+	if f.overlay == nil {
+		f.overlay = groupkv.NewOverlay()
 	}
-	res, err := svc.ExecOverlay(ctx, e.overlay, groupkv.Request{GroupID: e.group.ID, Cmd: req.Cmd, Args: req.Args})
+	res, err := svc.ExecOverlay(ctx, f.overlay, groupkv.Request{GroupID: f.group.ID, Cmd: req.Cmd, Args: req.Args})
 	if err != nil {
 		return nodes.KVOutcome{}, err
 	}
 	return nodes.KVOutcome{Result: res, DryRun: req.Cmd.Write}, nil
 }
 
-func (e *frame) RunAt() int64 { return e.runAt }
+func (f *frame) RunAt() int64 { return f.runAt }
 
-func (e *frame) RecordURL() string {
-	if len(e.tr.Recorded) == 0 {
+func (f *frame) RecordURL() string {
+	if len(f.tr.Recorded) == 0 {
 		return ""
 	}
-	return fmt.Sprintf("%s/groups/%d/records/by-trace/%s", strings.TrimRight(e.r.o.PublicURL, "/"), e.group.ID, e.tr.Task)
+	return fmt.Sprintf("%s/groups/%d/records/by-trace/%s", strings.TrimRight(f.r.o.PublicURL, "/"), f.group.ID, f.tr.Task)
 }
 
-func (e *frame) Act(ctx context.Context, req actions.Request) actions.Result {
-	g := e.group
+func (f *frame) Act(ctx context.Context, req actions.Request) actions.Result {
+	g := f.group
 	req.Group = actions.GroupInfo{ID: g.ID, ChatID: g.ChatID, Type: g.Type, Title: g.Title, MuteChannelAsBan: g.MuteChannelAsBan}
-	req.BotID, req.Epoch, req.OwnerTgID = e.botID, e.epoch, e.ownerTgID
-	req.Source = actions.Source{Kind: store.ActionSourceBlueprint, BlueprintID: e.bp.ID, BlueprintName: e.bp.Name,
-		Version: e.bp.Version, TaskID: e.taskID}
-	if e.node != nil {
-		req.Source.NodeID, req.Source.NodeName = e.node.ID, e.node.Name
+	req.BotID, req.Epoch, req.OwnerTgID = f.botID, f.epoch, f.ownerTgID
+	req.Source = actions.Source{Kind: store.ActionSourceBlueprint, BlueprintID: f.bp.ID, BlueprintName: f.bp.Name,
+		Version: f.bp.Version, TaskID: f.taskID}
+	if f.node != nil {
+		req.Source.NodeID, req.Source.NodeName = f.node.ID, f.node.Name
 	}
-	if e.dry {
-		if e.r.o.Plan == nil {
+	if f.dry {
+		if f.r.o.Plan == nil {
 			return actions.Result{Result: actions.ResultFailed, Reason: ReasonInternal}
 		}
-		res := e.r.o.Plan.Plan(ctx, req)
+		res := f.r.o.Plan.Plan(ctx, req)
 		if req.Action == actions.ActionDeleteMessage && res.Result != actions.ResultFailed {
-			e.deleted[req.MessageID] = true
+			f.deleted[req.MessageID] = true
 		}
 		return res
 	}
-	if e.r.o.Actions == nil {
+	if f.r.o.Actions == nil {
 		return actions.Result{Result: actions.ResultFailed, Reason: ReasonInternal}
 	}
-	res := e.r.o.Actions.Do(ctx, req)
+	res := f.r.o.Actions.Do(ctx, req)
 	if req.Action == actions.ActionDeleteMessage && res.Result == actions.ResultOK {
-		e.deleted[req.MessageID] = true
+		f.deleted[req.MessageID] = true
 	}
 	return res
 }
 
-func (e *frame) Admins(ctx context.Context) ([]nodes.Admin, error) {
-	if e.adminsOK {
-		return e.admins, nil
+func (f *frame) Admins(ctx context.Context) ([]nodes.Admin, error) {
+	if f.adminsOK {
+		return f.admins, nil
 	}
-	rows, err := store.ListGroupAdminsWithLanguage(ctx, e.r.o.DB, e.group.ID)
+	rows, err := store.ListGroupAdminsWithLanguage(ctx, f.r.o.DB, f.group.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -498,40 +499,40 @@ func (e *frame) Admins(ctx context.Context) ([]nodes.Admin, error) {
 		}
 		out = append(out, ad)
 	}
-	e.admins, e.adminsOK = out, true
+	f.admins, f.adminsOK = out, true
 	return out, nil
 }
 
-func (e *frame) Invoke(ctx context.Context, req llmupstreams.InvokeRequest) (llmupstreams.InvokeResult, error) {
+func (f *frame) Invoke(ctx context.Context, req llmupstreams.InvokeRequest) (llmupstreams.InvokeResult, error) {
 	switch {
-	case e.dry:
+	case f.dry:
 		req.Source = llmupstreams.SourceDryRun
 	case req.Source == "":
 		req.Source = llmupstreams.SourceBlueprint
 	}
-	return e.r.o.LLMUpstreams.Invoke(ctx, req)
+	return f.r.o.LLMUpstreams.Invoke(ctx, req)
 }
 
-func (e *frame) Profile(ctx context.Context, target int64) nodes.ProfileLookup {
-	if e.session == nil {
+func (f *frame) Profile(ctx context.Context, target int64) nodes.ProfileLookup {
+	if f.session == nil {
 		return nodes.ProfileLookup{Status: profiles.StatusFailed}
 	}
-	res := e.session.Sender(ctx, target)
+	res := f.session.Sender(ctx, target)
 	out := nodes.ProfileLookup{Status: res.Status, FromCache: res.Source != enrich.SourceFetched, FetchedAt: res.FetchedAt}
 	if res.Status == profiles.StatusOK {
 		out.Data = &material.Profile{Bio: res.Bio, Description: res.Description, EmojiStatus: res.EmojiStatus}
 	}
 	t := strconv.FormatInt(target, 10)
-	if res.Source != "" && !slices.ContainsFunc(e.tr.Profiles, func(u records.ProfileUse) bool { return u.Target == t }) {
-		e.tr.Profiles = append(e.tr.Profiles, records.ProfileUse{
+	if res.Source != "" && !slices.ContainsFunc(f.tr.Profiles, func(u records.ProfileUse) bool { return u.Target == t }) {
+		f.tr.Profiles = append(f.tr.Profiles, records.ProfileUse{
 			Kind: string(profiles.KindSender), Target: t, Source: res.Source, FetchedAt: res.FetchedAt.UTC(), Status: out.Status,
 		})
 	}
 	return out
 }
 
-func (e *frame) PersonalChannel(ctx context.Context, p nodes.ParticipantValue) *nodes.PersonalChannel {
-	r := e.channel(ctx, p.ID, p.IsChannel)
+func (f *frame) PersonalChannel(ctx context.Context, p nodes.ParticipantValue) *nodes.PersonalChannel {
+	r := f.channel(ctx, p.ID, p.IsChannel)
 	if r == nil {
 		return nil
 	}
@@ -545,15 +546,15 @@ func (e *frame) PersonalChannel(ctx context.Context, p nodes.ParticipantValue) *
 	return out
 }
 
-func (e *frame) channel(ctx context.Context, user int64, isChannel bool) *enrich.ChannelResult {
-	s := e.session
-	if !e.on(grants.PersonalChannel) || isChannel || user == 0 || s == nil {
+func (f *frame) channel(ctx context.Context, user int64, isChannel bool) *enrich.ChannelResult {
+	s := f.session
+	if !f.on(grants.PersonalChannel) || isChannel || user == 0 || s == nil {
 		return nil
 	}
 	n := len(s.Uses())
 	defer func() {
 		for _, u := range s.Uses()[n:] {
-			e.recordUse(records.ProfileUse{Kind: u.Kind, Target: u.Target, Source: u.Source, FetchedAt: u.FetchedAt.UTC(), Status: u.Status})
+			f.recordUse(records.ProfileUse{Kind: u.Kind, Target: u.Target, Source: u.Source, FetchedAt: u.FetchedAt.UTC(), Status: u.Status})
 		}
 	}()
 	sr := s.Sender(ctx, user)
@@ -567,7 +568,7 @@ func (e *frame) channel(ctx context.Context, user int64, isChannel bool) *enrich
 	return &r
 }
 
-func (e *frame) enrichChannels(ctx context.Context, snap material.Snapshot, blocks []string, extra *material.Extra) map[string]*enrich.ChannelResult {
+func (f *frame) enrichChannels(ctx context.Context, snap material.Snapshot, blocks []string, extra *material.Extra) map[string]*enrich.ChannelResult {
 	got := map[string]*enrich.ChannelResult{}
 	for _, b := range []string{material.BlockSender, material.BlockMember} {
 		if !slices.Contains(blocks, b) {
@@ -592,7 +593,7 @@ func (e *frame) enrichChannels(ctx context.Context, snap material.Snapshot, bloc
 		if extra.Channel == nil {
 			extra.Channel = map[string]*material.ChannelMaterial{}
 		}
-		r := e.channel(ctx, user, isChannel)
+		r := f.channel(ctx, user, isChannel)
 		extra.Channel[b] = nil
 		if r == nil {
 			continue
@@ -613,23 +614,23 @@ func (e *frame) enrichChannels(ctx context.Context, snap material.Snapshot, bloc
 	return got
 }
 
-func (e *frame) Enrich(ctx context.Context, snap material.Snapshot, blocks []string, ref llmupstreams.LLMUpstreamRef) nodes.Enriched {
+func (f *frame) Enrich(ctx context.Context, snap material.Snapshot, blocks []string, ref llmupstreams.LLMUpstreamRef) nodes.Enriched {
 	var out nodes.Enriched
-	out.Extra.SenderProfile, out.Missing = nodes.SenderProfile(ctx, e, snap, blocks)
+	out.Extra.SenderProfile, out.Missing = nodes.SenderProfile(ctx, f, snap, blocks)
 	var channels map[string]*enrich.ChannelResult
-	if e.on(grants.PersonalChannel) {
-		channels = e.enrichChannels(ctx, snap, blocks, &out.Extra)
+	if f.on(grants.PersonalChannel) {
+		channels = f.enrichChannels(ctx, snap, blocks, &out.Extra)
 	}
-	if e.on(grants.References) {
-		e.enrichReferences(ctx, snap, blocks, &out.Extra)
+	if f.on(grants.References) {
+		f.enrichReferences(ctx, snap, blocks, &out.Extra)
 	}
-	if e.on(grants.Images) && snap.Event == material.EventMessage && snap.Message != nil {
-		e.enrichImages(ctx, snap, blocks, ref, channels[material.BlockSender], &out)
+	if f.on(grants.Images) && snap.Event == material.EventMessage && snap.Message != nil {
+		f.enrichImages(ctx, snap, blocks, ref, channels[material.BlockSender], &out)
 	}
 	return out
 }
 
-func (e *frame) enrichReferences(ctx context.Context, snap material.Snapshot, blocks []string, extra *material.Extra) {
+func (f *frame) enrichReferences(ctx context.Context, snap material.Snapshot, blocks []string, extra *material.Extra) {
 	bios := map[string][]material.Target{}
 	for _, b := range []string{material.BlockSender, material.BlockMember} {
 		if !slices.Contains(blocks, b) {
@@ -644,7 +645,7 @@ func (e *frame) enrichReferences(ctx context.Context, snap material.Snapshot, bl
 	if len(bios) > 0 {
 		extra.BioLinks = map[string][]material.BioLink{}
 	}
-	s := e.session
+	s := f.session
 	if s == nil {
 		return
 	}
@@ -655,7 +656,7 @@ func (e *frame) enrichReferences(ctx context.Context, snap material.Snapshot, bl
 		if len(ts) == 0 {
 			return
 		}
-		maps.Copy(res, s.References(ctx, ts, e.on(grants.PublicPages)))
+		maps.Copy(res, s.References(ctx, ts, f.on(grants.PublicPages)))
 	}
 	// Message links are resolved before pack lookups and the other fields so that, with the
 	// shared lookup budget, what the message itself links to is never starved by side fields.
@@ -678,7 +679,7 @@ func (e *frame) enrichReferences(ctx context.Context, snap material.Snapshot, bl
 	}
 	resolve(rest)
 	for _, u := range s.Uses()[n:] {
-		e.recordUse(records.ProfileUse{Kind: u.Kind, Target: u.Target, Source: u.Source, FetchedAt: u.FetchedAt.UTC(), Status: u.Status})
+		f.recordUse(records.ProfileUse{Kind: u.Kind, Target: u.Target, Source: u.Source, FetchedAt: u.FetchedAt.UTC(), Status: u.Status})
 	}
 	for k, r := range res {
 		refs[k] = r.Profile

@@ -45,6 +45,7 @@ type folderDiff struct {
 
 type folderCommitDiff struct {
 	commitDiff
+
 	Folders []folderDiff `json:"folders"`
 }
 
@@ -115,7 +116,7 @@ func TestT135_FoldersGoWithEveryCommit(t *testing.T) {
 	testutil.Eq(t, "changed when moving into a new folder", r2.Commit.Changed, []string{folderAdKey})
 	testutil.Eq(t, "commit 2 folders", f.commitFolders(t, c2), []folderItem{{"f1", "反垃圾"}})
 	d2 := f.folderDiff(t, c2)
-	testutil.Eq(t, "diff 2 folders", d2.Folders, []folderDiff{{Key: "f1", Change: "added", After: ptr("反垃圾")}})
+	testutil.Eq(t, "diff 2 folders", d2.Folders, []folderDiff{{Key: "f1", Change: "added", After: new("反垃圾")}})
 	testutil.Eq(t, "diff 2 blueprints", blueprintFields(t, d2), map[string][]fieldView{folderAdKey + " changed": {{"folder", "", `"f1"`}}})
 	testutil.Eq(t, "diff 2 nodes of the moved blueprint", d2.Blueprints[0].Nodes, []nodeDiff{})
 
@@ -125,7 +126,7 @@ func TestT135_FoldersGoWithEveryCommit(t *testing.T) {
 	testutil.Eq(t, "changed when renaming a folder", r3.Commit.Changed, []string{})
 	testutil.Eq(t, "commit 3 folders", f.commitFolders(t, c3), []folderItem{{"f1", "垃圾处理"}})
 	d3 := f.folderDiff(t, c3)
-	testutil.Eq(t, "diff 3 folders", d3.Folders, []folderDiff{{Key: "f1", Change: "changed", Before: ptr("反垃圾"), After: ptr("垃圾处理")}})
+	testutil.Eq(t, "diff 3 folders", d3.Folders, []folderDiff{{Key: "f1", Change: "changed", Before: new("反垃圾"), After: new("垃圾处理")}})
 	testutil.Eq(t, "diff 3 blueprints", blueprintFields(t, d3), map[string][]fieldView{})
 
 	// A folder may share a blueprint's name: names are unique among folders only.
@@ -136,7 +137,7 @@ func TestT135_FoldersGoWithEveryCommit(t *testing.T) {
 	testutil.Eq(t, "changed when moving one out and one in", r4.Commit.Changed, []string{folderAdKey, folderWelKey})
 	testutil.Eq(t, "commit 4 folders", f.commitFolders(t, c4), []folderItem{{"f1", "垃圾处理"}, {"f2", "欢迎"}})
 	d4 := f.folderDiff(t, c4)
-	testutil.Eq(t, "diff 4 folders", d4.Folders, []folderDiff{{Key: "f2", Change: "added", After: ptr("欢迎")}})
+	testutil.Eq(t, "diff 4 folders", d4.Folders, []folderDiff{{Key: "f2", Change: "added", After: new("欢迎")}})
 	testutil.Eq(t, "diff 4 blueprints", blueprintFields(t, d4), map[string][]fieldView{
 		folderAdKey + " changed":  {{"folder", `"f1"`, ""}},
 		folderWelKey + " changed": {{"folder", "", `"f2"`}},
@@ -149,7 +150,7 @@ func TestT135_FoldersGoWithEveryCommit(t *testing.T) {
 	testutil.Eq(t, "changed when deleting a folder", r5.Commit.Changed, []string{folderWelKey})
 	testutil.Eq(t, "commit 5 folders", f.commitFolders(t, c5), []folderItem{{"f1", "垃圾处理"}})
 	d5 := f.folderDiff(t, c5)
-	testutil.Eq(t, "diff 5 folders", d5.Folders, []folderDiff{{Key: "f2", Change: "removed", Before: ptr("欢迎")}})
+	testutil.Eq(t, "diff 5 folders", d5.Folders, []folderDiff{{Key: "f2", Change: "removed", Before: new("欢迎")}})
 	testutil.Eq(t, "diff 5 blueprints", blueprintFields(t, d5), map[string][]fieldView{folderWelKey + " changed": {{"folder", `"f2"`, ""}}})
 	folders, in := f.listedFolders(t)
 	testutil.Eq(t, "listed folders after deleting f2", folders, []folderItem{{"f1", "垃圾处理"}})

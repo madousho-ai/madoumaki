@@ -135,6 +135,7 @@ func TestH7_BypassNodeNotInHeadIsNotFound(t *testing.T) {
 		{"no such node", "ghost1"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			for _, on := range []bool{true, false} {
 				f.bypass(t, f.Owner, c.node, on).MustStatus(t, http.StatusNotFound)
 				testutil.Eq(t, "bypass rows", f.BypassRows(t, gid), want)
@@ -170,7 +171,8 @@ func TestH7_BypassBeforeTheFirstCommitIsNotFound(t *testing.T) {
 // that is not a call node is answered like a missing one, 404, as the contract lists no other
 // failure for this operation.
 func TestBypassOnANodeThatCallsNothingIsNotFound(t *testing.T) {
-	t.Parallel()
+	// Not parallel: the subtests must run in order between the steps around them, which they would not
+	// as parallel subtests, and tparallel wants a parallel test's subtests parallel too.
 	f := start(t, nil)
 	gid := f.Group.ID
 	f.commitAd(t)
@@ -191,7 +193,8 @@ func TestBypassOnANodeThatCallsNothingIsNotFound(t *testing.T) {
 // H6, the bypass part: members and strangers cannot see the group, so they get 404 like every group
 // operation (tasks.md says 403; the project-wide rule is 404), and the row stays as it was.
 func TestBypassByNonManagerIsNotFound(t *testing.T) {
-	t.Parallel()
+	// Not parallel: the subtests must run in order between the steps around them, which they would not
+	// as parallel subtests, and tparallel wants a parallel test's subtests parallel too.
 	f := start(t, nil)
 	gid := f.Group.ID
 	f.commitAd(t)

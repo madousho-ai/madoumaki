@@ -46,7 +46,7 @@ func (c SwitchConfig) MarshalJSON() ([]byte, error) {
 	}{bs})
 }
 
-func (c *SwitchConfig) RefTexts() []RefText {
+func (c SwitchConfig) RefTexts() []RefText {
 	out := make([]RefText, len(c.Branches))
 	for i, b := range c.Branches {
 		out[i] = RefText{Field: join(join("branches", idx(i)), "expr"), Text: b.Expr}

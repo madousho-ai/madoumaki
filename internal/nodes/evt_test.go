@@ -10,11 +10,9 @@ import (
 	"github.com/madousho-ai/madoumaki/internal/material"
 )
 
-func sp(s string) *string { return &s }
-
 var (
 	evtChat = material.Chat{ID: -1001234, Type: "supergroup", Title: "群"}
-	alice   = material.Person{ID: 11, Name: "Alice", Username: sp("alice"), IsPremium: true}
+	alice   = material.Person{ID: 11, Name: "Alice", Username: new("alice"), IsPremium: true}
 	bob     = material.Person{ID: 22, Name: "Bob", IsBot: true}
 	carol   = material.Person{ID: 33, Name: "Carol"}
 
@@ -93,7 +91,7 @@ func TestEvtValueSenderIsNil(t *testing.T) {
 
 var channelMsg = &material.Message{
 	ID: 9, From: &material.Person{ID: 136817688, Name: "Channel", IsBot: true},
-	SenderChat: &material.Chat{ID: -1009999, Type: "channel", Title: "频道", Username: sp("chan")},
+	SenderChat: &material.Chat{ID: -1009999, Type: "channel", Title: "频道", Username: new("chan")},
 }
 
 // glossary「参与者」: a participant is a Telegram user or a channel identity,
@@ -108,6 +106,7 @@ func TestEvtValueChannelIdentitySender(t *testing.T) {
 
 type adminsEnv struct {
 	Env
+
 	admins []Admin
 }
 
@@ -162,7 +161,7 @@ func TestEvtValueJoinRequest(t *testing.T) {
 	got := EvtValue("join_request", material.Snapshot{V: 1, Event: "join_request", Chat: evtChat, JoinRequest: r})
 	want := Evt{Event: "join_request", Props: map[string]Arg{
 		"join_request": {Value: JoinRequestValue{JoinRequest: r}, Snapshot: "join_request"},
-		"applicant":    {Value: ParticipantValue{ID: 11, Name: "Alice", Username: "alice", IsPremium: true, Bio: sp("卖号")}, Snapshot: "applicant"},
+		"applicant":    {Value: ParticipantValue{ID: 11, Name: "Alice", Username: "alice", IsPremium: true, Bio: new("卖号")}, Snapshot: "applicant"},
 	}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("EvtValue =\n  %+v\nwant\n  %+v", got, want)

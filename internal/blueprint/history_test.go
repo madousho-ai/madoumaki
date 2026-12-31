@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -32,7 +33,7 @@ func newSvcFixture(t *testing.T) *svcFixture {
 	db := testdb.Open(t)
 	f := &svcFixture{db: db, now: fixtureAt}
 	f.svc = New(Options{DB: db, Clock: func() time.Time { return f.now }})
-	f.g = insertGroup(t, context.Background(), db, -1001000000001)
+	f.g = insertGroup(t, db, -1001000000001)
 	return f
 }
 
@@ -93,13 +94,13 @@ func issueList(err error) string {
 	if !errors.As(err, &oe) || oe.Issues == nil {
 		return ""
 	}
-	out := ""
+	var out strings.Builder
 	for k, b := range oe.Issues.Blueprints {
 		for _, e := range b.Errors {
-			out += "\n\t" + k + ": " + e.Field + " " + e.Code
+			out.WriteString("\n\t" + k + ": " + e.Field + " " + e.Code)
 		}
 	}
-	return out
+	return out.String()
 }
 
 func (f *svcFixture) commitIDs(t *testing.T) []int64 {
@@ -168,7 +169,7 @@ func TestHistoryPagesAndForeignCursors(t *testing.T) {
 	eqv(t, "last page", items, []historyView{{ID: c2, Kind: "normal", Changed: []string{"main"}}, {ID: c1, Kind: "normal", Changed: []string{"main"}}})
 	eqv(t, "last cursor", next, (*int64)(nil))
 
-	other := insertGroup(t, context.Background(), f.db, -1001000000002)
+	other := insertGroup(t, f.db, -1001000000002)
 	o := &svcFixture{svc: f.svc, db: f.db, g: other, now: f.now}
 	o1 := o.commit(t, body(nil, mainOnly(labelMain("x"))))
 	for _, c := range []struct {
@@ -182,7 +183,7 @@ func TestHistoryPagesAndForeignCursors(t *testing.T) {
 		})
 	}
 
-	empty := insertGroup(t, context.Background(), f.db, -1001000000003)
+	empty := insertGroup(t, f.db, -1001000000003)
 	p, err := f.svc.History(context.Background(), empty, nil, 10)
 	if err != nil || len(p.Items) != 0 || p.Next != nil {
 		t.Fatalf("history of a group that never committed = %+v, %v; want an empty last page", p, err)

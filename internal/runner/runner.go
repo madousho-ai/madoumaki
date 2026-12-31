@@ -454,7 +454,7 @@ func (r *Runner) runMain(ctx context.Context, s *execState, g *blueprint.Graph, 
 		tr.Outcome = records.OutcomeOK
 	case frameAborted:
 		tr.Outcome = records.OutcomeAborted
-	default:
+	case frameFailed:
 		tr.Outcome = records.OutcomeFailed
 	}
 }
@@ -783,7 +783,7 @@ func (r *Runner) writeSubTraces(tr *records.Trace, entered []subFrame, log *slog
 	var order []int64
 	byBP := map[int64][]subFrame{}
 	for _, e := range entered {
-		if !e.sg.debug && !(ok && e.caught) {
+		if !e.sg.debug && (!ok || !e.caught) {
 			continue
 		}
 		id := e.sg.bp.ID

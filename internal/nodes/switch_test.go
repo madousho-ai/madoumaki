@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -56,7 +57,7 @@ func switchStep(t *testing.T, res Result) (string, []evalView) {
 	for _, e := range s.Evals {
 		val := "error"
 		if e.Value != nil && e.Error == nil {
-			val = fmt.Sprint(*e.Value)
+			val = strconv.FormatBool(*e.Value)
 		}
 		out = append(out, evalView{Branch: e.Branch, Value: val, Reads: e.Reads})
 	}

@@ -28,7 +28,7 @@ func TestPresenceListsTheSameUsersOtherTab(t *testing.T) {
 			Editors []tabEditor `json:"editors"`
 		}](t, f.Owner, http.MethodPut, f.path("blueprint-presence"), presenceReport{Tab: tab, Open: open, Dirty: []string{}}, http.StatusOK).Editors
 	}
-	owner := actorRef{TelegramID: ownerID, DisplayName: ptr("User 10")}
+	owner := actorRef{TelegramID: ownerID, DisplayName: new("User 10")}
 
 	testutil.Eq(t, "first tab alone", put("tab1", "main"), []tabEditor{})
 	testutil.Eq(t, "second tab sees the first", put("tab2", "kad01"), []tabEditor{{owner, "tab1", "main"}})
@@ -73,5 +73,5 @@ func TestPresenceRejectsABadReport(t *testing.T) {
 	got := testutil.Do[struct {
 		Editors []tabEditor `json:"editors"`
 	}](t, f.Admin, http.MethodPut, f.path("blueprint-presence"), presenceReport{Tab: "admintab", Open: "main", Dirty: []string{}}, http.StatusOK).Editors
-	testutil.Eq(t, "what the admin sees", got, []tabEditor{{actorRef{TelegramID: ownerID, DisplayName: ptr("User 10")}, strings.Repeat("t", 32), "main"}})
+	testutil.Eq(t, "what the admin sees", got, []tabEditor{{actorRef{TelegramID: ownerID, DisplayName: new("User 10")}, strings.Repeat("t", 32), "main"}})
 }
