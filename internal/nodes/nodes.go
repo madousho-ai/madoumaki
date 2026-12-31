@@ -173,6 +173,8 @@ type DecisionValue struct {
 
 type Result struct {
 	Port string
+	// Stop ends the whole execution normally, from whichever frame (research R8).
+	Stop bool
 	Var  Value
 	Step StepOutput
 }
@@ -359,9 +361,9 @@ var joinRequestPrefill = map[string]map[string]string{
 // written yet; Get and All skip them, Kinds still lists them.
 var table = []KindInfo{
 	{Name: KindEventSource, Placement: PlacementMain, impl: eventSource{}},
-	{Name: KindStart, Placement: PlacementSub},
-	{Name: KindCallBlueprint, Placement: PlacementMain},
-	{Name: KindStop, Placement: PlacementSub},
+	{Name: KindStart, Placement: PlacementSub, impl: start{}},
+	{Name: KindCallBlueprint, Placement: PlacementMain, impl: callBlueprint{}},
+	{Name: KindStop, Placement: PlacementSub, impl: stop{}},
 	{Name: KindSwitch, Placement: PlacementBoth, Macro: true},
 	{Name: KindQuickCondition, Placement: PlacementBoth, Macro: true},
 	{Name: KindCondition, Placement: PlacementBoth, impl: condition{}},

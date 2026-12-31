@@ -58,23 +58,32 @@ func DefaultSourceConfig(event string) EventSourceConfig {
 }
 
 func (c EventSourceConfig) MarshalJSON() ([]byte, error) {
+	e, err := enrichJSON(c.Event, c.Enrich)
+	if err != nil {
+		return nil, err
+	}
+	return append(append([]byte(`{"enrich":`), e...), '}'), nil
+}
+
+// enrichJSON writes only the enrich fields the event has.
+func enrichJSON(event string, en Enrich) ([]byte, error) {
 	fields := enrichFields
-	if info, ok := Events[c.Event]; ok {
+	if info, ok := Events[event]; ok {
 		fields = info.Enrich
 	}
-	buf := []byte(`{"enrich":{`)
+	buf := []byte(`{`)
 	for i, f := range fields {
 		if i > 0 {
 			buf = append(buf, ',')
 		}
-		b, err := json.Marshal(*c.Enrich.flag(f))
+		b, err := json.Marshal(*en.flag(f))
 		if err != nil {
 			return nil, err
 		}
 		buf = append(buf, `"`+f+`":`...)
 		buf = append(buf, b...)
 	}
-	return append(buf, "}}"...), nil
+	return append(buf, '}'), nil
 }
 
 func parseEnrich(o *obj, key string) Enrich {

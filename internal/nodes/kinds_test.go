@@ -69,18 +69,18 @@ func TestInfo(t *testing.T) {
 	}
 }
 
-// impl-notes「nodes」: start, call_blueprint, stop, switch and quick_condition
-// only have their table rows so far.
+// switch and quick_condition only have their table rows so far; Get must not
+// hand out a kind that has no configuration or execution behind it.
 func TestGetSkipsKindsWithoutImplementation(t *testing.T) {
 	cases := []struct {
 		kind   string
 		wantOK bool
 	}{
-		{"start", false},
-		{"call_blueprint", false},
-		{"stop", false},
 		{"switch", false},
 		{"quick_condition", false},
+		{"start", true},
+		{"call_blueprint", true},
+		{"stop", true},
 		{"event_source", true},
 		{"decision", true},
 		{"ban", true},

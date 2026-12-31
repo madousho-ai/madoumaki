@@ -90,6 +90,9 @@ func Bind(kind string, c Config, ctx ParseContext, inputs map[string]Input) []Fi
 		return nil
 	}
 	errs := k.Bind(c, ctx)
+	if cc, ok := c.(*CallConfig); ok {
+		return append(errs, bindCallInputs(cc, ctx, inputs)...)
+	}
 	ports := dataInputs(k, c)
 	for _, p := range ports {
 		path := join("inputs", p.Name)
@@ -120,12 +123,11 @@ func Bind(kind string, c Config, ctx ParseContext, inputs map[string]Input) []Fi
 		}
 	}
 	var extra []string
-	for name := range inputs {
+	for _, name := range sortedKeys(inputs) {
 		if !slices.ContainsFunc(ports, func(p Port) bool { return p.Name == name }) {
 			extra = append(extra, name)
 		}
 	}
-	sort.Strings(extra)
 	for _, name := range extra {
 		errs = append(errs, FieldError{Path: join("inputs", name), Code: CodeUnknownValue})
 	}
@@ -176,6 +178,9 @@ func ReadInputs(kind string, c Config, f Frame, inputs map[string]Input) (map[st
 				return nil, nil, fmt.Errorf("nodes: %s input %s: %w", kind, p.Name, err)
 			}
 			values[p.Name] = v
+			if kind == KindCallBlueprint {
+				values[p.Name] = Arg{Value: v}
+			}
 			tr.Got = InputGot{Value: v}
 			traces[p.Name] = tr
 			continue
@@ -188,6 +193,9 @@ func ReadInputs(kind string, c Config, f Frame, inputs map[string]Input) (map[st
 			return nil, nil, &NilInputError{Input: p.Name, Ref: in.Ref}
 		}
 		values[p.Name] = a.Value
+		if kind == KindCallBlueprint {
+			values[p.Name] = a
+		}
 		tr.Got = InputGot{Snapshot: a.Snapshot, Nil: a.Value == nil}
 		if a.Snapshot == "" && !isEntity(a.Value) {
 			tr.Got.Value = a.Value
@@ -211,4 +219,13 @@ func (e *NilInputError) Error() string {
 
 func isEntity(v Value) bool {
 	return valueType(v) != ""
+}
+
+func sortedKeys(m map[string]Input) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }
