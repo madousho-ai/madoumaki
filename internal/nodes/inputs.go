@@ -184,6 +184,9 @@ func ReadInputs(kind string, c Config, f Frame, inputs map[string]Input) (map[st
 		if !ok {
 			return nil, nil, fmt.Errorf("nodes: %s input %s: unknown reference path %q", kind, p.Name, in.Ref)
 		}
+		if a.Value == nil && p.Required && !k.AcceptsNil() {
+			return nil, nil, &NilInputError{Input: p.Name, Ref: in.Ref}
+		}
 		values[p.Name] = a.Value
 		tr.Got = InputGot{Snapshot: a.Snapshot, Nil: a.Value == nil}
 		if a.Snapshot == "" && !isEntity(a.Value) {
@@ -192,6 +195,18 @@ func ReadInputs(kind string, c Config, f Frame, inputs map[string]Input) (map[st
 		traces[p.Name] = tr
 	}
 	return values, traces, nil
+}
+
+// NilInputError is a node failure, not an internal error: a required data
+// input read nil this time (an anonymous admin as evt.sender, no reply behind
+// evt.reply_message). ReadInputs is the only place that decides it.
+type NilInputError struct {
+	Input string
+	Ref   string
+}
+
+func (e *NilInputError) Error() string {
+	return "nodes: data input " + e.Input + " (" + e.Ref + ") is nil"
 }
 
 func isEntity(v Value) bool {
