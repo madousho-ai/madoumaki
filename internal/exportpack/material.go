@@ -218,6 +218,15 @@ func (r *row) matSender(s *matSender, who ident, isGroup, found bool) {
 	case found:
 		s.Name = r.nameOf(who, s.Name)
 		s.Username = r.usernameOf(who, s.Username)
+	case s.Username != nil && *s.Username != "" && r.on(optNames):
+		// Identity unknown, but a username still names a person: alias it the same way a bare
+		// mention of it is aliased, so name and username agree.
+		who, ok := r.people[asciiLower(*s.Username)]
+		if !ok {
+			who = ident{username: *s.Username}
+		}
+		s.Name = r.nameOf(who, s.Name)
+		s.Username = r.usernameOf(who, s.Username)
 	default:
 		s.Name = r.text(s.Name)
 		s.Username = r.textPtr(s.Username)

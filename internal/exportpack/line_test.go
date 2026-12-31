@@ -3,7 +3,9 @@ package exportpack
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -199,17 +201,42 @@ func lineGraphs(t *testing.T, commitGone bool) graphSource {
 	}
 }
 
+// Values lineTrace puts only in fields that are always dropped, or that cannot be classified; none
+// may reach any export line.
+var alwaysDropped = []string{
+	"leak", "secret", "Bob", "openai", "gpt-x", "dial tcp", "90d", `"ad":"yes"`, "extra",
+	"llm_upstream", "input_tokens", "quota_reset_at", "response", "recipients", "raw", "detail", "kept_for",
+	"stopped_folder", "facts", "held", "blueprint_id", "version_id",
+}
+
+// The raw identities in lineTrace: with every redaction option on, none may appear.
+var rawIdentities = []string{
+	"Alice", "alice", "测试群", "mygroup", "1234567890", "ex.com", "简介",
+	"AgACfile", "AQADuniq", "AgACava", "AQADava",
+	`"id":42`, `"value":42`, `"owner_tg_id":42`, `"target":"42"`,
+}
+
+func assertAbsent(t *testing.T, got string, markers []string) {
+	t.Helper()
+	for _, m := range markers {
+		if strings.Contains(got, m) {
+			t.Errorf("export line contains %q", m)
+		}
+	}
+}
+
 func TestExportLine(t *testing.T) {
 	cases := []struct {
 		name       string
 		redaction  *[]string
 		commitGone bool
 		want       string
+		absent     []string
 	}{
-		{"without redaction every kept field is copied as is and dropped fields are absent", nil, false, plainLine},
+		{"without redaction every kept field is copied as is and dropped fields are absent", nil, false, plainLine, alwaysDropped},
 		{"with every redaction option identities, links and profiles are replaced or removed",
-			&[]string{"group", "user_ids", "names", "profiles", "contacts", "links"}, false, redactedLine},
-		{"a commit removed by GC falls back to each frame's version number", nil, true, plainLine},
+			&[]string{"group", "user_ids", "names", "profiles", "contacts", "links"}, false, redactedLine, append(slices.Clone(alwaysDropped), rawIdentities...)},
+		{"a commit removed by GC falls back to each frame's version number", nil, true, plainLine, alwaysDropped},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -224,6 +251,7 @@ func TestExportLine(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			assertAbsent(t, string(got), c.absent)
 			if string(got) != c.want {
 				t.Fatalf("line differs\n got: %s\nwant: %s", got, c.want)
 			}
