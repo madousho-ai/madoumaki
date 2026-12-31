@@ -448,18 +448,22 @@ export const useWorkspaceStore = defineStore('blueprint-workspace', {
       this.persist()
     },
 
-    // 提交成功（或 200 没有改动）后：base 换成 head，丢掉改动。不传就重新取服务器的 head
+    // 提交成功（或 200 没有改动）后：base 换成 head，丢掉改动。不传就重新取服务器的 head。
+    // 给了提交也要重取列表：新建的子蓝图提交后才有 ID，临时执行日志、调试模式都按 ID 找
     async adoptCommit(commit?: BlueprintCommitRef | null): Promise<void> {
       if (this.groupId === null) return
       const groupId = this.groupId
       let id = commit?.id ?? null
+      const listing = listBlueprints({ path: { group_id: groupId } })
       if (id === null) {
-        const list = unwrap(await listBlueprints({ path: { group_id: groupId } }))
+        const list = unwrap(await listing)
         this.list = list
         id = list.head?.id ?? null
       }
       if (id === null) return
-      const c = fromCommit(unwrap(await getBlueprintCommit({ path: { group_id: groupId, commit_id: id } })))
+      const [detail, l] = await Promise.all([getBlueprintCommit({ path: { group_id: groupId, commit_id: id } }), listing])
+      const c = fromCommit(unwrap(detail))
+      this.list = unwrap(l)
       this.base = id
       this.head = commit ?? this.list?.head ?? null
       this.committed = c.blueprints

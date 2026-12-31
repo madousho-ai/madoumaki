@@ -317,7 +317,7 @@ describe('CommitDialog', () => {
       await submit(w)
 
       expect(api.getBlueprintCommit).toHaveBeenLastCalledWith({ path: { group_id: 12, commit_id: 43 } })
-      expect(api.listBlueprints).toHaveBeenCalledTimes(1)
+      expect(api.listBlueprints).toHaveBeenCalledTimes(2)
       expect(ws.base).toBe(43)
       expect(ws.head?.id).toBe(43)
       expect(ws.changedKeys).toEqual([])
