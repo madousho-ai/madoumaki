@@ -51,7 +51,7 @@ func TestKV6_FullStore(t *testing.T) {
 	if got, want := kvResult(t, tr, "kvdb2"), `{"value":6,"full":false}`; got != want {
 		t.Fatalf("incr of an existing key on a full store: %s, want %s", got, want)
 	}
-	if tr.Outcome != "ended" {
+	if tr.Outcome != "ok" {
 		t.Fatalf("outcome %q, want ended", tr.Outcome)
 	}
 	if got, want := status(t, owner, g.ID), `{"used":2,"limit":2,"full":true,"disabled":false}`; got != want {

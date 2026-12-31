@@ -19,41 +19,61 @@ const (
 	hMaterial    = "按材料的结构"
 	hMentionKeep = "只留 source 是 event 的"
 	hContacts    = "contacts"
+	hScalar      = "来源可知的文字、数字、真假按文，其余去"
 )
 
 var handlings = []string{hKeep, hDrop, hText, hGroup, hUserIDs, hNames, hLinks, hProfiles, hRedactDrop, hReason, hStruct,
-	hSenderChat, hRecompute, hProfileUse, hClassified, hMaterial, hMentionKeep, hContacts}
+	hSenderChat, hRecompute, hProfileUse, hClassified, hMaterial, hMentionKeep, hContacts, hScalar}
 
 var fieldTable = map[string]string{
-	"records.Trace.v":              hDrop,
-	"records.Trace.id":             hKeep,
-	"records.Trace.task_id":        hKeep,
-	"records.Trace.group_id":       hGroup,
-	"records.Trace.blueprint_id":   hKeep,
-	"records.Trace.blueprint_name": hText,
-	"records.Trace.version_id":     hKeep,
-	"records.Trace.version":        hKeep,
-	"records.Trace.event":          hKeep,
-	"records.Trace.trigger":        hKeep,
-	"records.Trace.edited":         hKeep,
-	"records.Trace.edit_date":      hKeep,
-	"records.Trace.started_at":     hKeep,
-	"records.Trace.duration_ms":    hKeep,
-	"records.Trace.outcome":        hKeep,
-	"records.Trace.stopped_folder": hKeep,
-	"records.Trace.recorded":       hKeep,
-	"records.Trace.labels":         hText,
-	"records.Trace.enrichment":     hKeep,
-	"records.Trace.image_storage":  hKeep,
-	"records.Trace.error":          hStruct,
-	"records.Trace.snapshot":       hStruct,
-	"records.Trace.subject":        hKeep,
-	"records.Trace.facts":          hKeep,
-	"records.Trace.profiles":       hProfiles,
-	"records.Trace.images":         hStruct,
-	"records.Trace.steps":          hStruct,
-	"records.Trace.kept_for":       hDrop,
-	"records.Trace.queued_ms":      hKeep,
+	"records.Trace.v":           hDrop,
+	"records.Trace.task":        hKeep,
+	"records.Trace.group_id":    hGroup,
+	"records.Trace.commit":      hKeep,
+	"records.Trace.event":       hKeep,
+	"records.Trace.trigger":     hKeep,
+	"records.Trace.edited":      hKeep,
+	"records.Trace.edit_date":   hKeep,
+	"records.Trace.started_at":  hKeep,
+	"records.Trace.duration_ms": hKeep,
+	"records.Trace.outcome":     hKeep,
+	"records.Trace.recorded":    hKeep,
+	"records.Trace.labels":      hText,
+	"records.Trace.image_store": hKeep,
+	"records.Trace.error":       hStruct,
+	"records.Trace.snapshot":    hStruct,
+	"records.Trace.subject":     hKeep,
+	"records.Trace.profiles":    hProfiles,
+	"records.Trace.images":      hStruct,
+	"records.Trace.kept_for":    hDrop,
+	"records.Trace.queued_ms":   hKeep,
+	"records.Trace.dry_run":     hDrop,
+	"records.Trace.workspace":   hDrop,
+	"records.Trace.main":        hStruct,
+
+	"records.RecordedAt.blueprint": hKeep,
+	"records.RecordedAt.node":      hKeep,
+
+	"records.Frame.blueprint": hStruct,
+	"records.Frame.inputs":    hStruct,
+	"records.Frame.enrich":    hKeep,
+	"records.Frame.steps":     hStruct,
+
+	"records.FrameBlueprint.id":      hKeep,
+	"records.FrameBlueprint.key":     hKeep,
+	"records.FrameBlueprint.name":    hText,
+	"records.FrameBlueprint.version": hKeep,
+
+	"records.InputGot.snapshot": hKeep,
+	"records.InputGot.nil":      hKeep,
+	"records.InputGot.value":    hScalar,
+
+	"records.StepInput.ref":   hKeep,
+	"records.StepInput.const": hScalar,
+	"records.StepInput.got":   hStruct,
+
+	"records.Call.end":   hKeep,
+	"records.Call.frame": hStruct,
 
 	"records.Enrichment.references":       hKeep,
 	"records.Enrichment.public_pages":     hKeep,
@@ -63,12 +83,6 @@ var fieldTable = map[string]string{
 	"records.ImageStorage.wanted":     hKeep,
 	"records.ImageStorage.actual":     hKeep,
 	"records.ImageStorage.downgraded": hKeep,
-
-	"records.Facts.sender_is_admin":   hKeep,
-	"records.Facts.sender_is_bot":     hKeep,
-	"records.Facts.automatic_forward": hKeep,
-	"records.Facts.member_is_bot":     hKeep,
-	"records.Facts.added_by_admin":    hKeep,
 
 	"records.ProfileUse.kind":       hKeep,
 	"records.ProfileUse.target":     hProfileUse,
@@ -195,7 +209,8 @@ var fieldTable = map[string]string{
 	"records.Step.record":      hStruct,
 	"records.Step.kv":          hStruct,
 	"records.Step.stop":        hKeep,
-	"records.Step.held":        hKeep,
+	"records.Step.inputs":      hStruct,
+	"records.Step.call":        hStruct,
 
 	"records.Trace.bot":            hStruct,
 	"records.TraceBot.id":          hKeep,

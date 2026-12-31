@@ -105,7 +105,7 @@ func TestMAT4_LookupBudget(t *testing.T) {
 	if st := decisionStep(t, tr); st.Status != records.StatusOK || st.Decision.Requests != 1 {
 		t.Fatalf("decision step %s with %d requests, want ok with 1", st.Status, st.Decision.Requests)
 	}
-	if tr.Outcome != records.OutcomeEnded {
+	if tr.Outcome != records.OutcomeOK {
 		t.Fatalf("outcome %s, want ended", tr.Outcome)
 	}
 }
@@ -139,7 +139,7 @@ func TestMAT5_PublicPagesOnlyTme(t *testing.T) {
 		if st := decisionStep(t, tr); st.Status != records.StatusOK {
 			t.Fatalf("message %d: decision step %s, want ok", n, st.Status)
 		}
-		if tr.Outcome != records.OutcomeEnded {
+		if tr.Outcome != records.OutcomeOK {
 			t.Fatalf("message %d: outcome %s, want ended", n, tr.Outcome)
 		}
 		for _, path := range []string{"/+Redir111", "/+Huge2222", "/+Slow3333"} {

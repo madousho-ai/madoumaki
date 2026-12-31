@@ -57,7 +57,7 @@ func TestMAT6_Images(t *testing.T) {
 		if st.Status != records.StatusOK || st.Decision.Images == nil || st.Decision.Images.Reason != "llm_upstream_disallows_images" || len(st.Decision.Images.Sent) != 0 {
 			t.Fatalf("decision step %s images %+v, want ok with reason llm_upstream_disallows_images", st.Status, st.Decision.Images)
 		}
-		if tr.Outcome != records.OutcomeEnded {
+		if tr.Outcome != records.OutcomeOK {
 			t.Fatalf("outcome %s, want ended", tr.Outcome)
 		}
 		if n := f.TG.Downloads("big"); n != 0 {

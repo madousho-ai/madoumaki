@@ -182,19 +182,15 @@ func (s *Service) List(ctx context.Context, groupID int64, f LogFilter, offset, 
 	if err != nil {
 		return nil, 0, err
 	}
-	type key struct {
-		task string
-		bp   int64
-	}
-	byKey := make(map[key]int64, len(refs))
+	byTask := make(map[string]int64, len(refs))
 	for _, r := range refs {
-		byKey[key{r.TaskID, r.BlueprintID}] = r.ID
+		byTask[r.TaskID] = r.ID
 	}
 	items := make([]LogItem, len(rows))
 	for i, r := range rows {
 		items[i] = toItem(r)
-		if r.TaskID != nil && r.BlueprintID != nil {
-			if id, ok := byKey[key{*r.TaskID, *r.BlueprintID}]; ok {
+		if r.TaskID != nil {
+			if id, ok := byTask[*r.TaskID]; ok {
 				items[i].RecordID = &id
 			}
 		}

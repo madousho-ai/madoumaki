@@ -308,7 +308,7 @@ type BlueprintTracePathInput struct {
 type BlueprintTraceSummary struct {
 	ID         string             `json:"id"`
 	StartedAt  time.Time          `json:"started_at"`
-	Outcome    string             `json:"outcome" enum:"ended,failed,expired"`
+	Outcome    string             `json:"outcome" enum:"ok,failed,expired,aborted"`
 	KeptFor    string             `json:"kept_for" enum:"failed,debug,expired"`
 	Edited     bool               `json:"edited"`
 	Event      string             `json:"event" enum:"message,member_join,join_request"`

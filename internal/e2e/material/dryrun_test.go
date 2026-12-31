@@ -66,7 +66,7 @@ func TestMAT8_DryRunHasNoSideEffects(t *testing.T) {
 	if rec := step(t, tr, "r1").Record; rec == nil || !rec.WouldRecord {
 		t.Fatalf("record step %+v, want would_record", rec)
 	}
-	if tr.Outcome != records.OutcomeEnded {
+	if tr.Outcome != records.OutcomeOK {
 		t.Fatalf("outcome %s, want ended", tr.Outcome)
 	}
 

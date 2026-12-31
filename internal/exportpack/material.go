@@ -147,28 +147,42 @@ type matJoinRequest struct {
 	InviteLinkName string `json:"invite_link_name,omitempty"`
 }
 
-func (r *row) material(raw json.RawMessage) *outMaterial {
+// subject is the snapshot property the decision node's material input read. The sender and message
+// blocks are aliased as that message's sender and segments; a material whose subject is not known
+// gets no identity, so names fall back to plain text replacement.
+func (r *row) material(raw json.RawMessage, subject string, known bool) *outMaterial {
 	var m outMaterial
 	if t := bytes.TrimSpace(raw); len(t) == 0 || t[0] != '{' || json.Unmarshal(t, &m) != nil {
 		return nil
 	}
+	senderVar, replyVar := nodes.VarSender, nodes.VarReplySender
 	msg := r.snap.Message
+	var reply *material.Message
+	if msg != nil {
+		reply = msg.Reply
+	}
+	switch {
+	case !known:
+		senderVar, replyVar, msg, reply = "", "", nil, nil
+	case subject == nodes.VarReplyMessage:
+		// Material about the replied-to message carries no reply block of its own.
+		senderVar, replyVar, msg, reply = nodes.VarReplySender, "", reply, nil
+	}
 	if s := m.Sender.V; s != nil {
-		r.matSenderVar(s, nodes.VarSender)
+		r.matSenderVar(s, senderVar)
 	}
 	if s := m.Member.V; s != nil {
 		v := nodes.VarMember
 		if r.snap.Join == nil {
 			v = nodes.VarApplicant
 		}
+		if !known {
+			v = ""
+		}
 		r.matSenderVar(s, v)
 	}
 	if rp := m.Reply.V; rp != nil {
-		r.matSenderVar(&rp.Sender, nodes.VarReplySender)
-		var reply *material.Message
-		if msg != nil {
-			reply = msg.Reply
-		}
+		r.matSenderVar(&rp.Sender, replyVar)
 		r.matSegments(rp.Message, reply)
 		rp.Quote = r.textPtr(rp.Quote)
 	}
@@ -177,7 +191,7 @@ func (r *row) material(raw json.RawMessage) *outMaterial {
 	}
 	if j := m.Join.V; j != nil {
 		j.InviteLinkName = r.snapInviteName(j.InviteLinkName)
-		if a := j.AddedBy; a != nil && r.snap.Join != nil {
+		if a := j.AddedBy; a != nil && r.snap.Join != nil && known {
 			who := personIdent(r.snap.Join.Actor)
 			a.Name = r.nameOf(who, a.Name)
 			a.Username = r.usernameOf(who, a.Username)
@@ -206,6 +220,7 @@ func (r *row) matSender(s *matSender, who ident, isGroup, found bool) {
 		s.Username = r.usernameOf(who, s.Username)
 	default:
 		s.Name = r.text(s.Name)
+		s.Username = r.textPtr(s.Username)
 	}
 	s.NameLinks = r.matLinks(s.NameLinks)
 	s.EmojiStatusPack = r.matPack(s.EmojiStatusPack)

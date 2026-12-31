@@ -3,6 +3,7 @@ package records
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -17,12 +18,14 @@ import (
 	"github.com/madousho-ai/madoumaki/internal/store"
 )
 
-const TraceVersion = 3
+const TraceVersion = 4
 
 const (
-	OutcomeEnded   = "ended"
+	OutcomeOK      = "ok"
 	OutcomeFailed  = "failed"
 	OutcomeExpired = "expired"
+	// Task timeout or service bot changed mid-execution: not a node failure, so a call node never takes its failed output.
+	OutcomeAborted = "aborted"
 
 	StatusOK     = "ok"
 	StatusFailed = "failed"
@@ -51,38 +54,101 @@ const (
 )
 
 type Trace struct {
-	V             int               `json:"v"`
-	ID            string            `json:"id"`
-	TaskID        string            `json:"task_id"`
-	GroupID       int64             `json:"group_id"`
-	BlueprintID   int64             `json:"blueprint_id"`
-	BlueprintName string            `json:"blueprint_name"`
-	VersionID     int64             `json:"version_id"`
-	Version       int               `json:"version"`
-	Event         string            `json:"event"`
-	Trigger       string            `json:"trigger" enum:"auto,dry_run"`
-	Edited        bool              `json:"edited"`
-	EditDate      *time.Time        `json:"edit_date"`
-	StartedAt     time.Time         `json:"started_at"`
-	DurationMS    int64             `json:"duration_ms"`
-	Outcome       string            `json:"outcome"`
-	StoppedFolder bool              `json:"stopped_folder"`
-	Recorded      *string           `json:"recorded"`
-	Labels        []string          `json:"labels"`
-	Enrichment    *Enrichment       `json:"enrichment,omitempty"`
-	ImageStorage  *ImageStorage     `json:"image_storage,omitempty"`
-	Error         *StepError        `json:"error,omitempty"`
-	Snapshot      material.Snapshot `json:"snapshot"`
-	Subject       string            `json:"subject,omitempty" enum:"event,reply" doc:"Which message in the snapshot the record is about; absent means the event itself"`
-	Facts         Facts             `json:"facts"`
-	Profiles      []ProfileUse      `json:"profiles"`
-	Images        []ImageEntry      `json:"images,omitempty"`
-	Steps         []Step            `json:"steps"`
-	KeptFor       string            `json:"kept_for,omitempty"`
-	QueuedMS      *int64            `json:"queued_ms,omitempty"`
-	// Optional and TraceVersion stays at 3: DecodeTrace accepts only the current version, so bumping it
-	// would make every stored record unreadable.
-	Bot *TraceBot `json:"bot,omitempty"`
+	V       int    `json:"v"`
+	Task    string `json:"task"`
+	GroupID int64  `json:"group_id"`
+	// Null only in a dry run of a workspace that has no base commit.
+	Commit     *int64            `json:"commit"`
+	Event      string            `json:"event"`
+	Trigger    string            `json:"trigger" enum:"auto,dry_run"`
+	Edited     bool              `json:"edited"`
+	EditDate   *time.Time        `json:"edit_date"`
+	StartedAt  time.Time         `json:"started_at"`
+	DurationMS int64             `json:"duration_ms"`
+	Snapshot   material.Snapshot `json:"snapshot"`
+	Labels     []string          `json:"labels"`
+	Recorded   []RecordedAt      `json:"recorded"`
+	Subject    string            `json:"subject,omitempty" enum:"event,reply" doc:"Which message in the snapshot the record is about; absent means the event itself"`
+	ImageStore *ImageStorage     `json:"image_store,omitempty"`
+	Images     []ImageEntry      `json:"images,omitempty"`
+	Profiles   []ProfileUse      `json:"profiles"`
+	Outcome    string            `json:"outcome"`
+	Error      *StepError        `json:"error,omitempty"`
+	DryRun     bool              `json:"dry_run"`
+	Workspace  bool              `json:"workspace"`
+	KeptFor    string            `json:"kept_for,omitempty"`
+	QueuedMS   *int64            `json:"queued_ms,omitempty"`
+	Bot        *TraceBot         `json:"bot,omitempty"`
+	Main       Frame             `json:"main"`
+}
+
+type RecordedAt struct {
+	Blueprint string `json:"blueprint" doc:"Blueprint key"`
+	Node      string `json:"node"`
+}
+
+type FrameBlueprint struct {
+	ID      int64  `json:"id"`
+	Key     string `json:"key"`
+	Name    string `json:"name"`
+	Version int    `json:"version"`
+}
+
+type Frame struct {
+	Blueprint FrameBlueprint      `json:"blueprint"`
+	Inputs    map[string]InputGot `json:"inputs,omitempty"`
+	Enrich    *Enrichment         `json:"enrich,omitempty"`
+	Steps     []Step              `json:"steps"`
+}
+
+// StepInput mirrors nodes.InputTrace; records cannot import nodes (nodes depends on packages that
+// report into records).
+type StepInput struct {
+	Ref   string          `json:"ref,omitempty"`
+	Const json.RawMessage `json:"const,omitempty"`
+	Got   InputGot        `json:"got"`
+}
+
+type InputGot struct {
+	Snapshot string `json:"snapshot,omitempty"`
+	Nil      bool   `json:"nil,omitempty"`
+	Value    any    `json:"value,omitempty"`
+}
+
+const (
+	CallReturned = "returned"
+	CallStopped  = "stopped"
+	CallFailed   = "failed"
+	CallBypassed = "bypassed"
+)
+
+type Call struct {
+	End   string `json:"end" enum:"returned,stopped,failed,bypassed"`
+	Frame *Frame `json:"frame,omitempty"`
+}
+
+// Walk visits every step of every frame in execution order: a call step comes before the steps of
+// the frame it called.
+func Walk(t Trace, fn func(bp FrameBlueprint, st Step)) {
+	walkFrame(t.Main, fn)
+}
+
+func walkFrame(f Frame, fn func(FrameBlueprint, Step)) {
+	for _, st := range f.Steps {
+		fn(f.Blueprint, st)
+		if st.Call != nil && st.Call.Frame != nil {
+			walkFrame(*st.Call.Frame, fn)
+		}
+	}
+}
+
+func frames(f Frame, fn func(Frame)) {
+	fn(f)
+	for _, st := range f.Steps {
+		if st.Call != nil && st.Call.Frame != nil {
+			frames(*st.Call.Frame, fn)
+		}
+	}
 }
 
 type TraceBot struct {
@@ -116,26 +182,18 @@ type ImageStorage struct {
 
 func (t Trace) KeptImages() map[string]bool {
 	kept := map[string]bool{}
-	if t.ImageStorage == nil || t.ImageStorage.Actual != ImageStorageStored {
+	if t.ImageStore == nil || t.ImageStore.Actual != ImageStorageStored {
 		return kept
 	}
-	for _, s := range t.Steps {
+	Walk(t, func(_ FrameBlueprint, s Step) {
 		if s.Decision == nil || s.Decision.Images == nil {
-			continue
+			return
 		}
 		for _, im := range s.Decision.Images.Sent {
 			kept[im.Image] = true
 		}
-	}
+	})
 	return kept
-}
-
-type Facts struct {
-	SenderIsAdmin    *bool `json:"sender_is_admin,omitempty"`
-	SenderIsBot      *bool `json:"sender_is_bot,omitempty"`
-	AutomaticForward *bool `json:"automatic_forward,omitempty"`
-	MemberIsBot      *bool `json:"member_is_bot,omitempty"`
-	AddedByAdmin     *bool `json:"added_by_admin,omitempty"`
 }
 
 type ProfileUse struct {
@@ -177,25 +235,24 @@ type SentImage struct {
 }
 
 type Step struct {
-	NodeID     string         `json:"node_id"`
-	Kind       string         `json:"kind"`
-	Name       string         `json:"name"`
-	StartedAt  time.Time      `json:"started_at"`
-	DurationMS int64          `json:"duration_ms"`
-	Status     string         `json:"status"`
-	Port       *string        `json:"port"`
-	Error      *StepError     `json:"error,omitempty"`
-	Decision   *DecisionStep  `json:"decision,omitempty"`
-	Condition  *ConditionStep `json:"condition,omitempty"`
-	Action     *ActionStep    `json:"action,omitempty"`
-	Labels     *StepLabels    `json:"labels,omitempty"`
-	KV         *KVStep        `json:"kv,omitempty"`
-	Record     *StepRecord    `json:"record,omitempty"`
-	Stop       string         `json:"stop,omitempty" enum:"would_stop"`
-	Held       string         `json:"held,omitempty" enum:"owner_enable"`
+	NodeID     string               `json:"node_id"`
+	Kind       string               `json:"kind"`
+	Name       string               `json:"name"`
+	StartedAt  time.Time            `json:"started_at"`
+	DurationMS int64                `json:"duration_ms"`
+	Status     string               `json:"status"`
+	Port       *string              `json:"port"`
+	Error      *StepError           `json:"error,omitempty"`
+	Decision   *DecisionStep        `json:"decision,omitempty"`
+	Condition  *ConditionStep       `json:"condition,omitempty"`
+	Action     *ActionStep          `json:"action,omitempty"`
+	Labels     *StepLabels          `json:"labels,omitempty"`
+	KV         *KVStep              `json:"kv,omitempty"`
+	Record     *StepRecord          `json:"record,omitempty"`
+	Stop       string               `json:"stop,omitempty" enum:"would_stop"`
+	Inputs     map[string]StepInput `json:"inputs,omitempty"`
+	Call       *Call                `json:"call,omitempty"`
 }
-
-const HeldOwnerEnable = "owner_enable"
 
 type KVStep struct {
 	Op       string            `json:"op"`
@@ -356,9 +413,10 @@ type Summary struct {
 }
 
 type FailedSummary struct {
-	Node     string `json:"node"`
-	Category string `json:"category"`
-	Reason   string `json:"reason"`
+	Blueprint string `json:"blueprint" doc:"Key of the blueprint the failed step is in"`
+	Node      string `json:"node"`
+	Category  string `json:"category"`
+	Reason    string `json:"reason"`
 }
 
 type Subject struct {
@@ -403,12 +461,12 @@ func BuildSummary(t Trace, chat material.Chat) Summary {
 		s.Excerpt = cutRunes(a.Name, ExcerptRunes)
 		s.Subject = &Subject{Name: a.Name, Username: a.Username}
 	}
-	for _, st := range t.Steps {
+	Walk(t, func(bp FrameBlueprint, st Step) {
 		if st.Status == StatusFailed && st.Error != nil && s.Failed == nil {
-			s.Failed = &FailedSummary{Node: st.Name, Category: st.Error.Category, Reason: st.Error.Reason}
+			s.Failed = &FailedSummary{Blueprint: bp.Key, Node: st.Name, Category: st.Error.Category, Reason: st.Error.Reason}
 		}
 		if st.Decision == nil || st.Status != StatusOK {
-			continue
+			return
 		}
 		names := make([]string, 0, len(st.Decision.Answers))
 		for q := range st.Decision.Answers {
@@ -419,7 +477,7 @@ func BuildSummary(t Trace, chat material.Chat) Summary {
 			a := st.Decision.Answers[q]
 			s.Answers = append(s.Answers, AnswerSummary{Node: st.Name, Question: q, Answer: llmclient.Answer{Uncertain: a.Uncertain, Yes: a.Yes != nil && *a.Yes, Choice: a.Choice}.Word(), Probability: a.Probability})
 		}
-	}
+	})
 	fit(&s)
 	return s
 }
@@ -479,6 +537,9 @@ func New(o Options) *Service {
 }
 
 func (s *Service) WriteRecord(ctx context.Context, t Trace) error {
+	if t.Commit == nil {
+		return errors.New("trace: execution record needs a commit")
+	}
 	sum, err := json.Marshal(BuildSummary(t, t.Snapshot.Chat))
 	if err != nil {
 		return fmt.Errorf("summary: %w", err)
@@ -492,17 +553,15 @@ func (s *Service) WriteRecord(ctx context.Context, t Trace) error {
 		return fmt.Errorf("trace: %w", err)
 	}
 	r := store.ExecutionRecord{
-		CreatedAt:     s.o.Clock().UTC(),
-		GroupID:       t.GroupID,
-		BlueprintID:   t.BlueprintID,
-		BlueprintName: t.BlueprintName,
-		VersionID:     t.VersionID,
-		Event:         t.Event,
-		Trigger:       t.Trigger,
-		Edited:        t.Edited,
-		TaskID:        t.TaskID,
-		Summary:       string(sum),
-		Trace:         string(tr),
+		CreatedAt: s.o.Clock().UTC(),
+		GroupID:   t.GroupID,
+		CommitID:  *t.Commit,
+		Event:     t.Event,
+		Trigger:   t.Trigger,
+		Edited:    t.Edited,
+		TaskID:    t.Task,
+		Summary:   string(sum),
+		Trace:     string(tr),
 	}
 	if r.Trigger == "" {
 		r.Trigger = TriggerAuto
@@ -535,12 +594,32 @@ func (s *Service) WriteRecord(ctx context.Context, t Trace) error {
 		if err := store.InsertRecordLabels(ctx, tx, r.ID, r.GroupID, t.Labels); err != nil {
 			return err
 		}
+		if err := store.InsertRecordBlueprints(ctx, tx, r.ID, recordBlueprints(t)); err != nil {
+			return err
+		}
 		refs := imageRefs(t)
 		for i := range refs {
 			refs[i].RecordID = &r.ID
 		}
 		return store.InsertImageRefs(ctx, tx, refs)
 	})
+}
+
+func recordBlueprints(t Trace) []store.ExecutionRecordBlueprint {
+	here := map[string]bool{}
+	for _, r := range t.Recorded {
+		here[r.Blueprint] = true
+	}
+	var rows []store.ExecutionRecordBlueprint
+	seen := map[int64]bool{}
+	frames(t.Main, func(f Frame) {
+		if f.Blueprint.ID == t.Main.Blueprint.ID || seen[f.Blueprint.ID] {
+			return
+		}
+		seen[f.Blueprint.ID] = true
+		rows = append(rows, store.ExecutionRecordBlueprint{BlueprintID: f.Blueprint.ID, RecordedHere: here[f.Blueprint.Key]})
+	})
+	return rows
 }
 
 func imageRefs(t Trace) []store.ImageRef {

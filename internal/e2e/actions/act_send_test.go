@@ -229,7 +229,7 @@ func TestACT14_DMOneAdminNotStarted(t *testing.T) {
 		t.Errorf("log for %d: %s/%v, want undelivered/not_started", silent, l.Result, deref(l.Reason))
 	}
 	trs := traces(t, owner, g.ID, id)
-	if len(trs) != 1 || trs[0].Outcome != "ended" {
+	if len(trs) != 1 || trs[0].Outcome != "ok" {
 		t.Fatalf("traces %+v, want one ended", trs)
 	}
 	if s := step(t, trs[0], "dm"); s.Status != "ok" || s.Error != nil {

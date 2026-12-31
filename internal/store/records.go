@@ -9,27 +9,23 @@ import (
 )
 
 type RecordFilter struct {
-	BlueprintID *int64
-	Event       string
-	Labels      []string
-	Since       *time.Time
-	Until       *time.Time
+	Event  string
+	Labels []string
+	Since  *time.Time
+	Until  *time.Time
 }
 
 type RecordListItem struct {
-	ID            int64
-	CreatedAt     time.Time
-	BlueprintID   int64
-	BlueprintName string
-	VersionID     int64
-	Version       int
-	Event         string
-	Trigger       string
-	Edited        bool
-	Labels        []string `gorm:"-"`
-	Summary       string
-	BotID         *int64
-	BotOwnerTgID  *int64
+	ID           int64
+	CreatedAt    time.Time
+	CommitID     int64
+	Event        string
+	Trigger      string
+	Edited       bool
+	Labels       []string `gorm:"-"`
+	Summary      string
+	BotID        *int64
+	BotOwnerTgID *int64
 }
 
 func InsertRecord(ctx context.Context, tx *gorm.DB, r *ExecutionRecord) error {
@@ -43,6 +39,16 @@ func InsertRecordLabels(ctx context.Context, tx *gorm.DB, recordID, groupID int6
 	rows := make([]ExecutionRecordLabel, len(labels))
 	for i, l := range labels {
 		rows[i] = ExecutionRecordLabel{RecordID: recordID, GroupID: groupID, Label: l, Position: int16(i)}
+	}
+	return translate(tx.WithContext(ctx).Omit(clause.Associations).Create(&rows).Error)
+}
+
+func InsertRecordBlueprints(ctx context.Context, tx *gorm.DB, recordID int64, rows []ExecutionRecordBlueprint) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	for i := range rows {
+		rows[i].RecordID = recordID
 	}
 	return translate(tx.WithContext(ctx).Omit(clause.Associations).Create(&rows).Error)
 }
@@ -66,9 +72,6 @@ func RecordLabels(ctx context.Context, db *gorm.DB, ids []int64) (map[int64][]st
 
 func filterRecords(db *gorm.DB, groupID int64, f RecordFilter) *gorm.DB {
 	q := db.Where("r.group_id = ?", groupID)
-	if f.BlueprintID != nil {
-		q = q.Where("r.blueprint_id = ?", *f.BlueprintID)
-	}
 	if f.Event != "" {
 		q = q.Where("r.event = ?", f.Event)
 	}
@@ -86,8 +89,7 @@ func filterRecords(db *gorm.DB, groupID int64, f RecordFilter) *gorm.DB {
 
 func ListRecords(ctx context.Context, db *gorm.DB, groupID int64, f RecordFilter, offset, limit int) ([]RecordListItem, error) {
 	q := filterRecords(db.WithContext(ctx).Table("execution_records AS r").
-		Select(`r.id, r.created_at, r.blueprint_id, r.blueprint_name, r.version_id, v.version, r.event, r."trigger", r.edited, r.summary, r.bot_id, r.bot_owner_tg_id`).
-		Joins("JOIN blueprint_versions AS v ON v.id = r.version_id"), groupID, f)
+		Select(`r.id, r.created_at, r.commit_id, r.event, r."trigger", r.edited, r.summary, r.bot_id, r.bot_owner_tg_id`), groupID, f)
 	var items []RecordListItem
 	err := q.Order("r.id DESC").Offset(offset).Limit(limit).Scan(&items).Error
 	return items, translate(err)
@@ -104,9 +106,8 @@ func GetRecord(ctx context.Context, db *gorm.DB, groupID, id int64) (*ExecutionR
 }
 
 type RecordTaskRef struct {
-	ID          int64
-	TaskID      string
-	BlueprintID int64
+	ID     int64
+	TaskID string
 }
 
 func RecordsByTasks(ctx context.Context, db *gorm.DB, groupID int64, taskIDs []string) ([]RecordTaskRef, error) {
@@ -114,16 +115,16 @@ func RecordsByTasks(ctx context.Context, db *gorm.DB, groupID int64, taskIDs []s
 		return nil, nil
 	}
 	var refs []RecordTaskRef
-	err := db.WithContext(ctx).Model(&ExecutionRecord{}).Select("id, task_id, blueprint_id").
+	err := db.WithContext(ctx).Model(&ExecutionRecord{}).Select("id, task_id").
 		Where("group_id = ? AND task_id IN ?", groupID, taskIDs).Scan(&refs).Error
 	return refs, translate(err)
 }
 
-func LatestRecordByTask(ctx context.Context, db *gorm.DB, groupID int64, taskID string, blueprintID int64) (int64, error) {
+func RecordByTask(ctx context.Context, db *gorm.DB, groupID int64, taskID string) (int64, error) {
 	var ids []int64
 	err := db.WithContext(ctx).Model(&ExecutionRecord{}).
-		Where("group_id = ? AND task_id = ? AND blueprint_id = ?", groupID, taskID, blueprintID).
-		Order("id DESC").Limit(1).Pluck("id", &ids).Error
+		Where("group_id = ? AND task_id = ?", groupID, taskID).
+		Limit(1).Pluck("id", &ids).Error
 	if err != nil {
 		return 0, translate(err)
 	}

@@ -62,14 +62,16 @@ func (s *Service) QuotaFailures(ctx context.Context, blueprintIDs []int64) ([]Qu
 }
 
 func (s *Service) GroupQuotaFailures(ctx context.Context, groupID int64) ([]QuotaFailure, error) {
-	bs, err := store.ListBlueprints(ctx, s.o.DB, groupID)
+	// Only blueprints in the head commit are listed: one deleted since is gone from the editor, so
+	// its mark could not be acted on and expires with its TTL.
+	bs, err := store.ListHeadCommitItems(ctx, s.o.DB, groupID)
 	if err != nil {
 		return nil, err
 	}
 	ids := make([]int64, len(bs))
 	names := make(map[int64]string, len(bs))
 	for i, b := range bs {
-		ids[i], names[b.ID] = b.ID, b.Name
+		ids[i], names[b.BlueprintID] = b.BlueprintID, b.Name
 	}
 	fs, err := s.QuotaFailures(ctx, ids)
 	if err != nil {

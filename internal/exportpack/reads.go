@@ -1,11 +1,9 @@
 package exportpack
 
 import (
-	"encoding/json"
 	"strconv"
 	"strings"
 
-	"github.com/madousho-ai/madoumaki/internal/blueprint"
 	"github.com/madousho-ai/madoumaki/internal/material"
 	"github.com/madousho-ai/madoumaki/internal/nodes"
 )
@@ -58,64 +56,74 @@ var readFieldClass = map[string]map[string]string{
 	},
 }
 
-func classifyRead(g *blueprint.Graph, path string) (string, bool) {
-	if g == nil || path == "" {
-		return "", false
+// classifyRead finds how to redact the value a read path got, in the frame being copied. It also
+// returns the evt property the value belongs to (input.<name> is followed back to the property the
+// caller passed in), which names and IDs are aliased by. A path it cannot place is not classified,
+// and its value is not exported.
+func (r *row) classifyRead(path string) (string, string, bool) {
+	if path == "" {
+		return "", "", false
 	}
 	segs := strings.Split(path, ".")
-	var node *blueprint.GraphNode
-	for i := range g.Nodes {
-		if g.Nodes[i].Ref == segs[0] {
-			node = &g.Nodes[i]
-			break
+	switch segs[0] {
+	case nodes.RootRun:
+		return classKeep, "", true
+	case nodes.RootEvt:
+		if len(segs) < 3 {
+			return "", "", false
 		}
-	}
-	if node == nil {
-		if segs[0] == nodes.RunRoot {
-			return classKeep, true
+		return r.classifyProp(segs[1], segs[2:])
+	case nodes.RootInput:
+		if len(segs) < 2 {
+			return "", "", false
 		}
-		return "", false
+		got, ok := r.inputs[segs[1]]
+		switch {
+		case !ok:
+			return "", "", false
+		case got.Snapshot != "":
+			if len(segs) < 3 {
+				return "", "", false
+			}
+			return r.classifyProp(got.Snapshot, segs[2:])
+		case len(segs) == 2:
+			return classText, "", true
+		}
+		return "", "", false
 	}
-	switch node.Kind {
-	case nodes.KindDecision:
-		return classDecision, true
-	case nodes.KindKVRead, nodes.KindKVWrite:
-		return classKV, true
-	case nodes.KindEventSource:
-	default:
-		return "", false
+	if r.graph == nil {
+		return "", "", false
 	}
-	if len(segs) < 3 {
-		return "", false
+	for _, n := range r.graph.Nodes {
+		if n.Ref != segs[0] {
+			continue
+		}
+		switch n.Kind {
+		case nodes.KindDecision:
+			return classDecision, "", true
+		case nodes.KindKVRead, nodes.KindKVWrite:
+			return classKV, "", true
+		}
+		return "", "", false
 	}
-	var cfg struct {
-		Event string `json:"event"`
-	}
-	if json.Unmarshal(node.Config, &cfg) != nil {
-		return "", false
-	}
+	return "", "", false
+}
+
+func (r *row) classifyProp(prop string, fields []string) (string, string, bool) {
 	typ := ""
-	for _, v := range nodes.Events[cfg.Event].Vars {
-		if v.Name == segs[1] {
+	for _, v := range nodes.Events[r.event].Vars {
+		if v.Name == prop {
 			typ = v.Type
 		}
 	}
-	class, ok := readFieldClass[typ][segs[2]]
+	class, ok := readFieldClass[typ][fields[0]]
 	if !ok {
-		return "", false
+		return "", "", false
 	}
-	if len(segs) > 3 && (typ != nodes.TypeParticipant || segs[2] != "personal_channel") {
-		return "", false
+	if len(fields) > 1 && (typ != nodes.TypeParticipant || fields[0] != "personal_channel") {
+		return "", "", false
 	}
-	return class, true
-}
-
-func readVar(path string) string {
-	segs := strings.Split(path, ".")
-	if len(segs) < 2 {
-		return ""
-	}
-	return segs[1]
+	return class, prop, true
 }
 
 func (r *row) whoOf(v string) (ident, bool, bool) {

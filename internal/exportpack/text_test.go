@@ -10,7 +10,7 @@ import (
 )
 
 func replacerRow(opts []string, chatTitle string, from material.Person, text string, ents []material.Entity) *row {
-	l := newLinerWith(nil)
+	l := newLinerWith(graphSource{})
 	l.redaction = &opts
 	l.group = groupInfo{ChatID: -1001234567890, Title: "测试群", Username: new("mygroup")}
 	t := records.Trace{Snapshot: material.Snapshot{
