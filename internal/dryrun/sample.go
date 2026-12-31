@@ -13,7 +13,9 @@ import (
 	"github.com/madousho-ai/madoumaki/internal/store"
 )
 
-func (s *Service) sample(ctx context.Context, grp *store.Group, b *store.Blueprint, event string, sm Sample, images [][]byte) (runner.DryRunInput, error) {
+// sample only checks that the sample belongs to this group and has a valid
+// event kind: the main blueprint takes all three events.
+func (s *Service) sample(ctx context.Context, grp *store.Group, mainID int64, sm Sample, images [][]byte) (runner.DryRunInput, error) {
 	n := 0
 	for _, set := range []bool{sm.RecordID != nil, sm.TraceID != nil, sm.Form != nil} {
 		if set {
@@ -27,9 +29,6 @@ func (s *Service) sample(ctx context.Context, grp *store.Group, b *store.Bluepri
 		return runner.DryRunInput{}, bad("images", "not_allowed")
 	}
 	if sm.Form != nil {
-		if sm.FormEvent != event {
-			return runner.DryRunInput{}, &Error{Reason: ReasonSampleEventMismatch}
-		}
 		chat := material.Chat{ID: grp.ChatID, Type: grp.Type, Title: grp.Title}
 		fr, err := FormSnapshot(sm.FormEvent, *sm.Form, images, chat, s.o.Clock().UTC())
 		if err != nil {
@@ -58,13 +57,12 @@ func (s *Service) sample(ctx context.Context, grp *store.Group, b *store.Bluepri
 	var tr *records.Trace
 	var err error
 	if sm.RecordID != nil {
-		var rec *store.ExecutionRecord
-		rec, tr, err = s.o.Records.GetRecord(ctx, grp.ID, *sm.RecordID)
-		if err == nil && rec.BlueprintID != b.ID {
-			err = store.ErrNotFound
-		}
+		_, tr, err = s.o.Records.GetRecord(ctx, grp.ID, *sm.RecordID)
+	} else if mainID == 0 {
+		err = store.ErrNotFound
 	} else {
-		tr, err = s.o.Records.GetTrace(ctx, b.ID, *sm.TraceID)
+		// Traces are kept per blueprint; only the main blueprint's are samples here.
+		tr, err = s.o.Records.GetTrace(ctx, mainID, *sm.TraceID)
 		if err == nil && tr.GroupID != grp.ID {
 			err = store.ErrNotFound
 		}
@@ -75,8 +73,10 @@ func (s *Service) sample(ctx context.Context, grp *store.Group, b *store.Bluepri
 	if err != nil {
 		return runner.DryRunInput{}, err
 	}
-	if tr.Snapshot.Event != event {
-		return runner.DryRunInput{}, &Error{Reason: ReasonSampleEventMismatch}
+	switch tr.Snapshot.Event {
+	case material.EventMessage, material.EventMemberJoin, material.EventJoinRequest:
+	default:
+		return runner.DryRunInput{}, &Error{Reason: ReasonSampleInvalid}
 	}
 	bot := s.o.BotID
 	if tr.Bot != nil {

@@ -10,19 +10,16 @@ import (
 	"github.com/madousho-ai/madoumaki/internal/blueprint"
 	"github.com/madousho-ai/madoumaki/internal/groups"
 	"github.com/madousho-ai/madoumaki/internal/kv"
-	"github.com/madousho-ai/madoumaki/internal/nodes"
 	"github.com/madousho-ai/madoumaki/internal/records"
 	"github.com/madousho-ai/madoumaki/internal/runner"
 	"github.com/madousho-ai/madoumaki/internal/store"
 )
 
 const (
-	ReasonBlueprintNotFound   = "blueprint_not_found"
-	ReasonSampleNotFound      = "sample_not_found"
-	ReasonSampleEventMismatch = "sample_event_mismatch"
-	ReasonSampleInvalid       = "sample_invalid"
-	ReasonRateLimited         = "dry_run_rate_limited"
-	ReasonUnavailable         = "dry_run_unavailable"
+	ReasonSampleNotFound = "sample_not_found"
+	ReasonSampleInvalid  = "sample_invalid"
+	ReasonRateLimited    = "dry_run_rate_limited"
+	ReasonUnavailable    = "dry_run_unavailable"
 )
 
 type Error struct {
@@ -33,7 +30,8 @@ type Error struct {
 func (e *Error) Error() string { return "dryrun: " + e.Reason }
 
 type Blueprints interface {
-	CheckGraph(ctx context.Context, groupID int64, g blueprint.Graph) (blueprint.Validation, error)
+	Resolve(ctx context.Context, groupID int64, base *int64, req blueprint.WorkspaceBody) (blueprint.Set, error)
+	ValidateRun(ctx context.Context, groupID int64, set blueprint.Set) (blueprint.Set, blueprint.Result, error)
 	DryRunPerMinute(ctx context.Context) (int, error)
 }
 
@@ -75,6 +73,13 @@ func New(o Options) *Service {
 	return &Service{o: o}
 }
 
+// Request is the workspace, the blueprint to run (by key) and the sample.
+type Request struct {
+	Workspace blueprint.WorkspaceBody
+	Target    string
+	Sample    Sample
+}
+
 type Sample struct {
 	RecordID  *int64
 	TraceID   *string
@@ -83,26 +88,31 @@ type Sample struct {
 	RunAt     *int64
 }
 
-func (s *Service) Run(ctx context.Context, groupID, blueprintID int64, saver blueprint.SaverInfo, g blueprint.Graph, sample Sample, images [][]byte) (records.Trace, error) {
+func (s *Service) Run(ctx context.Context, groupID int64, req Request, images [][]byte) (records.Trace, error) {
+	if req.Target != blueprint.MainKey {
+		return records.Trace{}, &blueprint.OpError{Reason: blueprint.ReasonInvalidInput,
+			Fields: []blueprint.FieldError{{Field: "target", Code: CodeTargetUnsupported}}}
+	}
 	grp, err := store.GetGroup(ctx, s.o.DB, groupID)
 	if err != nil {
 		return records.Trace{}, err
 	}
-	b, err := store.GetBlueprint(ctx, s.o.DB, groupID, blueprintID)
-	if errors.Is(err, store.ErrNotFound) {
-		return records.Trace{}, &Error{Reason: ReasonBlueprintNotFound}
-	}
+	set, err := s.o.Blueprints.Resolve(ctx, groupID, req.Workspace.Base, req.Workspace)
 	if err != nil {
 		return records.Trace{}, err
 	}
-	val, err := s.o.Blueprints.CheckGraph(ctx, groupID, g)
-	if err != nil {
+	if set, err = s.checkTarget(ctx, groupID, set, req.Target); err != nil {
 		return records.Trace{}, err
 	}
-	if len(val.Errors) > 0 {
-		return records.Trace{}, &blueprint.OpError{Reason: blueprint.ReasonGraphInvalid, Fields: val.Errors}
+	var mainID int64
+	switch b, err := store.GetMainBlueprint(ctx, s.o.DB, groupID); {
+	case errors.Is(err, store.ErrNotFound):
+	case err != nil:
+		return records.Trace{}, err
+	default:
+		mainID = b.ID
 	}
-	in, err := s.sample(ctx, grp, b, graphEvent(g), sample, images)
+	in, err := s.sample(ctx, grp, mainID, req.Sample, images)
 	if err != nil {
 		return records.Trace{}, err
 	}
@@ -119,50 +129,27 @@ func (s *Service) Run(ctx context.Context, groupID, blueprintID int64, saver blu
 	if !ok {
 		return records.Trace{}, &Error{Reason: ReasonRateLimited, RetryAfter: retry}
 	}
-	pending, err := s.pending(ctx, grp, b, g, saver)
-	if err != nil {
-		return records.Trace{}, err
-	}
-	in.Group, in.Blueprint, in.Graph, in.Pending = grp, b, &g, pending
-	if sample.RunAt != nil {
-		in.RunAt = *sample.RunAt
+	in.Group, in.Set, in.MainID = grp, set, mainID
+	if req.Sample.RunAt != nil {
+		in.RunAt = *req.Sample.RunAt
 	}
 	return s.o.Runner.DryRun(ctx, in), nil
 }
 
-func (s *Service) pending(ctx context.Context, grp *store.Group, b *store.Blueprint, g blueprint.Graph, saver blueprint.SaverInfo) ([]string, error) {
-	var prev *blueprint.Graph
-	var prevPending []string
-	v, err := store.GetVersion(ctx, s.o.DB, grp.ID, b.ID, b.CurrentVersion)
-	switch {
-	case errors.Is(err, store.ErrNotFound):
-	case err != nil:
-		return nil, err
-	default:
-		pg, err := blueprint.DecodeGraph(v.Graph)
-		if err != nil {
-			return nil, err
-		}
-		if prevPending, err = blueprint.DecodePending(v.PendingSendNodes); err != nil {
-			return nil, err
-		}
-		prev = &pg
-	}
-	return blueprint.PendingAfterSave(prev, prevPending, g, saver.Saver(grp.SendNodesDelegation)), nil
-}
+const CodeTargetUnsupported = "unsupported"
 
-func graphEvent(g blueprint.Graph) string {
-	k, _ := nodes.Get(nodes.KindEventSource)
-	for _, n := range g.Nodes {
-		if n.Kind != nodes.KindEventSource {
-			continue
-		}
-		if c, errs := k.ParseConfig(n.Config, nil); len(errs) == 0 {
-			if sc, ok := c.(*nodes.EventSourceConfig); ok {
-				return sc.Event
-			}
-		}
-		return ""
+// checkTarget checks only the blueprints the run reaches, so a broken sub
+// blueprint elsewhere in the workspace does not block it. Only the reached
+// blueprints come back; that is all the run needs.
+func (s *Service) checkTarget(ctx context.Context, groupID int64, set blueprint.Set, target string) (blueprint.Set, error) {
+	reach := blueprint.Set{Base: set.Base, Folders: set.Folders,
+		Blueprints: map[string]blueprint.SetBlueprint{target: set.Blueprints[target]}}
+	reach, res, err := s.o.Blueprints.ValidateRun(ctx, groupID, reach)
+	if err != nil {
+		return blueprint.Set{}, err
 	}
-	return ""
+	if res.HasErrors() {
+		return blueprint.Set{}, &blueprint.OpError{Reason: blueprint.ReasonGraphInvalid, Issues: &res}
+	}
+	return reach, nil
 }

@@ -15,6 +15,22 @@ func (s *Service) validateOptions(ctx context.Context, groupID int64) (ValidateO
 	return ValidateOptions{GroupID: groupID, Checker: s.checker(), Grants: &gs, KVDisabled: kvOff}, nil
 }
 
+// ValidateRun prepares a resolved set for a dry run the way Commit prepares
+// one: switches without a grant are turned off first, then the set is
+// checked with the same options. The returned set is what should run.
+func (s *Service) ValidateRun(ctx context.Context, groupID int64, set Set) (Set, Result, error) {
+	opts, err := s.validateOptions(ctx, groupID)
+	if err != nil {
+		return Set{}, Result{}, err
+	}
+	set, _ = TurnOff(set, *opts.Grants)
+	res := ValidateSet(ctx, set, opts)
+	if res.Err != nil {
+		return Set{}, Result{}, res.Err
+	}
+	return set, res, nil
+}
+
 func (s *Service) Check(ctx context.Context, groupID int64, req WorkspaceBody) (*CheckResult, error) {
 	set, err := s.Resolve(ctx, groupID, req.Base, req)
 	if err != nil {

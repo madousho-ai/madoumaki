@@ -16,25 +16,33 @@ import (
 )
 
 type DryRunInput struct {
-	Group     *store.Group
-	BotID     int64
-	Blueprint *store.Blueprint
-	Graph     *blueprint.Graph
-	Pending   []string
-	Snapshot  material.Snapshot
-	Seed      enrich.Seed
-	RunAt     int64
+	Group *store.Group
+	BotID int64
+	// Set is the resolved workspace; only its main blueprint is walked for now.
+	Set blueprint.Set
+	// MainID is the main blueprint's row ID, 0 when the group never committed.
+	MainID   int64
+	Snapshot material.Snapshot
+	Seed     enrich.Seed
+	RunAt    int64
 }
 
-// DryRun walks in.Graph as the main blueprint. Pending is ignored; the workspace-based dry run is T036.
+// DryRun walks the workspace's main blueprint. Workspace graphs carry no
+// version, so the frame's version is 0 and the trace's commit is the
+// workspace's base (nil when there is none).
 func (r *Runner) DryRun(ctx context.Context, in DryRunInput) records.Trace {
 	var b [8]byte
 	_, _ = rand.Read(b[:])
 	taskID := "dry-" + hex.EncodeToString(b[:])
 	log := r.o.Log.With("task_id", taskID, "group_id", in.Group.ID)
 	tr := r.newTrace(taskID, records.TriggerDryRun, in.Group.ID, &intake.Staged{Snapshot: in.Snapshot})
-	tr.DryRun = true
-	tr.Main.Blueprint = records.FrameBlueprint{ID: in.Blueprint.ID, Key: in.Blueprint.Key}
+	tr.DryRun, tr.Workspace = true, true
+	if in.Set.Base != nil {
+		tr.Commit = new(*in.Set.Base)
+	}
+	main := in.Set.Blueprints[blueprint.MainKey]
+	g := main.Graph
+	tr.Main.Blueprint = records.FrameBlueprint{ID: in.MainID, Key: blueprint.MainKey, Name: main.Name}
 
 	s := newExecState(r, taskID, in.Group, &tr)
 	s.botID, s.dry = in.BotID, true
@@ -44,7 +52,7 @@ func (r *Runner) DryRun(ctx context.Context, in DryRunInput) records.Trace {
 	r.prepareTask(ctx, s, in.Group, in.BotID, log)
 	s.session.Seed(in.Seed)
 	s.session.ReadOnly()
-	r.runMain(ctx, s, in.Graph, log)
+	r.runMain(ctx, s, &g, log)
 	tr.DurationMS = r.now().Sub(tr.StartedAt).Milliseconds()
 	return tr
 }
