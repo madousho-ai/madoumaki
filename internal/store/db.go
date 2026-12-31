@@ -84,7 +84,8 @@ func Connect(cfg config.Database) (*gorm.DB, error) {
 func Migrate(db *gorm.DB) error {
 	if err := db.AutoMigrate(&User{}, &Session{}, &Group{}, &GroupAdmin{}, &GroupAllowlistEntry{}, &AdmissionRequest{}, &InstanceSetting{},
 		&LLMUpstream{}, &LLMUpstreamPreset{}, &LLMUpstreamTemplate{}, &GroupLLMUpstream{}, &LLMUpstreamGroupQuota{}, &UsageRecord{},
-		&BlueprintFolder{}, &Blueprint{}, &BlueprintVersion{}, &ExecutionRecord{}, &ActionLog{},
+		&Blueprint{}, &BlueprintVersion{}, &BlueprintCommit{}, &BlueprintCommitItem{}, &BlueprintBypass{},
+		&ExecutionRecord{}, &ExecutionRecordBlueprint{}, &ActionLog{},
 		&ExecutionRecordLabel{}, &PoolImage{}, &ImageRef{}, &OversizeMark{}, &RecordExport{}, &RecordExportScheduler{},
 		&GroupKVStats{}, &GroupKVKey{}, &GroupKVItem{},
 		&UserBotSeq{}, &UserBot{}, &UserBotChat{}, &UserBotGrant{}, &UserBotBlock{}, &BotRegistrant{}); err != nil {
