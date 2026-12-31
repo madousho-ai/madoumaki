@@ -1,4 +1,19 @@
-import type { BlueprintFile, BlueprintLayout } from '../../api/gen/types.gen'
+import type { Graph } from '../../api/gen/types.gen'
+
+// 接口不再有旧的蓝图文件和蓝图组布局，形状先留在这里，T146 换成 bundle
+export interface BlueprintFile {
+  format: string
+  version: number
+  folder?: { name: string }
+  blueprints: { name: string; description: string; on_failure: 'stop' | 'continue'; graph: Graph }[]
+}
+
+export interface BlueprintLayout {
+  blueprint_count: number
+  blueprint_limit: number
+  folder_count: number
+  folder_limit: number
+}
 
 export const MAX_FILE_BYTES = 10 * 1024 * 1024
 export const FILE_FORMAT = 'madoumaki.blueprints'
@@ -51,11 +66,11 @@ export function parseBlueprintFile(text: string): { file: BlueprintFile } | { er
       format: FILE_FORMAT,
       version: FILE_VERSION,
       ...(isObject(data.folder) ? { folder: { name: data.folder.name as string } } : {}),
-      blueprints: list.map((b) => ({
-        name: b.name,
+      blueprints: list.map((b: Record<string, unknown>) => ({
+        name: b.name as string,
         description: typeof b.description === 'string' ? b.description : '',
         on_failure: b.on_failure === 'stop' ? 'stop' : 'continue',
-        graph: b.graph,
+        graph: b.graph as Graph,
       })),
     },
   }

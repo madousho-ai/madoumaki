@@ -1,14 +1,15 @@
 import type { Edge as FlowEdge, Node as FlowNode } from '@xyflow/vue'
 import type { Graph } from '../api/gen/types.gen'
 import { renameRef, renameTemplateRef } from './expr/rename'
-import { GRAPH_SCHEMA } from './import/file'
-import { hasRefInput, isExec, REF_INPUT, renamePort, typeAccepts, type PortLookup, type PortSpec, type PortTable } from './ports'
+import { isExec, REF_INPUT, execInput, type PortLookup, type PortSpec, type PortTable } from './ports'
+import { GRAPH_SCHEMA_VERSION } from './workspace'
 
 export type GraphNode = NonNullable<Graph['nodes']>[number]
 export type GraphEdge = NonNullable<Graph['edges']>[number]
 export type NodeKind = GraphNode['kind']
+export type NodeInputs = NonNullable<GraphNode['inputs']>
 
-export type NodeData = { name: string; ref: string; description?: string; config: Record<string, unknown> }
+export type NodeData = { name: string; ref: string; description?: string; config: Record<string, unknown>; inputs?: NodeInputs }
 export type CanvasNode = FlowNode<NodeData, NodeKind>
 export type CanvasEdge = FlowEdge
 
@@ -19,6 +20,9 @@ export const PORT_ROW = 20
 export const NODE_DESCRIPTION = 33
 const NODE_CHROME = 76
 
+// 入口节点（消息源、开始节点）每张图里固定有，不能删
+const ENTRY_KINDS: readonly string[] = ['event_source', 'start']
+
 export function nodeHeight(p: { inputs: unknown[]; outputs: unknown[] }, description = ''): number {
   return NODE_CHROME + (description ? NODE_DESCRIPTION : 0) + PORT_ROW * Math.max(p.inputs.length, p.outputs.length)
 }
@@ -27,28 +31,37 @@ function clone<T>(v: T): T {
   return v === undefined ? v : (JSON.parse(JSON.stringify(v)) as T)
 }
 
-export function graphToFlow(graph: Graph): { nodes: CanvasNode[]; edges: CanvasEdge[] } {
-  const nodes = (graph.nodes ?? []).map(
-    (n): CanvasNode => ({
-      id: n.id ?? '',
+// 连线的身份是（from, port）：一个执行输出至多一条，所以拿它当画布上的连线 ID，也和检查结果的定位 edges/<from>/<port> 对得上
+export function edgeId(from: string, port: string): string {
+  return `${from}/${port}`
+}
+
+export function graphToFlow(graph: Graph, table?: PortTable): { nodes: CanvasNode[]; edges: CanvasEdge[] } {
+  const kindOf = new Map<string, string>()
+  const nodes = (graph.nodes ?? []).map((n): CanvasNode => {
+    const id = n.id ?? ''
+    kindOf.set(id, n.kind)
+    return {
+      id,
       type: n.kind,
-      position: { x: n.position?.x ?? 0, y: n.position?.y ?? 0 },
+      position: { x: n.pos?.[0] ?? 0, y: n.pos?.[1] ?? 0 },
       data: {
         name: n.name ?? '',
         ref: n.ref ?? '',
         ...(n.description ? { description: n.description } : {}),
         config: clone((n.config ?? {}) as Record<string, unknown>),
+        ...(n.inputs ? { inputs: clone(n.inputs) } : {}),
       },
-      deletable: n.kind !== 'event_source',
-    }),
-  )
+      deletable: !ENTRY_KINDS.includes(n.kind),
+    }
+  })
   const edges = (graph.edges ?? []).map(
     (e): CanvasEdge => ({
-      id: e.id,
-      source: e.from.node,
-      sourceHandle: e.from.port,
-      target: e.to.node,
-      targetHandle: e.to.port,
+      id: edgeId(e.from, e.port),
+      source: e.from,
+      sourceHandle: e.port,
+      target: e.to,
+      targetHandle: (table && execInput(table, kindOf.get(e.to))) ?? null,
     }),
   )
   return { nodes, edges }
@@ -56,7 +69,7 @@ export function graphToFlow(graph: Graph): { nodes: CanvasNode[]; edges: CanvasE
 
 export function flowToGraph(nodes: CanvasNode[], edges: CanvasEdge[]): Graph {
   return {
-    schema: GRAPH_SCHEMA,
+    schema: GRAPH_SCHEMA_VERSION,
     nodes: nodes.map(
       (n) =>
         ({
@@ -65,45 +78,44 @@ export function flowToGraph(nodes: CanvasNode[], edges: CanvasEdge[]): Graph {
           name: n.data.name,
           ref: n.data.ref,
           ...(n.data.description ? { description: n.data.description } : {}),
-          position: { x: n.position.x, y: n.position.y },
+          pos: [n.position.x, n.position.y],
           config: clone(n.data.config),
+          ...(n.data.inputs && Object.keys(n.data.inputs).length ? { inputs: clone(n.data.inputs) } : {}),
         }) as GraphNode,
     ),
-    edges: edges.map((e) => ({
-      id: e.id,
-      from: { node: e.source, port: e.sourceHandle ?? '' },
-      to: { node: e.target, port: e.targetHandle ?? '' },
-    })),
+    edges: edges.map((e) => ({ from: e.source, port: e.sourceHandle ?? '', to: e.target })),
   }
 }
 
-export function renameNodeRef(nodes: CanvasNode[], edges: CanvasEdge[], id: string, next: string): { nodes: CanvasNode[]; edges: CanvasEdge[] } {
+// 引用输入框里只有 evt / input 开头的路径，不会写到蓝图引用名，所以只改配置里的表达式和文案模板
+export function renameNodeRef(nodes: CanvasNode[], id: string, next: string): CanvasNode[] {
   const old = nodes.find((n) => n.id === id)?.data.ref
-  if (old === undefined || old === next) return { nodes, edges }
-  if (old === '') return { nodes: nodes.map((n) => (n.id === id ? { ...n, data: { ...n.data, ref: next } } : n)), edges }
-  const conditions = new Set(nodes.filter((n) => hasRefInput(n.type)).map((n) => n.id))
-  return {
-    nodes: nodes.map((n) => {
-      const ref = n.id === id ? next : n.data.ref
-      const spec = n.type ? REF_INPUT[n.type] : undefined
-      const cfg = (n.data.config ?? {})
-      const patch: Record<string, string> = {}
-      for (const f of spec?.fields ?? []) {
-        const expr = cfg[f]
-        if (typeof expr !== 'string') continue
-        const renamed = (spec?.template ? renameTemplateRef : renameRef)(expr, old, next)
-        if (renamed !== expr) patch[f] = renamed
-      }
-      const changed = Object.keys(patch).length > 0
-      if (ref === n.data.ref && !changed) return n
-      return { ...n, data: { ...n.data, ref, config: changed ? { ...n.data.config, ...patch } : n.data.config } }
-    }),
-    edges: edges.map((e) => {
-      if (!conditions.has(e.target) || !e.targetHandle) return e
-      const port = renamePort(e.targetHandle, old, next)
-      return port === e.targetHandle ? e : { ...e, targetHandle: port }
-    }),
+  if (old === undefined || old === next) return nodes
+  if (old === '') return nodes.map((n) => (n.id === id ? { ...n, data: { ...n.data, ref: next } } : n))
+  return nodes.map((n) => {
+    const ref = n.id === id ? next : n.data.ref
+    const spec = n.type ? REF_INPUT[n.type] : undefined
+    const cfg = n.data.config
+    const patch: Record<string, string> = {}
+    for (const f of spec?.fields ?? []) {
+      const expr = cfg[f]
+      if (typeof expr !== 'string') continue
+      const renamed = (spec?.template ? renameTemplateRef : renameRef)(expr, old, next)
+      if (renamed !== expr) patch[f] = renamed
+    }
+    const changed = Object.keys(patch).length > 0
+    if (ref === n.data.ref && !changed) return n
+    return { ...n, data: { ...n.data, ref, config: changed ? { ...n.data.config, ...patch } : n.data.config } }
+  })
+}
+
+export function unreachableNodes(problems: readonly { location: string; code: string }[] | null | undefined): Set<string> {
+  const out = new Set<string>()
+  for (const p of problems ?? []) {
+    const [head, id, ...rest] = p.location.split('/')
+    if (p.code === 'unreachable' && head === 'nodes' && id && rest.length === 0) out.add(id)
   }
+  return out
 }
 
 function reaches(from: string, goal: string, edges: Pick<CanvasEdge, 'source' | 'target'>[]): boolean {
@@ -130,15 +142,12 @@ function portOf(list: PortSpec[] | undefined, name: string): PortSpec | undefine
 
 export type ConnectionLike = Pick<CanvasEdge, 'source' | 'sourceHandle' | 'target' | 'targetHandle'>
 
-export const CONNECTION_REASONS = ['self', 'port_unknown', 'exec_data', 'output_taken', 'input_taken', 'ref_mismatch', 'type_mismatch', 'cycle'] as const
+export const CONNECTION_REASONS = ['self', 'port_unknown', 'output_taken', 'cycle'] as const
 
 export type ConnectionReason = (typeof CONNECTION_REASONS)[number]
 
 export interface ConnectionProblem {
   code: ConnectionReason
-  ref?: string
-  want?: string
-  have?: string
 }
 
 export function replacedEdge<E extends EdgeLike>(conn: ConnectionLike, edges: E[], ports: PortLookup): E | undefined {
@@ -147,44 +156,21 @@ export function replacedEdge<E extends EdgeLike>(conn: ConnectionLike, edges: E[
   return edges.find((e) => e.source === conn.source && e.sourceHandle === (conn.sourceHandle ?? ''))
 }
 
-export function connectionProblem(
-  conn: ConnectionLike,
-  all: EdgeLike[],
-  ports: PortLookup,
-  typeGroups: PortTable['typeGroups'] = {},
-  opts: { replace?: boolean } = {},
-): ConnectionProblem | null {
+export function connectionProblem(conn: ConnectionLike, all: EdgeLike[], ports: PortLookup, opts: { replace?: boolean } = {}): ConnectionProblem | null {
   const old = opts.replace ? replacedEdge(conn, all, ports) : undefined
   const edges = old ? all.filter((e) => e !== old) : all
   const { source, target } = conn
   const sourceHandle = conn.sourceHandle ?? ''
-  const targetHandle = conn.targetHandle ?? ''
   if (source === target) return { code: 'self' }
   const out = portOf(ports(source)?.outputs, sourceHandle)
-  const inp = portOf(ports(target)?.inputs, targetHandle)
-  if (!out || !inp || out.stray || inp.stray) return { code: 'port_unknown' }
-  const exec = isExec(out)
-  if (exec !== isExec(inp)) return { code: 'exec_data' }
-  if (exec && edges.some((e) => e.source === source && e.sourceHandle === sourceHandle)) return { code: 'output_taken' }
-  if (!exec) {
-    if (edges.some((e) => e.target === target && e.targetHandle === targetHandle)) return { code: 'input_taken' }
-    if (inp.ref && (inp.ref.node !== source || inp.ref.var !== sourceHandle)) return { code: 'ref_mismatch', ref: inp.name }
-    if (!typeAccepts({ typeGroups }, inp.type, out.type)) return { code: 'type_mismatch', want: inp.type, have: out.type }
-  }
-  const same = edges.filter((e) => {
-    const p = portOf(ports(e.source)?.outputs, e.sourceHandle ?? '')
-    return p ? isExec(p) === exec : exec
-  })
-  return reaches(target, source, same) ? { code: 'cycle' } : null
+  const inp = portOf(ports(target)?.inputs, conn.targetHandle ?? '')
+  if (!out || !inp || out.stray || inp.stray || !isExec(out) || !isExec(inp)) return { code: 'port_unknown' }
+  if (edges.some((e) => e.source === source && e.sourceHandle === sourceHandle)) return { code: 'output_taken' }
+  return reaches(target, source, edges) ? { code: 'cycle' } : null
 }
 
-export function isValidConnection(
-  conn: ConnectionLike,
-  edges: EdgeLike[],
-  ports: PortLookup,
-  table?: Pick<PortTable, 'typeGroups'>,
-): boolean {
-  return connectionProblem(conn, edges, ports, table?.typeGroups) === null
+export function isValidConnection(conn: ConnectionLike, edges: EdgeLike[], ports: PortLookup): boolean {
+  return connectionProblem(conn, edges, ports) === null
 }
 
 const ID_CHARS = 'abcdefghijklmnopqrstuvwxyz0123456789'

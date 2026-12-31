@@ -10,9 +10,9 @@ import TraceHeader from './TraceHeader.vue'
 import TraceProfiles from './TraceProfiles.vue'
 import TraceSteps from './TraceSteps.vue'
 import { graphToFlow, type CanvasEdge, type CanvasNode } from './flow'
-import { GRAPH_SCHEMA } from './import/file'
 import { EMPTY_PORTS, portTable, type PortLookup } from './ports'
 import { failedStep, tracePorts, walkedEdges } from './trace'
+import { GRAPH_SCHEMA_VERSION } from './workspace'
 
 const props = defineProps<{ trace: Trace; graph: Graph | null | undefined; nodeKinds?: BlueprintNodeKind[] | null; events?: BlueprintEvent[] | null }>()
 
@@ -25,9 +25,9 @@ const { t } = i18n
 
 const te = (key: string) => i18n.te(key)
 
-const steps = computed<Step[]>(() => props.trace.steps ?? [])
+const steps = computed<Step[]>(() => props.trace.main.steps ?? [])
 const failed = computed(() => failedStep(props.trace))
-const table = computed(() => tracePorts(portTable({ node_kinds: props.nodeKinds, events: props.events }), props.graph, props.trace))
+const table = computed(() => tracePorts(portTable({ node_kinds: props.nodeKinds }), props.graph, props.trace))
 
 const walked = computed(() => walkedEdges(props.graph, steps.value))
 const stepIndex = computed(() => new Map(steps.value.map((s, i) => [s.node_id, i])))
@@ -42,7 +42,7 @@ const ports = computed<PortLookup>(() => {
 watch(
   () => [props.graph, props.trace] as const,
   ([graph]) => {
-    const flow = graphToFlow(graph ?? { schema: GRAPH_SCHEMA, nodes: [], edges: [] })
+    const flow = graphToFlow(graph ?? { schema: GRAPH_SCHEMA_VERSION, nodes: [], edges: [] })
     nodes.value = flow.nodes.map((n) => {
       const i = stepIndex.value.get(n.id)
       const step = i === undefined ? undefined : steps.value[i]
@@ -76,7 +76,7 @@ const canvas = ref<InstanceType<typeof BlueprintCanvas> | null>(null)
 const stepList = ref<InstanceType<typeof TraceSteps> | null>(null)
 
 watch(
-  () => props.trace.id,
+  () => props.trace.task,
   () => {
     focused.value = failed.value?.node_id ?? null
   },
@@ -149,7 +149,7 @@ const FACTS: Record<string, string[]> = {
   member_join: ['member_is_bot', 'added_by_admin'],
 }
 const facts = computed(() => {
-  const f = (props.trace.facts ?? {}) as unknown as Record<string, unknown>
+  const f = ((props.trace as { facts?: unknown }).facts ?? {}) as Record<string, unknown>
   const known = FACTS[props.trace.event] ?? Object.keys(f)
   return known.filter((k) => f[k] === true)
 })
@@ -158,7 +158,7 @@ const facts = computed(() => {
 <template>
   <div
     class="tv"
-    :data-testid="`trace-${trace.id}`"
+    :data-testid="`trace-${trace.task}`"
   >
     <TraceHeader
       :trace="trace"
@@ -182,7 +182,7 @@ const facts = computed(() => {
             readonly
             :ports="ports"
             :walked-edges="walked"
-            :label="`${trace.blueprint_name} · v${trace.version}`"
+            :label="`${trace.main.blueprint.name} · v${trace.main.blueprint.version}`"
             @select="onCanvasSelect"
           />
           <div
@@ -194,7 +194,7 @@ const facts = computed(() => {
               name="blueprint"
               :size="20"
             />
-            <p>{{ t('trace.graphGone', { n: trace.version }) }}</p>
+            <p>{{ t('trace.graphGone', { n: trace.main.blueprint.version }) }}</p>
           </div>
         </section>
 

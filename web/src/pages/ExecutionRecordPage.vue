@@ -3,8 +3,8 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRoute } from 'vue-router'
 import { NButton, NSpin } from 'naive-ui'
-import { getBlueprintOptions, getExecutionRecord } from '../api/gen/sdk.gen'
-import type { BlueprintEvent, BlueprintNodeKind, ExecutionRecordDetail } from '../api/gen/types.gen'
+import { getBlueprintCommit, getBlueprintOptions, getExecutionRecord } from '../api/gen/sdk.gen'
+import type { BlueprintEvent, BlueprintNodeKind, ExecutionRecordDetail, Graph } from '../api/gen/types.gen'
 import { statusOf, unwrap } from '../api/result'
 import { useGroup } from '../composables/useGroup'
 import { dateTime } from '../format'
@@ -18,6 +18,7 @@ const route = useRoute()
 const { group } = useGroup()
 
 const record = ref<ExecutionRecordDetail | null>(null)
+const graph = ref<Graph | null>(null)
 const nodeKinds = ref<BlueprintNodeKind[] | null>(null)
 const events = ref<BlueprintEvent[] | null>(null)
 const loadError = ref<number | null>(null)
@@ -46,13 +47,27 @@ async function load() {
     const r = unwrap(await getExecutionRecord({ path: { group_id: groupId.value, record_id: recordId.value } }))
     if (gen !== generation) return
     record.value = r
+    graph.value = null
     loadError.value = null
+    void loadGraph(gen, r)
   } catch (err) {
     if (gen !== generation) return
     record.value = null
     loadError.value = statusOf(err)
   } finally {
     if (gen === generation) loading.value = false
+  }
+}
+
+// 执行记录不带图，按它跑的那次提交去取；提交已被清理（404）或没有查看蓝图的权限时画布显示「已被清理」
+async function loadGraph(gen: number, r: ExecutionRecordDetail) {
+  if (!canViewBlueprints.value) return
+  try {
+    const c = unwrap(await getBlueprintCommit({ path: { group_id: groupId.value, commit_id: r.commit_id } }))
+    if (gen !== generation) return
+    graph.value = (c.blueprints ?? []).find((b) => b.key === r.trace.main.blueprint.key)?.graph ?? null
+  } catch {
+    if (gen === generation) graph.value = null
   }
 }
 
@@ -115,14 +130,14 @@ watch(
         />{{ backText }}</RouterLink>
         <RouterLink
           v-if="record && canViewBlueprints"
-          :to="`/groups/${groupId}/blueprints/${record.blueprint_id}`"
+          :to="`/groups/${groupId}/blueprints`"
           class="rg-link"
           data-testid="open-blueprint"
         >
           <AppIcon
             name="blueprint"
             :size="13"
-          />{{ record.blueprint_name }}
+          />{{ record.trace.main.blueprint.name }}
         </RouterLink>
         <NButton
           v-if="record?.summary.link"
@@ -194,7 +209,7 @@ watch(
   <TraceView
     v-else
     :trace="record.trace"
-    :graph="record.graph"
+    :graph="graph"
     :node-kinds="nodeKinds"
     :events="events"
   />

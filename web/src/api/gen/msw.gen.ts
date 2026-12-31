@@ -2,7 +2,7 @@
 
 import { http, type HttpHandler, HttpResponse, type HttpResponseResolver, type RequestHandlerOptions as RequestHandlerOptions2 } from 'msw';
 
-import type { AddAllowlistEntryData, AddAllowlistEntryResponses, ApproveAdmissionRequestResponses, CancelRecordExportResponses, CheckBlueprintGraphData, CheckBlueprintGraphResponses, ClearBlueprintTracesResponses, ClearGroupKvData, ClearGroupKvResponses, ClearGroupServiceBotResponses, ClearProfileCacheData, ClearProfileCacheResponses, ClientOptions, CreateBlueprintData, CreateBlueprintFolderData, CreateBlueprintFolderResponses, CreateBlueprintResponses, CreateGroupLlmUpstreamData, CreateGroupLlmUpstreamResponses, CreateLlmUpstreamData, CreateLlmUpstreamPresetData, CreateLlmUpstreamPresetResponses, CreateLlmUpstreamResponses, CreateLlmUpstreamTemplateData, CreateLlmUpstreamTemplateResponses, CreateLoginRequestResponses, CreateRecordExportData, CreateRecordExportResponses, DeleteAllSessionsResponses, DeleteBlueprintFolderResponses, DeleteBlueprintResponses, DeleteExecutionRecordsData, DeleteExecutionRecordsResponses, DeleteGroupLlmUpstreamResponses, DeleteGroupRetentionCapResponses, DeleteLlmUpstreamGroupQuotaResponses, DeleteLlmUpstreamKeyResponses, DeleteLlmUpstreamPresetResponses, DeleteLlmUpstreamResponses, DeleteLlmUpstreamTemplateResponses, DeleteMyBotResponses, DeleteRecordExportResponses, DeleteSessionResponses, DownloadRecordExportResponses, EditGroupKvData, EditGroupKvResponses, EnableSendNodesData, EnableSendNodesResponses, ExportBlueprintFolderResponses, ExportBlueprintResponses, FindExecutionRecordByTraceResponses, GetAccessModeResponses, GetBlueprintOptionsResponses, GetBlueprintResponses, GetBlueprintSettingsResponses, GetBlueprintTraceResponses, GetBlueprintVersionResponses, GetBotLeaderResponses, GetBotRegistrantResponses, GetBotSettingsResponses, GetBotStatusResponses, GetExecutionRecordResponses, GetGrantDefaultsResponses, GetGroupGrantsResponses, GetGroupImageResponses, GetGroupKvEntryResponses, GetGroupKvLimitsResponses, GetGroupKvResponses, GetGroupKvSettingsResponses, GetGroupLookupBudgetResponses, GetGroupResponses, GetGroupRetentionResponses, GetGroupServiceBotResponses, GetGroupUsageResponses, GetInstanceBotGrantResponses, GetLlmUpstreamResponses, GetLlmUpstreamSettingsResponses, GetLookupBudgetDefaultsResponses, GetMeResponses, GetMyBotImpactResponses, GetMyBotResponses, GetProfileCacheResponses, GetRecordExportSettingsResponses, GetRetentionSettingsResponses, GetRootUsageResponses, ListActionFailuresResponses, ListActionLogsResponses, ListAdmissionRequestsResponses, ListAllGroupsResponses, ListAllowlistResponses, ListBlueprintsResponses, ListBlueprintTracesResponses, ListBlueprintVersionsResponses, ListExecutionRecordsResponses, ListFailedTracesResponses, ListGroupKvBusyFailuresResponses, ListGroupKvEntriesResponses, ListGroupKvMembersResponses, ListGroupLlmUpstreamQuotasResponses, ListGroupLlmUpstreamsResponses, ListLlmUpstreamGroupQuotasResponses, ListLlmUpstreamsResponses, ListLlmUpstreamTemplatesResponses, ListMyBotsResponses, ListMyGroupsResponses, ListQuotaFailuresResponses, ListRecordExportsResponses, ListSessionsResponses, ListUserBotsResponses, LogoutResponses, PollLoginRequestResponses, PreviewAccessModeResponses, PreviewAllBlueprintGcResponses, PreviewBlueprintGcResponses, PreviewRecordExportData, PreviewRecordExportResponses, RefreshGroupInfoResponses, RejectAdmissionRequestResponses, RemoveAllowlistEntryResponses, RestoreAdmissionRequestResponses, RetryMyBotResponses, RunAllBlueprintGcResponses, RunBlueprintDryRunData, RunBlueprintDryRunResponses, RunBlueprintGcResponses, SaveBlueprintVersionData, SaveBlueprintVersionResponses, SetAccessModeData, SetAccessModeResponses, SetBlueprintLayoutData, SetBlueprintLayoutResponses, SetBlueprintSettingsData, SetBlueprintSettingsResponses, SetBotRegistrantData, SetBotRegistrantResponses, SetBotSettingsData, SetBotSettingsResponses, SetGrantDefaultsData, SetGrantDefaultsResponses, SetGroupGrantsData, SetGroupGrantsResponses, SetGroupKvLimitsData, SetGroupKvLimitsResponses, SetGroupKvSettingsData, SetGroupKvSettingsResponses, SetGroupLimitsData, SetGroupLimitsResponses, SetGroupLookupBudgetData, SetGroupLookupBudgetResponses, SetGroupRetentionCapData, SetGroupRetentionCapResponses, SetGroupRetentionData, SetGroupRetentionResponses, SetGroupServiceBotData, SetGroupServiceBotResponses, SetGroupSettingsData, SetGroupSettingsResponses, SetInstanceBotGrantData, SetInstanceBotGrantResponses, SetLlmUpstreamDelegationData, SetLlmUpstreamDelegationResponses, SetLlmUpstreamGroupQuotaData, SetLlmUpstreamGroupQuotaResponses, SetLlmUpstreamSettingsData, SetLlmUpstreamSettingsResponses, SetLookupBudgetDefaultsData, SetLookupBudgetDefaultsResponses, SetMyBotGrantData, SetMyBotGrantResponses, SetProfileCacheData, SetProfileCacheResponses, SetRecordExportDelegationData, SetRecordExportDelegationResponses, SetRecordExportSettingsData, SetRecordExportSettingsResponses, SetRetentionSettingsData, SetRetentionSettingsResponses, SetSendNodesDelegationData, SetSendNodesDelegationResponses, SetServiceBotDelegationData, SetServiceBotDelegationResponses, SetUserBotDisabledData, SetUserBotDisabledResponses, TestGroupLlmUpstreamResponses, TestLlmUpstreamResponses, TestLlmUpstreamTemplateResponses, UnbindMyBotData, UnbindMyBotResponses, UpdateBlueprintData, UpdateBlueprintFolderData, UpdateBlueprintFolderResponses, UpdateBlueprintResponses, UpdateGroupLlmUpstreamData, UpdateGroupLlmUpstreamResponses, UpdateLlmUpstreamData, UpdateLlmUpstreamPresetData, UpdateLlmUpstreamPresetResponses, UpdateLlmUpstreamResponses, UpdateLlmUpstreamTemplateData, UpdateLlmUpstreamTemplateResponses } from './types.gen';
+import type { AddAllowlistEntryData, AddAllowlistEntryResponses, ApproveAdmissionRequestResponses, CancelRecordExportResponses, CheckBlueprintSetData, CheckBlueprintSetResponses, ClearBlueprintTracesResponses, ClearGroupKvData, ClearGroupKvResponses, ClearGroupServiceBotResponses, ClearProfileCacheData, ClearProfileCacheResponses, ClientOptions, CommitBlueprintsData, CommitBlueprintsResponses, CreateGroupLlmUpstreamData, CreateGroupLlmUpstreamResponses, CreateLlmUpstreamData, CreateLlmUpstreamPresetData, CreateLlmUpstreamPresetResponses, CreateLlmUpstreamResponses, CreateLlmUpstreamTemplateData, CreateLlmUpstreamTemplateResponses, CreateLoginRequestResponses, CreateRecordExportData, CreateRecordExportResponses, DeleteAllSessionsResponses, DeleteExecutionRecordsData, DeleteExecutionRecordsResponses, DeleteGroupLlmUpstreamResponses, DeleteGroupRetentionCapResponses, DeleteLlmUpstreamGroupQuotaResponses, DeleteLlmUpstreamKeyResponses, DeleteLlmUpstreamPresetResponses, DeleteLlmUpstreamResponses, DeleteLlmUpstreamTemplateResponses, DeleteMyBotResponses, DeleteRecordExportResponses, DeleteSessionResponses, DownloadRecordExportResponses, EditGroupKvData, EditGroupKvResponses, FindExecutionRecordByTraceResponses, GetAccessModeResponses, GetBlueprintCommitResponses, GetBlueprintOptionsResponses, GetBlueprintSettingsResponses, GetBlueprintTraceResponses, GetBotLeaderResponses, GetBotRegistrantResponses, GetBotSettingsResponses, GetBotStatusResponses, GetExecutionRecordResponses, GetGrantDefaultsResponses, GetGroupGrantsResponses, GetGroupImageResponses, GetGroupKvEntryResponses, GetGroupKvLimitsResponses, GetGroupKvResponses, GetGroupKvSettingsResponses, GetGroupLookupBudgetResponses, GetGroupResponses, GetGroupRetentionResponses, GetGroupServiceBotResponses, GetGroupUsageResponses, GetInstanceBotGrantResponses, GetLlmUpstreamResponses, GetLlmUpstreamSettingsResponses, GetLookupBudgetDefaultsResponses, GetMeResponses, GetMyBotImpactResponses, GetMyBotResponses, GetProfileCacheResponses, GetRecordExportSettingsResponses, GetRetentionSettingsResponses, GetRootUsageResponses, ListActionFailuresResponses, ListActionLogsResponses, ListAdmissionRequestsResponses, ListAllGroupsResponses, ListAllowlistResponses, ListBlueprintsResponses, ListBlueprintTracesResponses, ListExecutionRecordsResponses, ListFailedTracesResponses, ListGroupKvBusyFailuresResponses, ListGroupKvEntriesResponses, ListGroupKvMembersResponses, ListGroupLlmUpstreamQuotasResponses, ListGroupLlmUpstreamsResponses, ListLlmUpstreamGroupQuotasResponses, ListLlmUpstreamsResponses, ListLlmUpstreamTemplatesResponses, ListMyBotsResponses, ListMyGroupsResponses, ListQuotaFailuresResponses, ListRecordExportsResponses, ListSessionsResponses, ListUserBotsResponses, LogoutResponses, PollLoginRequestResponses, PreviewAccessModeResponses, PreviewAllBlueprintGcResponses, PreviewBlueprintGcResponses, PreviewRecordExportData, PreviewRecordExportResponses, RefreshGroupInfoResponses, RejectAdmissionRequestResponses, RemoveAllowlistEntryResponses, RestoreAdmissionRequestResponses, RetryMyBotResponses, RunAllBlueprintGcResponses, RunBlueprintDryRunData, RunBlueprintDryRunResponses, RunBlueprintGcResponses, SetAccessModeData, SetAccessModeResponses, SetBlueprintSettingsData, SetBlueprintSettingsResponses, SetBotRegistrantData, SetBotRegistrantResponses, SetBotSettingsData, SetBotSettingsResponses, SetGrantDefaultsData, SetGrantDefaultsResponses, SetGroupGrantsData, SetGroupGrantsResponses, SetGroupKvLimitsData, SetGroupKvLimitsResponses, SetGroupKvSettingsData, SetGroupKvSettingsResponses, SetGroupLimitsData, SetGroupLimitsResponses, SetGroupLookupBudgetData, SetGroupLookupBudgetResponses, SetGroupRetentionCapData, SetGroupRetentionCapResponses, SetGroupRetentionData, SetGroupRetentionResponses, SetGroupServiceBotData, SetGroupServiceBotResponses, SetGroupSettingsData, SetGroupSettingsResponses, SetInstanceBotGrantData, SetInstanceBotGrantResponses, SetLlmUpstreamDelegationData, SetLlmUpstreamDelegationResponses, SetLlmUpstreamGroupQuotaData, SetLlmUpstreamGroupQuotaResponses, SetLlmUpstreamSettingsData, SetLlmUpstreamSettingsResponses, SetLookupBudgetDefaultsData, SetLookupBudgetDefaultsResponses, SetMyBotGrantData, SetMyBotGrantResponses, SetProfileCacheData, SetProfileCacheResponses, SetRecordExportDelegationData, SetRecordExportDelegationResponses, SetRecordExportSettingsData, SetRecordExportSettingsResponses, SetRetentionSettingsData, SetRetentionSettingsResponses, SetServiceBotDelegationData, SetServiceBotDelegationResponses, SetUserBotDisabledData, SetUserBotDisabledResponses, TestGroupLlmUpstreamResponses, TestLlmUpstreamResponses, TestLlmUpstreamTemplateResponses, UnbindMyBotData, UnbindMyBotResponses, UpdateBlueprintData, UpdateBlueprintResponses, UpdateGroupLlmUpstreamData, UpdateGroupLlmUpstreamResponses, UpdateLlmUpstreamData, UpdateLlmUpstreamPresetData, UpdateLlmUpstreamPresetResponses, UpdateLlmUpstreamResponses, UpdateLlmUpstreamTemplateData, UpdateLlmUpstreamTemplateResponses } from './types.gen';
 
 export type RequestHandlerOptions = RequestHandlerOptions2 & {
     baseUrl?: ClientOptions['baseUrl'];
@@ -210,20 +210,20 @@ export function handleListActionLogs(response?: HandleListActionLogsResponse | H
     }, options);
 }
 
-export type HandleCheckBlueprintGraphResponse = {
-    body: CheckBlueprintGraphResponses[200];
+export type HandleCheckBlueprintSetResponse = {
+    body: CheckBlueprintSetResponses[200];
     status?: 200;
 };
 
 /**
  * Handler for the `POST /api/groups/{group_id}/blueprint-check` operation.
  */
-export function handleCheckBlueprintGraph(response?: HandleCheckBlueprintGraphResponse | HttpResponseResolver<{
+export function handleCheckBlueprintSet(response?: HandleCheckBlueprintSetResponse | HttpResponseResolver<{
     group_id: string;
-}, CheckBlueprintGraphData['body']>, options?: RequestHandlerOptions): HttpHandler {
+}, CheckBlueprintSetData['body']>, options?: RequestHandlerOptions): HttpHandler {
     return http.post<{
         group_id: string;
-    }, CheckBlueprintGraphData['body']>(`${options?.baseUrl ?? '*'}/api/groups/:group_id/blueprint-check`, info => {
+    }, CheckBlueprintSetData['body']>(`${options?.baseUrl ?? '*'}/api/groups/:group_id/blueprint-check`, info => {
         if (typeof response === 'function') {
             return response(info);
         }
@@ -241,86 +241,27 @@ export function handleCheckBlueprintGraph(response?: HandleCheckBlueprintGraphRe
     }, options);
 }
 
-export type HandleCreateBlueprintFolderResponse = {
-    body: CreateBlueprintFolderResponses[201];
-    status?: 201;
-};
-
-/**
- * Handler for the `POST /api/groups/{group_id}/blueprint-folders` operation.
- */
-export function handleCreateBlueprintFolder(response?: HandleCreateBlueprintFolderResponse | HttpResponseResolver<{
-    group_id: string;
-}, CreateBlueprintFolderData['body']>, options?: RequestHandlerOptions): HttpHandler {
-    return http.post<{
-        group_id: string;
-    }, CreateBlueprintFolderData['body']>(`${options?.baseUrl ?? '*'}/api/groups/:group_id/blueprint-folders`, info => {
-        if (typeof response === 'function') {
-            return response(info);
-        }
-        const body = response?.body;
-        if (body !== undefined) {
-            return HttpResponse.json(body, { status: response?.status ?? 201 });
-        }
-        if (options?.responseFallback === 'passthrough') {
-            return;
-        }
-        return new Response('Not Implemented', {
-            status: 501,
-            statusText: 'Not Implemented'
-        });
-    }, options);
-}
-
-export type HandleDeleteBlueprintFolderResponse = {
-    body: DeleteBlueprintFolderResponses[204];
-    status?: 204;
-};
-
-/**
- * Handler for the `DELETE /api/groups/{group_id}/blueprint-folders/{folder_id}` operation.
- */
-export function handleDeleteBlueprintFolder(response?: HandleDeleteBlueprintFolderResponse | HttpResponseResolver<{
-    group_id: string;
-    folder_id: string;
-}, never>, options?: RequestHandlerOptions): HttpHandler {
-    return http.delete<{
-        group_id: string;
-        folder_id: string;
-    }, never>(`${options?.baseUrl ?? '*'}/api/groups/:group_id/blueprint-folders/:folder_id`, info => {
-        if (typeof response === 'function') {
-            return response(info);
-        }
-        const body = response?.body;
-        if (body !== undefined) {
-            return new HttpResponse(body, { status: response?.status ?? 204 });
-        }
-        if (options?.responseFallback === 'passthrough') {
-            return;
-        }
-        return new Response('Not Implemented', {
-            status: 501,
-            statusText: 'Not Implemented'
-        });
-    }, options);
-}
-
-export type HandleUpdateBlueprintFolderResponse = {
-    body: UpdateBlueprintFolderResponses[200];
+export type HandleCommitBlueprintsResponse = {
+    body: CommitBlueprintsResponses[200];
     status?: 200;
 };
 
+type ToResponseUnion<T> = {
+    [K in Extract<keyof T, number>]: {
+        status: K;
+        body: T[K];
+    };
+}[Extract<keyof T, number>];
+
 /**
- * Handler for the `PATCH /api/groups/{group_id}/blueprint-folders/{folder_id}` operation.
+ * Handler for the `POST /api/groups/{group_id}/blueprint-commits` operation.
  */
-export function handleUpdateBlueprintFolder(response?: HandleUpdateBlueprintFolderResponse | HttpResponseResolver<{
+export function handleCommitBlueprints(response?: HandleCommitBlueprintsResponse | ToResponseUnion<CommitBlueprintsResponses> | HttpResponseResolver<{
     group_id: string;
-    folder_id: string;
-}, UpdateBlueprintFolderData['body']>, options?: RequestHandlerOptions): HttpHandler {
-    return http.patch<{
+}, CommitBlueprintsData['body']>, options?: RequestHandlerOptions): HttpHandler {
+    return http.post<{
         group_id: string;
-        folder_id: string;
-    }, UpdateBlueprintFolderData['body']>(`${options?.baseUrl ?? '*'}/api/groups/:group_id/blueprint-folders/:folder_id`, info => {
+    }, CommitBlueprintsData['body']>(`${options?.baseUrl ?? '*'}/api/groups/:group_id/blueprint-commits`, info => {
         if (typeof response === 'function') {
             return response(info);
         }
@@ -338,22 +279,53 @@ export function handleUpdateBlueprintFolder(response?: HandleUpdateBlueprintFold
     }, options);
 }
 
-export type HandleExportBlueprintFolderResponse = {
-    body: ExportBlueprintFolderResponses[200];
+export type HandleGetBlueprintCommitResponse = {
+    body: GetBlueprintCommitResponses[200];
     status?: 200;
 };
 
 /**
- * Handler for the `GET /api/groups/{group_id}/blueprint-folders/{folder_id}/file` operation.
+ * Handler for the `GET /api/groups/{group_id}/blueprint-commits/{commit_id}` operation.
  */
-export function handleExportBlueprintFolder(response?: HandleExportBlueprintFolderResponse | HttpResponseResolver<{
+export function handleGetBlueprintCommit(response?: HandleGetBlueprintCommitResponse | HttpResponseResolver<{
     group_id: string;
-    folder_id: string;
+    commit_id: string;
 }, never>, options?: RequestHandlerOptions): HttpHandler {
     return http.get<{
         group_id: string;
-        folder_id: string;
-    }, never>(`${options?.baseUrl ?? '*'}/api/groups/:group_id/blueprint-folders/:folder_id/file`, info => {
+        commit_id: string;
+    }, never>(`${options?.baseUrl ?? '*'}/api/groups/:group_id/blueprint-commits/:commit_id`, info => {
+        if (typeof response === 'function') {
+            return response(info);
+        }
+        const body = response?.body;
+        if (body !== undefined) {
+            return HttpResponse.json(body, { status: response?.status ?? 200 });
+        }
+        if (options?.responseFallback === 'passthrough') {
+            return;
+        }
+        return new Response('Not Implemented', {
+            status: 501,
+            statusText: 'Not Implemented'
+        });
+    }, options);
+}
+
+export type HandleRunBlueprintDryRunResponse = {
+    body: RunBlueprintDryRunResponses[200];
+    status?: 200;
+};
+
+/**
+ * Handler for the `POST /api/groups/{group_id}/blueprint-dry-run` operation.
+ */
+export function handleRunBlueprintDryRun(response?: HandleRunBlueprintDryRunResponse | HttpResponseResolver<{
+    group_id: string;
+}, RunBlueprintDryRunData['body']>, options?: RequestHandlerOptions): HttpHandler {
+    return http.post<{
+        group_id: string;
+    }, RunBlueprintDryRunData['body']>(`${options?.baseUrl ?? '*'}/api/groups/:group_id/blueprint-dry-run`, info => {
         if (typeof response === 'function') {
             return response(info);
         }
@@ -433,37 +405,6 @@ export function handleRunBlueprintGc(response?: HandleRunBlueprintGcResponse | H
     }, options);
 }
 
-export type HandleSetBlueprintLayoutResponse = {
-    body: SetBlueprintLayoutResponses[200];
-    status?: 200;
-};
-
-/**
- * Handler for the `PUT /api/groups/{group_id}/blueprint-layout` operation.
- */
-export function handleSetBlueprintLayout(response?: HandleSetBlueprintLayoutResponse | HttpResponseResolver<{
-    group_id: string;
-}, SetBlueprintLayoutData['body']>, options?: RequestHandlerOptions): HttpHandler {
-    return http.put<{
-        group_id: string;
-    }, SetBlueprintLayoutData['body']>(`${options?.baseUrl ?? '*'}/api/groups/:group_id/blueprint-layout`, info => {
-        if (typeof response === 'function') {
-            return response(info);
-        }
-        const body = response?.body;
-        if (body !== undefined) {
-            return HttpResponse.json(body, { status: response?.status ?? 200 });
-        }
-        if (options?.responseFallback === 'passthrough') {
-            return;
-        }
-        return new Response('Not Implemented', {
-            status: 501,
-            statusText: 'Not Implemented'
-        });
-    }, options);
-}
-
 export type HandleGetBlueprintOptionsResponse = {
     body: GetBlueprintOptionsResponses[200];
     status?: 200;
@@ -526,103 +467,6 @@ export function handleListBlueprints(response?: HandleListBlueprintsResponse | H
     }, options);
 }
 
-export type HandleCreateBlueprintResponse = {
-    body: CreateBlueprintResponses[201];
-    status?: 201;
-};
-
-/**
- * Handler for the `POST /api/groups/{group_id}/blueprints` operation.
- */
-export function handleCreateBlueprint(response?: HandleCreateBlueprintResponse | HttpResponseResolver<{
-    group_id: string;
-}, CreateBlueprintData['body']>, options?: RequestHandlerOptions): HttpHandler {
-    return http.post<{
-        group_id: string;
-    }, CreateBlueprintData['body']>(`${options?.baseUrl ?? '*'}/api/groups/:group_id/blueprints`, info => {
-        if (typeof response === 'function') {
-            return response(info);
-        }
-        const body = response?.body;
-        if (body !== undefined) {
-            return HttpResponse.json(body, { status: response?.status ?? 201 });
-        }
-        if (options?.responseFallback === 'passthrough') {
-            return;
-        }
-        return new Response('Not Implemented', {
-            status: 501,
-            statusText: 'Not Implemented'
-        });
-    }, options);
-}
-
-export type HandleDeleteBlueprintResponse = {
-    body: DeleteBlueprintResponses[204];
-    status?: 204;
-};
-
-/**
- * Handler for the `DELETE /api/groups/{group_id}/blueprints/{blueprint_id}` operation.
- */
-export function handleDeleteBlueprint(response?: HandleDeleteBlueprintResponse | HttpResponseResolver<{
-    group_id: string;
-    blueprint_id: string;
-}, never>, options?: RequestHandlerOptions): HttpHandler {
-    return http.delete<{
-        group_id: string;
-        blueprint_id: string;
-    }, never>(`${options?.baseUrl ?? '*'}/api/groups/:group_id/blueprints/:blueprint_id`, info => {
-        if (typeof response === 'function') {
-            return response(info);
-        }
-        const body = response?.body;
-        if (body !== undefined) {
-            return new HttpResponse(body, { status: response?.status ?? 204 });
-        }
-        if (options?.responseFallback === 'passthrough') {
-            return;
-        }
-        return new Response('Not Implemented', {
-            status: 501,
-            statusText: 'Not Implemented'
-        });
-    }, options);
-}
-
-export type HandleGetBlueprintResponse = {
-    body: GetBlueprintResponses[200];
-    status?: 200;
-};
-
-/**
- * Handler for the `GET /api/groups/{group_id}/blueprints/{blueprint_id}` operation.
- */
-export function handleGetBlueprint(response?: HandleGetBlueprintResponse | HttpResponseResolver<{
-    group_id: string;
-    blueprint_id: string;
-}, never>, options?: RequestHandlerOptions): HttpHandler {
-    return http.get<{
-        group_id: string;
-        blueprint_id: string;
-    }, never>(`${options?.baseUrl ?? '*'}/api/groups/:group_id/blueprints/:blueprint_id`, info => {
-        if (typeof response === 'function') {
-            return response(info);
-        }
-        const body = response?.body;
-        if (body !== undefined) {
-            return HttpResponse.json(body, { status: response?.status ?? 200 });
-        }
-        if (options?.responseFallback === 'passthrough') {
-            return;
-        }
-        return new Response('Not Implemented', {
-            status: 501,
-            statusText: 'Not Implemented'
-        });
-    }, options);
-}
-
 export type HandleUpdateBlueprintResponse = {
     body: UpdateBlueprintResponses[200];
     status?: 200;
@@ -645,105 +489,6 @@ export function handleUpdateBlueprint(response?: HandleUpdateBlueprintResponse |
         const body = response?.body;
         if (body !== undefined) {
             return HttpResponse.json(body, { status: response?.status ?? 200 });
-        }
-        if (options?.responseFallback === 'passthrough') {
-            return;
-        }
-        return new Response('Not Implemented', {
-            status: 501,
-            statusText: 'Not Implemented'
-        });
-    }, options);
-}
-
-export type HandleRunBlueprintDryRunResponse = {
-    body: RunBlueprintDryRunResponses[200];
-    status?: 200;
-};
-
-/**
- * Handler for the `POST /api/groups/{group_id}/blueprints/{blueprint_id}/dry-run` operation.
- */
-export function handleRunBlueprintDryRun(response?: HandleRunBlueprintDryRunResponse | HttpResponseResolver<{
-    group_id: string;
-    blueprint_id: string;
-}, RunBlueprintDryRunData['body']>, options?: RequestHandlerOptions): HttpHandler {
-    return http.post<{
-        group_id: string;
-        blueprint_id: string;
-    }, RunBlueprintDryRunData['body']>(`${options?.baseUrl ?? '*'}/api/groups/:group_id/blueprints/:blueprint_id/dry-run`, info => {
-        if (typeof response === 'function') {
-            return response(info);
-        }
-        const body = response?.body;
-        if (body !== undefined) {
-            return HttpResponse.json(body, { status: response?.status ?? 200 });
-        }
-        if (options?.responseFallback === 'passthrough') {
-            return;
-        }
-        return new Response('Not Implemented', {
-            status: 501,
-            statusText: 'Not Implemented'
-        });
-    }, options);
-}
-
-export type HandleExportBlueprintResponse = {
-    body: ExportBlueprintResponses[200];
-    status?: 200;
-};
-
-/**
- * Handler for the `GET /api/groups/{group_id}/blueprints/{blueprint_id}/file` operation.
- */
-export function handleExportBlueprint(response?: HandleExportBlueprintResponse | HttpResponseResolver<{
-    group_id: string;
-    blueprint_id: string;
-}, never>, options?: RequestHandlerOptions): HttpHandler {
-    return http.get<{
-        group_id: string;
-        blueprint_id: string;
-    }, never>(`${options?.baseUrl ?? '*'}/api/groups/:group_id/blueprints/:blueprint_id/file`, info => {
-        if (typeof response === 'function') {
-            return response(info);
-        }
-        const body = response?.body;
-        if (body !== undefined) {
-            return HttpResponse.json(body, { status: response?.status ?? 200 });
-        }
-        if (options?.responseFallback === 'passthrough') {
-            return;
-        }
-        return new Response('Not Implemented', {
-            status: 501,
-            statusText: 'Not Implemented'
-        });
-    }, options);
-}
-
-export type HandleEnableSendNodesResponse = {
-    body: EnableSendNodesResponses[201];
-    status?: 201;
-};
-
-/**
- * Handler for the `POST /api/groups/{group_id}/blueprints/{blueprint_id}/send-nodes/enable` operation.
- */
-export function handleEnableSendNodes(response?: HandleEnableSendNodesResponse | HttpResponseResolver<{
-    group_id: string;
-    blueprint_id: string;
-}, EnableSendNodesData['body']>, options?: RequestHandlerOptions): HttpHandler {
-    return http.post<{
-        group_id: string;
-        blueprint_id: string;
-    }, EnableSendNodesData['body']>(`${options?.baseUrl ?? '*'}/api/groups/:group_id/blueprints/:blueprint_id/send-nodes/enable`, info => {
-        if (typeof response === 'function') {
-            return response(info);
-        }
-        const body = response?.body;
-        if (body !== undefined) {
-            return HttpResponse.json(body, { status: response?.status ?? 201 });
         }
         if (options?.responseFallback === 'passthrough') {
             return;
@@ -839,107 +584,6 @@ export function handleGetBlueprintTrace(response?: HandleGetBlueprintTraceRespon
         blueprint_id: string;
         trace_id: string;
     }, never>(`${options?.baseUrl ?? '*'}/api/groups/:group_id/blueprints/:blueprint_id/traces/:trace_id`, info => {
-        if (typeof response === 'function') {
-            return response(info);
-        }
-        const body = response?.body;
-        if (body !== undefined) {
-            return HttpResponse.json(body, { status: response?.status ?? 200 });
-        }
-        if (options?.responseFallback === 'passthrough') {
-            return;
-        }
-        return new Response('Not Implemented', {
-            status: 501,
-            statusText: 'Not Implemented'
-        });
-    }, options);
-}
-
-export type HandleListBlueprintVersionsResponse = {
-    body: ListBlueprintVersionsResponses[200];
-    status?: 200;
-};
-
-/**
- * Handler for the `GET /api/groups/{group_id}/blueprints/{blueprint_id}/versions` operation.
- */
-export function handleListBlueprintVersions(response?: HandleListBlueprintVersionsResponse | HttpResponseResolver<{
-    group_id: string;
-    blueprint_id: string;
-}, never>, options?: RequestHandlerOptions): HttpHandler {
-    return http.get<{
-        group_id: string;
-        blueprint_id: string;
-    }, never>(`${options?.baseUrl ?? '*'}/api/groups/:group_id/blueprints/:blueprint_id/versions`, info => {
-        if (typeof response === 'function') {
-            return response(info);
-        }
-        const body = response?.body;
-        if (body !== undefined) {
-            return HttpResponse.json(body, { status: response?.status ?? 200 });
-        }
-        if (options?.responseFallback === 'passthrough') {
-            return;
-        }
-        return new Response('Not Implemented', {
-            status: 501,
-            statusText: 'Not Implemented'
-        });
-    }, options);
-}
-
-export type HandleSaveBlueprintVersionResponse = {
-    body: SaveBlueprintVersionResponses[201];
-    status?: 201;
-};
-
-/**
- * Handler for the `POST /api/groups/{group_id}/blueprints/{blueprint_id}/versions` operation.
- */
-export function handleSaveBlueprintVersion(response?: HandleSaveBlueprintVersionResponse | HttpResponseResolver<{
-    group_id: string;
-    blueprint_id: string;
-}, SaveBlueprintVersionData['body']>, options?: RequestHandlerOptions): HttpHandler {
-    return http.post<{
-        group_id: string;
-        blueprint_id: string;
-    }, SaveBlueprintVersionData['body']>(`${options?.baseUrl ?? '*'}/api/groups/:group_id/blueprints/:blueprint_id/versions`, info => {
-        if (typeof response === 'function') {
-            return response(info);
-        }
-        const body = response?.body;
-        if (body !== undefined) {
-            return HttpResponse.json(body, { status: response?.status ?? 201 });
-        }
-        if (options?.responseFallback === 'passthrough') {
-            return;
-        }
-        return new Response('Not Implemented', {
-            status: 501,
-            statusText: 'Not Implemented'
-        });
-    }, options);
-}
-
-export type HandleGetBlueprintVersionResponse = {
-    body: GetBlueprintVersionResponses[200];
-    status?: 200;
-};
-
-/**
- * Handler for the `GET /api/groups/{group_id}/blueprints/{blueprint_id}/versions/{version}` operation.
- */
-export function handleGetBlueprintVersion(response?: HandleGetBlueprintVersionResponse | HttpResponseResolver<{
-    group_id: string;
-    blueprint_id: string;
-    version: string;
-}, never>, options?: RequestHandlerOptions): HttpHandler {
-    return http.get<{
-        group_id: string;
-        blueprint_id: string;
-        version: string;
-    }, never>(`${options?.baseUrl ?? '*'}/api/groups/:group_id/blueprints/:blueprint_id/versions/:version`, info => {
         if (typeof response === 'function') {
             return response(info);
         }
@@ -1888,37 +1532,6 @@ export function handleSetGroupRetention(response?: HandleSetGroupRetentionRespon
     return http.put<{
         group_id: string;
     }, SetGroupRetentionData['body']>(`${options?.baseUrl ?? '*'}/api/groups/:group_id/retention`, info => {
-        if (typeof response === 'function') {
-            return response(info);
-        }
-        const body = response?.body;
-        if (body !== undefined) {
-            return HttpResponse.json(body, { status: response?.status ?? 200 });
-        }
-        if (options?.responseFallback === 'passthrough') {
-            return;
-        }
-        return new Response('Not Implemented', {
-            status: 501,
-            statusText: 'Not Implemented'
-        });
-    }, options);
-}
-
-export type HandleSetSendNodesDelegationResponse = {
-    body: SetSendNodesDelegationResponses[200];
-    status?: 200;
-};
-
-/**
- * Handler for the `PUT /api/groups/{group_id}/send-nodes-delegation` operation.
- */
-export function handleSetSendNodesDelegation(response?: HandleSetSendNodesDelegationResponse | HttpResponseResolver<{
-    group_id: string;
-}, SetSendNodesDelegationData['body']>, options?: RequestHandlerOptions): HttpHandler {
-    return http.put<{
-        group_id: string;
-    }, SetSendNodesDelegationData['body']>(`${options?.baseUrl ?? '*'}/api/groups/:group_id/send-nodes-delegation`, info => {
         if (typeof response === 'function') {
             return response(info);
         }
@@ -4482,23 +4095,19 @@ export type MswHandlerFactories = {
     /**
      * Handler for the `POST /api/groups/{group_id}/blueprint-check` operation.
      */
-    checkBlueprintGraph: typeof handleCheckBlueprintGraph;
+    checkBlueprintSet: typeof handleCheckBlueprintSet;
     /**
-     * Handler for the `POST /api/groups/{group_id}/blueprint-folders` operation.
+     * Handler for the `POST /api/groups/{group_id}/blueprint-commits` operation.
      */
-    createBlueprintFolder: typeof handleCreateBlueprintFolder;
+    commitBlueprints: typeof handleCommitBlueprints;
     /**
-     * Handler for the `DELETE /api/groups/{group_id}/blueprint-folders/{folder_id}` operation.
+     * Handler for the `GET /api/groups/{group_id}/blueprint-commits/{commit_id}` operation.
      */
-    deleteBlueprintFolder: typeof handleDeleteBlueprintFolder;
+    getBlueprintCommit: typeof handleGetBlueprintCommit;
     /**
-     * Handler for the `PATCH /api/groups/{group_id}/blueprint-folders/{folder_id}` operation.
+     * Handler for the `POST /api/groups/{group_id}/blueprint-dry-run` operation.
      */
-    updateBlueprintFolder: typeof handleUpdateBlueprintFolder;
-    /**
-     * Handler for the `GET /api/groups/{group_id}/blueprint-folders/{folder_id}/file` operation.
-     */
-    exportBlueprintFolder: typeof handleExportBlueprintFolder;
+    runBlueprintDryRun: typeof handleRunBlueprintDryRun;
     /**
      * Handler for the `GET /api/groups/{group_id}/blueprint-gc` operation.
      */
@@ -4508,10 +4117,6 @@ export type MswHandlerFactories = {
      */
     runBlueprintGc: typeof handleRunBlueprintGc;
     /**
-     * Handler for the `PUT /api/groups/{group_id}/blueprint-layout` operation.
-     */
-    setBlueprintLayout: typeof handleSetBlueprintLayout;
-    /**
      * Handler for the `GET /api/groups/{group_id}/blueprint-options` operation.
      */
     getBlueprintOptions: typeof handleGetBlueprintOptions;
@@ -4520,33 +4125,9 @@ export type MswHandlerFactories = {
      */
     listBlueprints: typeof handleListBlueprints;
     /**
-     * Handler for the `POST /api/groups/{group_id}/blueprints` operation.
-     */
-    createBlueprint: typeof handleCreateBlueprint;
-    /**
-     * Handler for the `DELETE /api/groups/{group_id}/blueprints/{blueprint_id}` operation.
-     */
-    deleteBlueprint: typeof handleDeleteBlueprint;
-    /**
-     * Handler for the `GET /api/groups/{group_id}/blueprints/{blueprint_id}` operation.
-     */
-    getBlueprint: typeof handleGetBlueprint;
-    /**
      * Handler for the `PATCH /api/groups/{group_id}/blueprints/{blueprint_id}` operation.
      */
     updateBlueprint: typeof handleUpdateBlueprint;
-    /**
-     * Handler for the `POST /api/groups/{group_id}/blueprints/{blueprint_id}/dry-run` operation.
-     */
-    runBlueprintDryRun: typeof handleRunBlueprintDryRun;
-    /**
-     * Handler for the `GET /api/groups/{group_id}/blueprints/{blueprint_id}/file` operation.
-     */
-    exportBlueprint: typeof handleExportBlueprint;
-    /**
-     * Handler for the `POST /api/groups/{group_id}/blueprints/{blueprint_id}/send-nodes/enable` operation.
-     */
-    enableSendNodes: typeof handleEnableSendNodes;
     /**
      * Handler for the `DELETE /api/groups/{group_id}/blueprints/{blueprint_id}/traces` operation.
      */
@@ -4559,18 +4140,6 @@ export type MswHandlerFactories = {
      * Handler for the `GET /api/groups/{group_id}/blueprints/{blueprint_id}/traces/{trace_id}` operation.
      */
     getBlueprintTrace: typeof handleGetBlueprintTrace;
-    /**
-     * Handler for the `GET /api/groups/{group_id}/blueprints/{blueprint_id}/versions` operation.
-     */
-    listBlueprintVersions: typeof handleListBlueprintVersions;
-    /**
-     * Handler for the `POST /api/groups/{group_id}/blueprints/{blueprint_id}/versions` operation.
-     */
-    saveBlueprintVersion: typeof handleSaveBlueprintVersion;
-    /**
-     * Handler for the `GET /api/groups/{group_id}/blueprints/{blueprint_id}/versions/{version}` operation.
-     */
-    getBlueprintVersion: typeof handleGetBlueprintVersion;
     /**
      * Handler for the `GET /api/groups/{group_id}/failed-traces` operation.
      */
@@ -4691,10 +4260,6 @@ export type MswHandlerFactories = {
      * Handler for the `PUT /api/groups/{group_id}/retention` operation.
      */
     setGroupRetention: typeof handleSetGroupRetention;
-    /**
-     * Handler for the `PUT /api/groups/{group_id}/send-nodes-delegation` operation.
-     */
-    setSendNodesDelegation: typeof handleSetSendNodesDelegation;
     /**
      * Handler for the `DELETE /api/groups/{group_id}/service-bot` operation.
      */
@@ -5063,29 +4628,18 @@ export function createMswHandlers(config: RequestHandlerOptions = {}): CreateMsw
         getGroup: wrap(handleGetGroup),
         listActionFailures: wrap(handleListActionFailures),
         listActionLogs: wrap(handleListActionLogs),
-        checkBlueprintGraph: wrap(handleCheckBlueprintGraph),
-        createBlueprintFolder: wrap(handleCreateBlueprintFolder),
-        deleteBlueprintFolder: wrap(handleDeleteBlueprintFolder),
-        updateBlueprintFolder: wrap(handleUpdateBlueprintFolder),
-        exportBlueprintFolder: wrap(handleExportBlueprintFolder),
+        checkBlueprintSet: wrap(handleCheckBlueprintSet),
+        commitBlueprints: wrap(handleCommitBlueprints),
+        getBlueprintCommit: wrap(handleGetBlueprintCommit),
+        runBlueprintDryRun: wrap(handleRunBlueprintDryRun),
         previewBlueprintGc: wrap(handlePreviewBlueprintGc),
         runBlueprintGc: wrap(handleRunBlueprintGc),
-        setBlueprintLayout: wrap(handleSetBlueprintLayout),
         getBlueprintOptions: wrap(handleGetBlueprintOptions),
         listBlueprints: wrap(handleListBlueprints),
-        createBlueprint: wrap(handleCreateBlueprint),
-        deleteBlueprint: wrap(handleDeleteBlueprint),
-        getBlueprint: wrap(handleGetBlueprint),
         updateBlueprint: wrap(handleUpdateBlueprint),
-        runBlueprintDryRun: wrap(handleRunBlueprintDryRun),
-        exportBlueprint: wrap(handleExportBlueprint),
-        enableSendNodes: wrap(handleEnableSendNodes),
         clearBlueprintTraces: wrap(handleClearBlueprintTraces),
         listBlueprintTraces: wrap(handleListBlueprintTraces),
         getBlueprintTrace: wrap(handleGetBlueprintTrace),
-        listBlueprintVersions: wrap(handleListBlueprintVersions),
-        saveBlueprintVersion: wrap(handleSaveBlueprintVersion),
-        getBlueprintVersion: wrap(handleGetBlueprintVersion),
         listFailedTraces: wrap(handleListFailedTraces),
         getGroupImage: wrap(handleGetGroupImage),
         getGroupKv: wrap(handleGetGroupKv),
@@ -5116,7 +4670,6 @@ export function createMswHandlers(config: RequestHandlerOptions = {}): CreateMsw
         refreshGroupInfo: wrap(handleRefreshGroupInfo),
         getGroupRetention: wrap(handleGetGroupRetention),
         setGroupRetention: wrap(handleSetGroupRetention),
-        setSendNodesDelegation: wrap(handleSetSendNodesDelegation),
         clearGroupServiceBot: wrap(handleClearGroupServiceBot),
         getGroupServiceBot: wrap(handleGetGroupServiceBot),
         setGroupServiceBot: wrap(handleSetGroupServiceBot),
@@ -5214,21 +4767,14 @@ export function createMswHandlers(config: RequestHandlerOptions = {}): CreateMsw
         }
         const overrides = options.pick ?? {};
         return [
-            invoke(pick.enableSendNodes, overrides.enableSendNodes),
             invoke(pick.getBlueprintTrace, overrides.getBlueprintTrace),
-            invoke(pick.getBlueprintVersion, overrides.getBlueprintVersion),
             invoke(pick.deleteLlmUpstreamGroupQuota, overrides.deleteLlmUpstreamGroupQuota),
             invoke(pick.setLlmUpstreamGroupQuota, overrides.setLlmUpstreamGroupQuota),
             invoke(pick.deleteLlmUpstreamPreset, overrides.deleteLlmUpstreamPreset),
             invoke(pick.updateLlmUpstreamPreset, overrides.updateLlmUpstreamPreset),
             invoke(pick.findExecutionRecordByTrace, overrides.findExecutionRecordByTrace),
-            invoke(pick.exportBlueprintFolder, overrides.exportBlueprintFolder),
-            invoke(pick.runBlueprintDryRun, overrides.runBlueprintDryRun),
-            invoke(pick.exportBlueprint, overrides.exportBlueprint),
             invoke(pick.clearBlueprintTraces, overrides.clearBlueprintTraces),
             invoke(pick.listBlueprintTraces, overrides.listBlueprintTraces),
-            invoke(pick.listBlueprintVersions, overrides.listBlueprintVersions),
-            invoke(pick.saveBlueprintVersion, overrides.saveBlueprintVersion),
             invoke(pick.testGroupLlmUpstream, overrides.testGroupLlmUpstream),
             invoke(pick.cancelRecordExport, overrides.cancelRecordExport),
             invoke(pick.downloadRecordExport, overrides.downloadRecordExport),
@@ -5265,10 +4811,7 @@ export function createMswHandlers(config: RequestHandlerOptions = {}): CreateMsw
             invoke(pick.listGroupKvMembers, overrides.listGroupKvMembers),
             invoke(pick.previewRecordExport, overrides.previewRecordExport),
             invoke(pick.deleteExecutionRecords, overrides.deleteExecutionRecords),
-            invoke(pick.deleteBlueprintFolder, overrides.deleteBlueprintFolder),
-            invoke(pick.updateBlueprintFolder, overrides.updateBlueprintFolder),
-            invoke(pick.deleteBlueprint, overrides.deleteBlueprint),
-            invoke(pick.getBlueprint, overrides.getBlueprint),
+            invoke(pick.getBlueprintCommit, overrides.getBlueprintCommit),
             invoke(pick.updateBlueprint, overrides.updateBlueprint),
             invoke(pick.getGroupImage, overrides.getGroupImage),
             invoke(pick.deleteGroupLlmUpstream, overrides.deleteGroupLlmUpstream),
@@ -5290,14 +4833,13 @@ export function createMswHandlers(config: RequestHandlerOptions = {}): CreateMsw
             invoke(pick.updateLlmUpstream, overrides.updateLlmUpstream),
             invoke(pick.listActionFailures, overrides.listActionFailures),
             invoke(pick.listActionLogs, overrides.listActionLogs),
-            invoke(pick.checkBlueprintGraph, overrides.checkBlueprintGraph),
-            invoke(pick.createBlueprintFolder, overrides.createBlueprintFolder),
+            invoke(pick.checkBlueprintSet, overrides.checkBlueprintSet),
+            invoke(pick.commitBlueprints, overrides.commitBlueprints),
+            invoke(pick.runBlueprintDryRun, overrides.runBlueprintDryRun),
             invoke(pick.previewBlueprintGc, overrides.previewBlueprintGc),
             invoke(pick.runBlueprintGc, overrides.runBlueprintGc),
-            invoke(pick.setBlueprintLayout, overrides.setBlueprintLayout),
             invoke(pick.getBlueprintOptions, overrides.getBlueprintOptions),
             invoke(pick.listBlueprints, overrides.listBlueprints),
-            invoke(pick.createBlueprint, overrides.createBlueprint),
             invoke(pick.listFailedTraces, overrides.listFailedTraces),
             invoke(pick.getGroupKv, overrides.getGroupKv),
             invoke(pick.listGroupKvBusyFailures, overrides.listGroupKvBusyFailures),
@@ -5312,7 +4854,6 @@ export function createMswHandlers(config: RequestHandlerOptions = {}): CreateMsw
             invoke(pick.refreshGroupInfo, overrides.refreshGroupInfo),
             invoke(pick.getGroupRetention, overrides.getGroupRetention),
             invoke(pick.setGroupRetention, overrides.setGroupRetention),
-            invoke(pick.setSendNodesDelegation, overrides.setSendNodesDelegation),
             invoke(pick.clearGroupServiceBot, overrides.clearGroupServiceBot),
             invoke(pick.getGroupServiceBot, overrides.getGroupServiceBot),
             invoke(pick.setGroupServiceBot, overrides.setGroupServiceBot),

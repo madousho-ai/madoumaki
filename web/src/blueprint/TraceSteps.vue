@@ -52,14 +52,15 @@ function durationText(seconds: number) {
   return t(`blueprintEditor.action.duration.${d.unit}`, { n: d.n })
 }
 
-const steps = computed<Step[]>(() => props.trace.steps ?? [])
+// 子蓝图节点的调用先显示成一步，不展开它的帧（T132）
+const steps = computed<Step[]>(() => props.trace.main.steps ?? [])
 const total = computed(() => Math.max(1, props.trace.duration_ms, ...steps.value.map((s) => s.duration_ms)))
 
 const open = ref(new Set<string>())
 const stepEls: Record<string, HTMLElement | null> = {}
 
 watch(
-  () => props.trace.id,
+  () => props.trace.task,
   () => {
     open.value = new Set(steps.value.filter((s) => s.decision !== undefined || s.status === 'failed').map((s) => s.node_id))
   },
@@ -129,7 +130,7 @@ function json(v: unknown) {
 }
 
 const images = computed<ImageEntry[]>(() => props.trace.images ?? [])
-const imagesShown = computed(() => images.value.length > 0 || props.trace.enrichment?.images === 'on')
+const imagesShown = computed(() => images.value.length > 0 || props.trace.main.enrich?.images === 'on')
 const imageById = computed(() => new Map(images.value.map((x) => [x.id, x])))
 
 function imageKind(kind: string | undefined) {
@@ -148,7 +149,7 @@ const gone = ref(new Set<string>())
 const hasThumbs = computed(() => images.value.some((x) => x.status === 'ok' && x.stored))
 
 watch(
-  () => props.trace.id,
+  () => props.trace.task,
   () => {
     gone.value = new Set()
   },
@@ -239,15 +240,7 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
           </button>
           <span class="tv-step-time mono">{{ formatMs(s.duration_ms) }}</span>
           <span
-            v-if="s.held"
-            class="badge compact tone-warning"
-            :data-testid="`step-${i}-held`"
-          ><AppIcon
-            name="clock"
-            :size="10"
-          />{{ t('sendNodes.held') }}</span>
-          <span
-            v-else-if="planned(s)"
+            v-if="planned(s)"
             class="badge compact tone-dry"
             :data-testid="`step-${i}-dry`"
           >{{ t('trace.dryRun.badge') }}</span>

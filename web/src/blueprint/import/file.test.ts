@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { BlueprintFile, BlueprintLayout } from '../../api/gen/types.gen'
-import { gate, MAX_FILE_BYTES, parseBlueprintFile, type GateError } from './file'
+import { gate, MAX_FILE_BYTES, parseBlueprintFile, type BlueprintFile, type BlueprintLayout, type GateError } from './file'
 
 const GRAPH = { schema: 3, nodes: [{ id: 'src', kind: 'event_source', name: '消息源', ref: 'src', position: { x: 0, y: 0 }, config: { event: 'message' } }], edges: [] }
 
@@ -13,7 +12,7 @@ function file(over: Record<string, unknown> = {}) {
 }
 
 function layout(over: Partial<BlueprintLayout> = {}): BlueprintLayout {
-  return { blueprint_count: 3, blueprint_limit: 10, blueprint_limit_custom: false, folder_count: 2, folder_limit: 20, folders: [], ...over }
+  return { blueprint_count: 3, blueprint_limit: 10, folder_count: 2, folder_limit: 20, ...over }
 }
 
 const LIMITS = { nodes: 3 }
@@ -29,7 +28,7 @@ describe('parseBlueprintFile', () => {
     expect(parsed(JSON.stringify(file())).blueprints).toHaveLength(1)
     const folder = parsed(JSON.stringify(file({ folder: { name: 'Anti-Spam 套装' }, blueprints: [item(), item({ name: 'b' })] })))
     expect(folder.folder).toEqual({ name: 'Anti-Spam 套装' })
-    expect(folder.blueprints!.map((b) => b.name)).toEqual(['ad-check', 'b'])
+    expect(folder.blueprints.map((b) => b.name)).toEqual(['ad-check', 'b'])
   })
 
   const rows: { name: string; text: string; code: GateError['code'] }[] = [

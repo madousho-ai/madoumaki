@@ -3,9 +3,9 @@ import type { Graph } from '../api/gen/types.gen'
 import { changeKey, GraphHistory } from './history'
 
 const node = (id: string, over: Partial<NonNullable<Graph['nodes']>[number]> = {}) =>
-  ({ id, kind: 'stop', name: id, ref: id, position: { x: 0, y: 0 }, config: {}, ...over }) as NonNullable<Graph['nodes']>[number]
+  ({ id, kind: 'add_labels', name: id, ref: id, pos: [0, 0], config: { labels: [] }, ...over }) as NonNullable<Graph['nodes']>[number]
 
-const graph = (nodes: NonNullable<Graph['nodes']>, edges: Graph['edges'] = []): Graph => ({ schema: 3, nodes, edges })
+const graph = (nodes: NonNullable<Graph['nodes']>, edges: Graph['edges'] = []): Graph => ({ schema: 4, nodes, edges })
 
 describe('GraphHistory', () => {
   it('undoes and redoes one step at a time', () => {
@@ -91,17 +91,19 @@ describe('GraphHistory', () => {
 describe('changeKey', () => {
   it('names a move when only positions changed', () => {
     const a = graph([node('n1'), node('n2')])
-    const b = graph([node('n1', { position: { x: 4, y: 8 } }), node('n2')])
+    const b = graph([node('n1', { pos: [4, 8] }), node('n2')])
     expect(changeKey(a, b)).toBe('move:n1')
+    expect(changeKey(a, graph([node('n1', { pos: [0, 8] }), node('n2', { pos: [3, 0] })]))).toBe('move:n1,n2')
+    expect(changeKey(a, graph([node('n1'), node('n2')]))).toBeNull()
   })
 
   it('has no key when nodes or edges were added or removed', () => {
     const a = graph([node('n1')])
     expect(changeKey(a, graph([node('n1'), node('n2')]))).toBeNull()
-    expect(changeKey(a, graph([node('n1')], [{ id: 'e1', from: { node: 'n1', port: 'out' }, to: { node: 'n1', port: 'in' } }]))).toBeNull()
+    expect(changeKey(a, graph([node('n1')], [{ from: 'n1', port: 'out', to: 'n1' }]))).toBeNull()
   })
 
   it('has no key when something other than positions changed', () => {
-    expect(changeKey(graph([node('n1')]), graph([node('n1', { name: 'x', position: { x: 4, y: 0 } })]))).toBeNull()
+    expect(changeKey(graph([node('n1')]), graph([node('n1', { name: 'x', pos: [4, 0] })]))).toBeNull()
   })
 })

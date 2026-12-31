@@ -25,9 +25,7 @@ function record(id: number, over: Partial<ExecutionRecordItem> = {}): ExecutionR
   return {
     id,
     bot: { id: 1000000001, username: 'madoumaki_bot', is_instance: true },
-    blueprint_id: 5,
-    blueprint_name: 'ad-check',
-    version: 3,
+    commit_id: 41,
     event: 'message',
     trigger: 'auto',
     edited: false,
@@ -39,7 +37,7 @@ function record(id: number, over: Partial<ExecutionRecordItem> = {}): ExecutionR
 }
 
 function traceItem(id: string, event: BlueprintTraceSummary['event']): BlueprintTraceSummary {
-  return { id, event, edited: false, failed_node: null, kept_for: 'debug', outcome: 'ended', recorded: false, started_at: '2026-12-19T10:00:00Z' }
+  return { id, task: id, event, edited: false, failed_blueprint: null, failed_node: null, kept_for: 'debug', outcome: 'ok', recorded: false, started_at: '2026-12-19T10:00:00Z' }
 }
 
 function mountDialog(event: EventKind = 'message', over: { running?: boolean; error?: string | null; fieldErrors?: FieldError[] } = {}) {
@@ -89,10 +87,11 @@ describe('DryRunDialog', () => {
     expect(caveats).toContain('rights')
   })
 
-  it('lists the execution records of this blueprint for the event kind of the graph and runs with the one picked', async () => {
+  it('lists the group\'s execution records for the event kind of the graph, with the commit each ran, and runs with the one picked', async () => {
     const w = mountDialog('message')
     await flushPromises()
-    expect(api.listExecutionRecords).toHaveBeenCalledWith({ path: { group_id: 12 }, query: { blueprint_id: 5, event: 'message', page: 1, limit: 20 } })
+    expect(api.listExecutionRecords).toHaveBeenCalledWith({ path: { group_id: 12 }, query: { event: 'message', page: 1, limit: 20 } })
+    expect(w.get('[data-testid="dry-run-record-77"] .dr-ver').text()).toBe('#41')
     expect(w.get('[data-testid="dry-run-record-77"]').text()).toContain('Alice')
     expect(w.get('[data-testid="dry-run-record-77"]').text()).toContain('进群领福利')
     expect(w.get('[data-testid="dry-run-record-77"]').text()).toContain('广告')
@@ -113,7 +112,7 @@ describe('DryRunDialog', () => {
     await flushPromises()
     await w.setProps({ event: 'member_join' })
     await flushPromises()
-    expect(api.listExecutionRecords).toHaveBeenLastCalledWith({ path: { group_id: 12 }, query: { blueprint_id: 5, event: 'member_join', page: 1, limit: 20 } })
+    expect(api.listExecutionRecords).toHaveBeenLastCalledWith({ path: { group_id: 12 }, query: { event: 'member_join', page: 1, limit: 20 } })
   })
 
   it('asks the server for the temporary traces of the same event kind', async () => {

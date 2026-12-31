@@ -1,4 +1,4 @@
-import type { BlueprintFile } from '../../api/gen/types.gen'
+import type { BlueprintFile } from './file'
 
 export type ItemResult = 'pending' | 'created' | 'skipped'
 

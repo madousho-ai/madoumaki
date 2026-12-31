@@ -3,6 +3,7 @@ package ops
 import (
 	"context"
 	"net/http"
+	"slices"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -75,6 +76,13 @@ func groupLimits(l blueprint.GroupLimits) GroupLimitsBody {
 	}
 }
 
+// notImplementable documents the 501 of an operation whose service still
+// returns blueprint.ErrNotImplemented.
+func notImplementable(o huma.Operation) huma.Operation {
+	o.Errors = append(slices.Clone(o.Errors), http.StatusNotImplemented)
+	return o
+}
+
 func RegisterRootBlueprints(api huma.API, bps *blueprint.Service, grp *groups.Service, bot BotStatus) {
 	errs := []int{http.StatusBadRequest, http.StatusUnauthorized, http.StatusNotFound, http.StatusUnprocessableEntity, http.StatusServiceUnavailable}
 	op := func(id, method, path, summary, action string) huma.Operation {
@@ -118,7 +126,7 @@ func RegisterRootBlueprints(api huma.API, bps *blueprint.Service, grp *groups.Se
 			return &BlueprintSettingsOutput{Body: in.Body}, nil
 		})
 
-	huma.Register(api, op("previewAllBlueprintGC", http.MethodGet, "/api/root/blueprint-gc", "Count old blueprint versions that can be deleted in every group", authz.ActionInstanceBlueprints),
+	huma.Register(api, notImplementable(op("previewAllBlueprintGC", http.MethodGet, "/api/root/blueprint-gc", "Count old blueprint versions that can be deleted in every group", authz.ActionInstanceBlueprints)),
 		func(ctx context.Context, _ *struct{}) (*AllBlueprintGCPreviewOutput, error) {
 			g, v, err := bps.PreviewAllGC(ctx)
 			if err != nil {
@@ -127,7 +135,7 @@ func RegisterRootBlueprints(api huma.API, bps *blueprint.Service, grp *groups.Se
 			return &AllBlueprintGCPreviewOutput{Body: AllBlueprintGCPreview{Groups: g, Versions: v}}, nil
 		})
 
-	huma.Register(api, op("runAllBlueprintGC", http.MethodPost, "/api/root/blueprint-gc", "Delete old blueprint versions in every group", authz.ActionInstanceBlueprints),
+	huma.Register(api, notImplementable(op("runAllBlueprintGC", http.MethodPost, "/api/root/blueprint-gc", "Delete old blueprint versions in every group", authz.ActionInstanceBlueprints)),
 		func(ctx context.Context, _ *struct{}) (*AllBlueprintGCRunOutput, error) {
 			rs, err := bps.RunAllGC(ctx)
 			if err != nil {

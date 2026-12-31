@@ -6,6 +6,7 @@ import type { DecisionConfig } from '../config'
 import type { Issue } from '../issues'
 import DecisionInspector from './DecisionInspector.vue'
 import { STATIC } from '../../mock/static'
+import RefInput from '../RefInput.vue'
 
 const OPTIONS: BlueprintOptions = {
   ...STATIC.blueprint_options,
@@ -250,5 +251,21 @@ describe('DecisionInspector', () => {
       const out = w.emitted('update')!.at(-1)![0] as DecisionConfig
       expect(out).toMatchObject({ protocol: 'jev', llm_upstream: { kind: 'platform', id: 3 }, model: { preset_id: 11 } })
     })
+  })
+})
+
+describe('DecisionInspector material', () => {
+  it('edits the material as a reference input written into inputs.material, for the event of the node', () => {
+    const w = mount(DecisionInspector, {
+      props: { config: yesNo(), options: STATIC.blueprint_options, event: 'member_join', inputs: { material: { ref: 'evt' } } },
+      global: { plugins: [i18n] },
+    })
+    expect(w.findAll('[data-testid^="node-input-"]').map((f) => f.attributes('data-testid'))).toEqual(['node-input-material'])
+    const ref = w.getComponent(RefInput)
+    expect(ref.props('modelValue')).toBe('evt')
+    expect(ref.props('event')).toBe('member_join')
+    expect(ref.props('events')).toBe(STATIC.blueprint_options.events)
+    ref.vm.$emit('update:modelValue', 'evt.member_join')
+    expect(w.emitted('update-inputs')).toEqual([[{ material: { ref: 'evt.member_join' } }]])
   })
 })

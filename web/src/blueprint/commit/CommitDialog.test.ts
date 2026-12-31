@@ -1,0 +1,478 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia, type Pinia } from 'pinia'
+import { defineComponent, h } from 'vue'
+import { i18n } from '../../i18n'
+import type {
+  BlueprintCommitDetail,
+  BlueprintCommitRef,
+  BlueprintCommitResult,
+  BlueprintIssues,
+  BlueprintList,
+  BlueprintProblem,
+  Graph,
+} from '../../api/gen/types.gen'
+import { STATIC } from '../../mock/static'
+import { useWorkspaceStore } from '../workspace'
+import CommitDialog from './CommitDialog.vue'
+
+const api = vi.hoisted(() => ({ commitBlueprints: vi.fn(), listBlueprints: vi.fn(), getBlueprintCommit: vi.fn(), getBlueprintOptions: vi.fn() }))
+vi.mock('../../api/gen/sdk.gen', () => api)
+
+const toast = vi.hoisted(() => ({ success: vi.fn(), info: vi.fn(), error: vi.fn(), warning: vi.fn() }))
+const dialog = vi.hoisted(() => ({ warning: vi.fn(), error: vi.fn() }))
+vi.mock('naive-ui', async (orig) => ({ ...(await orig<typeof import('naive-ui')>()), useMessage: () => toast, useDialog: () => dialog }))
+
+const Show = defineComponent({
+  props: { show: Boolean },
+  setup(props, { slots }) {
+    return () => (props.show ? h('div', slots.default?.()) : null)
+  },
+})
+
+const t = (key: string, named: Record<string, unknown> = {}) => i18n.global.t(key, named)
+
+// 用户 7 在群 12 的工作区（data-model §3 的键）
+const HEAD_KEY = 'rg.ws.7.12'
+
+const MAIN_GRAPH: Graph = { schema: 4, nodes: [{ id: 'message', kind: 'event_source', name: '消息源', ref: '', pos: [0, 0], config: { enrich: {} } }], edges: [] }
+const MAIN_EDITED: Graph = { ...MAIN_GRAPH, nodes: [{ ...MAIN_GRAPH.nodes![0], pos: [40, 0] }] }
+const SPAM_GRAPH: Graph = { schema: 4, nodes: [{ id: 'l1', kind: 'add_labels', name: '标记', ref: 'l1', pos: [0, 0], config: { labels: ['广告'] } }], edges: [] }
+const SPAM_EDITED: Graph = { schema: 4, nodes: [{ id: 'l1', kind: 'add_labels', name: '标记', ref: 'l1', pos: [0, 0], config: { labels: ['广告', '引流'] } }], edges: [] }
+
+function ref(id: number): BlueprintCommitRef {
+  return { id, changed: ['spam'], committed_by: { telegram_id: 1, display_name: 'Alice' }, created_at: '2026-12-30T10:00:00Z' }
+}
+
+function list(head: number): BlueprintList {
+  return {
+    head: ref(head),
+    blueprint_count: 2,
+    blueprint_limit: 20,
+    blueprint_limit_custom: false,
+    folder_limit: 20,
+    folders: [{ key: 'f1', name: '过滤' }],
+    bypasses: [],
+    main_disabled: false,
+    blueprints: [],
+  }
+}
+
+function detail(id: number, spamName = 'ad-check'): BlueprintCommitDetail {
+  return {
+    commit: ref(id),
+    folders: [{ key: 'f1', name: '过滤' }],
+    blueprints: [
+      { id: 1, key: 'main', name: '', folder: null, is_main: true, version: 1, graph: MAIN_GRAPH },
+      { id: 2, key: 'spam', name: spamName, folder: 'f1', is_main: false, version: 1, graph: SPAM_GRAPH },
+      { id: 3, key: 'hello', name: 'welcome', folder: null, is_main: false, version: 1, graph: MAIN_GRAPH },
+    ],
+  }
+}
+
+function ok(data: unknown, status = 200) {
+  return { data, response: new Response(null, { status }) }
+}
+
+function fail(status: number, reason: string | null, body: unknown = { status }) {
+  const headers: Record<string, string> = reason ? { 'X-Madoumaki-Reason': reason } : {}
+  return { data: undefined, error: body, response: new Response(null, { status, headers }) }
+}
+
+function result(commit?: BlueprintCommitRef, turnedOff: BlueprintCommitResult['turned_off'] = {}): BlueprintCommitResult {
+  return { ...(commit ? { commit } : {}), issues: {}, turned_off: turnedOff }
+}
+
+function issues(errors: BlueprintProblem[]): BlueprintIssues {
+  return { errors, warnings: [], node_events: {}, scope: {} }
+}
+
+const problem = (n: number): BlueprintProblem => ({ code: 'ref_unknown', location: `nodes/c${n}/inputs/x`, param: `evt.p${n}` })
+const problemText = (n: number) => t('graphError.ref_unknown', { param: `evt.p${n}` })
+
+let pinia: Pinia
+
+// 浏览器里存着：从提交 42 开始，改了 spam、删了 hello；载入后再改主蓝图
+async function workspace(opts: { changes?: boolean } = {}) {
+  if (opts.changes !== false) {
+    localStorage.setItem(HEAD_KEY, JSON.stringify({ v: 1, base: 42, folders: null, deleted: ['hello'], conflicts: [] }))
+    localStorage.setItem(`${HEAD_KEY}.spam`, JSON.stringify({ name: 'ad-check', folder: 'f1', graph: SPAM_EDITED }))
+  }
+  const ws = useWorkspaceStore()
+  await ws.load(12, 7)
+  if (opts.changes !== false) ws.setGraph('main', MAIN_EDITED)
+  return ws
+}
+
+function mountDialog(props: { errors?: Record<string, BlueprintProblem[]> } = {}) {
+  const w = mount(CommitDialog, {
+    props: { show: true, 'onUpdate:show': (v: boolean) => w.setProps({ show: v }), ...props },
+    global: { plugins: [i18n, pinia], stubs: { NModal: Show, Modal: Show } },
+  })
+  return w
+}
+
+type Wrapper = ReturnType<typeof mountDialog>
+
+const submitButton = (w: Wrapper) => w.get('[data-testid="commit-submit"]')
+const disabled = (w: Wrapper) => submitButton(w).attributes('disabled') !== undefined
+
+async function submit(w: Wrapper) {
+  await w.get('[data-testid="commit-form"]').trigger('submit')
+  await flushPromises()
+}
+
+function deferred<T>() {
+  let resolve!: (v: T) => void
+  const promise = new Promise<T>((r) => {
+    resolve = r
+  })
+  return { promise, resolve }
+}
+
+enableAutoUnmount(afterEach)
+
+describe('CommitDialog', () => {
+  beforeEach(() => {
+    pinia = createPinia()
+    setActivePinia(pinia)
+    localStorage.clear()
+    i18n.global.locale.value = 'en'
+    for (const fn of [...Object.values(api), ...Object.values(toast)]) fn.mockReset()
+    api.listBlueprints.mockResolvedValue(ok(list(42)))
+    api.getBlueprintOptions.mockResolvedValue(ok(STATIC.blueprint_options))
+    api.getBlueprintCommit.mockImplementation(({ path }: { path: { commit_id: number } }) =>
+      Promise.resolve(ok(path.commit_id === 43 ? detail(43, 'ad-check v2') : detail(path.commit_id))),
+    )
+  })
+
+  describe('changes', () => {
+    it('lists the main blueprint first, then the rest by name, marking the deleted one', async () => {
+      await workspace()
+      const w = mountDialog()
+      expect(w.findAll('[data-testid^="commit-change-"]').map((li) => li.attributes('data-testid'))).toEqual([
+        'commit-change-main',
+        'commit-change-spam',
+        'commit-change-hello',
+      ])
+      expect(w.get('[data-testid="commit-change-main"] .cd-name').text()).toBe(t('blueprintEditor.mainName'))
+      expect(w.get('[data-testid="commit-change-spam"] .cd-name').text()).toBe('ad-check')
+      expect(w.get('[data-testid="commit-change-hello"] .cd-name').text()).toBe('welcome')
+      expect(w.get('[data-testid="commit-change-hello"] .badge').text()).toBe(t('blueprintCommit.deletedTag'))
+      expect(w.findAll('[data-testid^="commit-change-"] .badge')).toHaveLength(1)
+      expect(w.find('[data-testid="commit-none"]').exists()).toBe(false)
+    })
+
+    it('adds a folder row only when the folder tree differs from the base commit', async () => {
+      const ws = await workspace()
+      const w = mountDialog()
+      expect(w.find('[data-testid="commit-change-folders"]').exists()).toBe(false)
+      ws.setFolders({ f1: '过滤', f2: '欢迎' })
+      await flushPromises()
+      expect(w.get('[data-testid="commit-change-folders"]').text()).toBe(t('blueprintCommit.foldersChanged'))
+      ws.setFolders({ f1: '过滤' })
+      await flushPromises()
+      expect(w.find('[data-testid="commit-change-folders"]').exists()).toBe(false)
+    })
+
+    it('can commit a workspace whose only change is the folder tree', async () => {
+      const ws = await workspace({ changes: false })
+      const w = mountDialog()
+      expect(w.get('[data-testid="commit-none"]').text()).toBe(t('blueprintCommit.none'))
+      expect(disabled(w)).toBe(true)
+      ws.setFolders({ f1: '过滤器' })
+      await flushPromises()
+      expect(w.findAll('[data-testid^="commit-change-"]').map((li) => li.attributes('data-testid'))).toEqual(['commit-change-folders'])
+      expect(disabled(w)).toBe(false)
+    })
+
+    it('does not send an empty workspace', async () => {
+      await workspace({ changes: false })
+      const w = mountDialog()
+      expect(disabled(w)).toBe(true)
+    })
+  })
+
+  describe('commit message', () => {
+    it('counts the message in characters, not bytes or UTF-16 units', async () => {
+      await workspace()
+      const w = mountDialog()
+      expect(w.get('[data-testid="commit-message-count"]').text()).toBe(t('blueprintEditor.descriptionCount', { n: 0, limit: 200 }))
+      await w.get('[data-testid="commit-message"]').setValue('改了😀')
+      expect(w.get('[data-testid="commit-message-count"]').text()).toBe(t('blueprintEditor.descriptionCount', { n: 3, limit: 200 }))
+    })
+
+    it('commits a message of exactly 200 characters, even when it is 201 UTF-16 units and 601 bytes', async () => {
+      await workspace()
+      api.commitBlueprints.mockResolvedValue(ok(result(ref(43)), 201))
+      const w = mountDialog()
+      const text = `${'字'.repeat(199)}😀`
+      expect(text.length).toBe(201)
+      await w.get('[data-testid="commit-message"]').setValue(text)
+      expect(w.get('[data-testid="commit-message-count"]').text()).toBe(t('blueprintEditor.descriptionCount', { n: 200, limit: 200 }))
+      expect(w.get('[data-testid="commit-message"]').attributes('aria-invalid')).toBeUndefined()
+      expect(w.find('#commit-message-help.error').exists()).toBe(false)
+      expect(disabled(w)).toBe(false)
+      await submit(w)
+      expect(api.commitBlueprints).toHaveBeenCalledTimes(1)
+      expect(api.commitBlueprints.mock.calls[0][0].body.message).toBe(text)
+    })
+
+    it('refuses a message of 201 characters and does not send it', async () => {
+      await workspace()
+      const w = mountDialog()
+      await w.get('[data-testid="commit-message"]').setValue(`${'字'.repeat(200)}😀`)
+      expect(w.get('[data-testid="commit-message-count"]').text()).toBe(t('blueprintEditor.descriptionCount', { n: 201, limit: 200 }))
+      expect(w.get('[data-testid="commit-message"]').attributes('aria-invalid')).toBe('true')
+      expect(w.get('#commit-message-help').text()).toBe(t('blueprintCommit.messageTooLong', { n: 200 }))
+      expect(disabled(w)).toBe(true)
+      await submit(w)
+      await w.get('[data-testid="commit-message"]').trigger('keydown', { key: 'Enter', ctrlKey: true })
+      await flushPromises()
+      expect(api.commitBlueprints).not.toHaveBeenCalled()
+    })
+
+    it('sends the workspace and the trimmed message', async () => {
+      await workspace()
+      api.commitBlueprints.mockResolvedValue(ok(result(ref(43)), 201))
+      const w = mountDialog()
+      await w.get('[data-testid="commit-message"]').setValue('  加了引流标签 \n')
+      await submit(w)
+      expect(api.commitBlueprints.mock.calls).toEqual([
+        [
+          {
+            path: { group_id: 12 },
+            body: {
+              base: 42,
+              blueprints: {
+                spam: { name: 'ad-check', folder: 'f1', graph: SPAM_EDITED },
+                main: { name: '', folder: null, graph: MAIN_EDITED },
+              },
+              deleted: ['hello'],
+              folders: { f1: '过滤' },
+              message: '加了引流标签',
+            },
+          },
+        ],
+      ])
+    })
+  })
+
+  describe('201 created', () => {
+    it('adopts the new commit as the base, clears the changes and emits committed', async () => {
+      const ws = await workspace()
+      expect(localStorage.getItem(HEAD_KEY)).not.toBe(null)
+      api.commitBlueprints.mockResolvedValue(ok(result(ref(43), { spam: [{ field: 'images', node_id: 'l1' }], main: null }), 201))
+      const w = mountDialog()
+      await w.get('[data-testid="commit-message"]').setValue('x')
+      await submit(w)
+
+      expect(api.getBlueprintCommit).toHaveBeenLastCalledWith({ path: { group_id: 12, commit_id: 43 } })
+      expect(api.listBlueprints).toHaveBeenCalledTimes(1)
+      expect(ws.base).toBe(43)
+      expect(ws.head?.id).toBe(43)
+      expect(ws.changedKeys).toEqual([])
+      expect(ws.dirty).toBe(false)
+      expect(ws.committed.spam.name).toBe('ad-check v2')
+      expect(localStorage.getItem(HEAD_KEY)).toBe(null)
+      expect(localStorage.getItem(`${HEAD_KEY}.spam`)).toBe(null)
+
+      expect(toast.success.mock.calls).toEqual([[t('blueprintCommit.done')]])
+      expect(toast.info).not.toHaveBeenCalled()
+      expect(w.emitted('committed')).toEqual([[{ commit: ref(43), turnedOff: { spam: [{ field: 'images', node_id: 'l1' }], main: [] } }]])
+      expect(w.emitted('invalid')).toBeUndefined()
+      expect(w.emitted('update:show')).toEqual([[false]])
+    })
+
+    it('starts the next commit with an empty message', async () => {
+      await workspace()
+      api.commitBlueprints.mockResolvedValue(ok(result(ref(43)), 201))
+      const w = mountDialog()
+      await w.get('[data-testid="commit-message"]').setValue('第一次')
+      await submit(w)
+      await w.setProps({ show: true })
+      expect((w.get('[data-testid="commit-message"]').element as HTMLTextAreaElement).value).toBe('')
+    })
+  })
+
+  describe('200 nothing changed', () => {
+    it('says nothing was committed and re-aligns the workspace to the server head', async () => {
+      const ws = await workspace()
+      api.commitBlueprints.mockResolvedValue(ok(result(), 200))
+      api.listBlueprints.mockResolvedValue(ok(list(50)))
+      const w = mountDialog()
+      await submit(w)
+
+      expect(api.listBlueprints).toHaveBeenCalledTimes(2)
+      expect(api.getBlueprintCommit).toHaveBeenLastCalledWith({ path: { group_id: 12, commit_id: 50 } })
+      expect(ws.base).toBe(50)
+      expect(ws.head?.id).toBe(50)
+      expect(ws.changedKeys).toEqual([])
+      expect(ws.dirty).toBe(false)
+      expect(toast.info.mock.calls).toEqual([[t('blueprintCommit.nothing')]])
+      expect(toast.success).not.toHaveBeenCalled()
+      expect(w.emitted('committed')).toEqual([[{ commit: null, turnedOff: {} }]])
+      expect(w.emitted('update:show')).toEqual([[false]])
+    })
+  })
+
+  describe('422 graph_invalid', () => {
+    const rejected = {
+      status: 422,
+      issues: {
+        spam: issues([1, 2, 3, 4, 5, 6].map(problem)),
+        main: issues([7, 8, 9, 10, 11].map(problem)),
+        hello: issues([]),
+      },
+    }
+
+    async function rejectedDialog() {
+      const ws = await workspace()
+      api.commitBlueprints.mockResolvedValue(fail(422, 'graph_invalid', rejected))
+      const w = mountDialog()
+      await submit(w)
+      return { ws, w }
+    }
+
+    it('emits invalid with the issues by blueprint key and keeps the dialog and the changes', async () => {
+      const { ws, w } = await rejectedDialog()
+      expect(w.emitted('invalid')).toEqual([[rejected.issues]])
+      expect(w.emitted('committed')).toBeUndefined()
+      expect(w.emitted('update:show')).toBeUndefined()
+      expect(w.get('[data-testid="commit-error"]').text()).toBe(t('blueprintCommit.invalid', { n: 11 }))
+      expect(ws.base).toBe(42)
+      expect(ws.changedKeys).toEqual(['spam', 'main', 'hello'])
+      expect(toast.success).not.toHaveBeenCalled()
+      expect(toast.info).not.toHaveBeenCalled()
+    })
+
+    it('lists the issues under each blueprint, main first, skipping blueprints without errors', async () => {
+      const { w } = await rejectedDialog()
+      expect(w.findAll('[data-testid^="commit-problem-"]').map((li) => li.attributes('data-testid'))).toEqual(['commit-problem-main', 'commit-problem-spam'])
+      expect(w.get('[data-testid="commit-problem-spam"] .cd-name').text()).toBe(t('blueprintCommit.invalidIn', { name: 'ad-check', n: 6 }))
+      expect(w.get('[data-testid="commit-problem-main"] .cd-name').text()).toBe(t('blueprintCommit.invalidIn', { name: t('blueprintEditor.mainName'), n: 5 }))
+      expect(w.find('[data-testid="commit-problems"] .cd-warn').exists()).toBe(false)
+    })
+
+    it('shows five issues of a blueprint and folds the rest into a count', async () => {
+      const { w } = await rejectedDialog()
+      expect(w.findAll('[data-testid="commit-problem-spam"] .cd-lines li').map((li) => li.text())).toEqual([
+        problemText(1),
+        problemText(2),
+        problemText(3),
+        problemText(4),
+        problemText(5),
+        t('blueprintCommit.more', { n: 1 }),
+      ])
+      expect(w.findAll('[data-testid="commit-problem-main"] .cd-lines li').map((li) => li.text())).toEqual([7, 8, 9, 10, 11].map(problemText))
+    })
+
+    it('opens the blueprint from its show button and closes the dialog', async () => {
+      const { w } = await rejectedDialog()
+      await w.get('[data-testid="commit-open-spam"]').trigger('click')
+      expect(w.emitted('open')).toEqual([['spam']])
+      expect(w.emitted('update:show')).toEqual([[false]])
+    })
+
+    it('forgets the rejection when opened again and goes back to the check errors it was given', async () => {
+      const { w } = await rejectedDialog()
+      await w.setProps({ show: false })
+      await w.setProps({ show: true, errors: { spam: [problem(1)] } })
+      expect(w.find('[data-testid="commit-error"]').exists()).toBe(false)
+      expect(w.findAll('[data-testid^="commit-problem-"]').map((li) => li.attributes('data-testid'))).toEqual(['commit-problem-spam'])
+      expect(w.get('[data-testid="commit-problems"] .cd-warn').text()).toBe(t('blueprintCommit.checkErrors', { n: 1 }))
+    })
+  })
+
+  describe('other failures', () => {
+    it.each([
+      ['409 conflict', 409, 'conflict', 'blueprintCommit.conflict'],
+      ['409 head_moved', 409, 'head_moved', 'blueprintCommit.headMoved'],
+      ['410 base_gone', 410, 'base_gone', 'blueprintCommit.baseGone'],
+      ['403', 403, null, 'blueprintCommit.forbidden'],
+      ['404', 404, null, 'blueprintCommit.failed'],
+      ['422 invalid_input', 422, 'invalid_input', 'blueprintCommit.invalidInput'],
+      ['422 limit_reached', 422, 'limit_reached', 'blueprintCommit.limit'],
+      ['413', 413, null, 'blueprintCommit.tooLarge'],
+      ['503', 503, null, 'common.unavailable'],
+      ['500', 500, null, 'blueprintCommit.failed'],
+    ] as const)('says what went wrong on %s and keeps the workspace', async (_, status, reason, key) => {
+      const ws = await workspace()
+      api.commitBlueprints.mockResolvedValue(fail(status, reason))
+      const w = mountDialog()
+      await w.get('[data-testid="commit-message"]').setValue('留着')
+      await submit(w)
+      expect(w.get('[data-testid="commit-error"]').text()).toBe(t(key))
+      expect(w.find('[data-testid="commit-problems"]').exists()).toBe(false)
+      expect(w.emitted('committed')).toBeUndefined()
+      expect(w.emitted('invalid')).toBeUndefined()
+      expect(w.emitted('update:show')).toBeUndefined()
+      expect(ws.base).toBe(42)
+      expect(ws.changedKeys).toEqual(['spam', 'main', 'hello'])
+      expect((w.get('[data-testid="commit-message"]').element as HTMLTextAreaElement).value).toBe('留着')
+      expect(disabled(w)).toBe(false)
+    })
+
+    it('says the commit failed when the request itself throws', async () => {
+      await workspace()
+      api.commitBlueprints.mockRejectedValue(new TypeError('Failed to fetch'))
+      const w = mountDialog()
+      await submit(w)
+      expect(w.get('[data-testid="commit-error"]').text()).toBe(t('blueprintCommit.failed'))
+      expect(disabled(w)).toBe(false)
+    })
+
+    it('clears the last error when trying again', async () => {
+      await workspace()
+      api.commitBlueprints.mockResolvedValueOnce(fail(409, 'conflict'))
+      const pending = deferred<unknown>()
+      api.commitBlueprints.mockReturnValueOnce(pending.promise)
+      const w = mountDialog()
+      await submit(w)
+      expect(w.find('[data-testid="commit-error"]').exists()).toBe(true)
+      await submit(w)
+      expect(w.find('[data-testid="commit-error"]').exists()).toBe(false)
+      pending.resolve(fail(410, 'base_gone'))
+      await flushPromises()
+      expect(w.get('[data-testid="commit-error"]').text()).toBe(t('blueprintCommit.baseGone'))
+    })
+  })
+
+  describe('in flight', () => {
+    it('sends one commit at a time and locks the dialog until it returns', async () => {
+      await workspace()
+      const pending = deferred<unknown>()
+      api.commitBlueprints.mockReturnValue(pending.promise)
+      const w = mountDialog()
+      await submit(w)
+      expect(disabled(w)).toBe(true)
+      expect(w.get('[data-testid="commit-dialog"]').attributes('aria-busy')).toBe('true')
+      expect(w.get('.rg-dialog-close').attributes('disabled')).toBe('')
+
+      await submit(w)
+      await w.get('[data-testid="commit-message"]').trigger('keydown', { key: 'Enter', ctrlKey: true })
+      await w.get('[data-testid="commit-message"]').trigger('keydown', { key: 'Enter', metaKey: true })
+      await flushPromises()
+      expect(api.commitBlueprints).toHaveBeenCalledTimes(1)
+
+      pending.resolve(ok(result(ref(43)), 201))
+      await flushPromises()
+      expect(api.commitBlueprints).toHaveBeenCalledTimes(1)
+      expect(w.emitted('committed')).toHaveLength(1)
+    })
+
+    it('unlocks after a failure so the user can try again', async () => {
+      await workspace()
+      const pending = deferred<unknown>()
+      api.commitBlueprints.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(ok(result(ref(43)), 201))
+      const w = mountDialog()
+      await submit(w)
+      pending.resolve(fail(409, 'conflict'))
+      await flushPromises()
+      expect(disabled(w)).toBe(false)
+      await submit(w)
+      expect(api.commitBlueprints).toHaveBeenCalledTimes(2)
+      expect(w.emitted('committed')).toHaveLength(1)
+    })
+  })
+})

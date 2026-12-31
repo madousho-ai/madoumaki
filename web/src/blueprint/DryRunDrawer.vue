@@ -47,7 +47,7 @@ function onShowFailed(id: string) {
             name="bolt"
             :size="14"
           />{{ t('blueprintEditor.dryRun.resultTitle') }}
-          <span class="badge compact mono">{{ trace.task_id }}</span>
+          <span class="badge compact mono">{{ trace.task }}</span>
           <span
             v-if="stale"
             class="badge compact tone-warning"

@@ -42,13 +42,7 @@ export const router = createRouter({
             { path: '', name: 'groupHome', meta: { title: 'groupNav.home' }, component: () => import('./pages/GroupHomePage.vue') },
             { path: 'llm-upstreams', name: 'groupLLMUpstreams', meta: { title: 'groupNav.llmUpstreams' }, component: () => import('./pages/GroupLLMUpstreamsPage.vue') },
             { path: 'usage', name: 'groupUsage', meta: { title: 'groupNav.usage' }, component: () => import('./pages/GroupUsagePage.vue') },
-            { path: 'blueprints', name: 'groupBlueprints', meta: { title: 'groupNav.blueprints' }, component: () => import('./pages/GroupBlueprintsPage.vue') },
-            {
-              path: 'blueprints/import',
-              name: 'blueprintImport',
-              component: () => import('./pages/BlueprintEditorPage.vue'),
-              meta: { title: 'groupNav.blueprints', wide: true },
-            },
+            { path: 'blueprints', name: 'groupBlueprints', meta: { title: 'groupNav.blueprints', wide: true }, component: () => import('./pages/GroupBlueprintsPage.vue') },
             {
               path: 'blueprints/:blueprintId',
               name: 'blueprintEditor',

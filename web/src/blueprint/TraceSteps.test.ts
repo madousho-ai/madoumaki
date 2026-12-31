@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { enableAutoUnmount, mount } from '@vue/test-utils'
 import { i18n } from '../i18n'
 import type { ActionRecipient, ActionStep, Attempt, Graph, Step, Trace } from '../api/gen/types.gen'
+import { sourceStep, v4Trace } from '../testing/trace.fixture'
 import TraceAttempts from './TraceAttempts.vue'
 import TraceSteps from './TraceSteps.vue'
 import { dateTime } from '../format'
@@ -34,33 +35,7 @@ function decisionStep(attempts: Attempt[] | null): Step {
 }
 
 function trace(attempts: Attempt[] | null): Trace {
-  return {
-    v: 3,
-    id: 'task1-5',
-    task_id: 'task1',
-    group_id: 12,
-    blueprint_id: 5,
-    blueprint_name: 'ad-check',
-    version_id: 31,
-    version: 3,
-    event: 'message',
-    trigger: 'auto',
-    edited: false,
-    edit_date: '',
-    started_at: '2026-12-19T10:00:00.120Z',
-    duration_ms: 4300,
-    outcome: 'ended',
-    stopped_folder: false,
-    recorded: '',
-    labels: [],
-    snapshot: null as unknown as Trace['snapshot'],
-    facts: null as unknown as Trace['facts'],
-    profiles: [],
-    steps: [
-      { node_id: 'src', kind: 'event_source', name: '消息源', started_at: '', duration_ms: 0, status: 'ok', port: 'out' },
-      decisionStep(attempts),
-    ],
-  }
+  return v4Trace({ duration_ms: 4300, snapshot: null as unknown as Trace['snapshot'], steps: [sourceStep(), decisionStep(attempts)] })
 }
 
 const at = (over: Partial<Attempt>): Attempt => ({ started_at: '2026-12-19T10:00:00.200Z', duration_ms: 820, outcome: 'ok', requests: 1, ...over })
@@ -88,7 +63,7 @@ describe('TraceSteps attempts', () => {
     expect(titles[0].attributes('aria-expanded')).toBeUndefined()
     expect(titles[1].attributes('aria-expanded')).toBe('true')
     await titles[0].trigger('click')
-    expect(w.emitted('select')?.at(-1)).toEqual(['src', true])
+    expect(w.emitted('select')?.at(-1)).toEqual(['message', true])
   })
 
   it('lists every attempt of a decision step in a small table', () => {
@@ -195,7 +170,7 @@ function action(over: Partial<ActionStep>): ActionStep {
 
 function actionTrace(a: ActionStep): Trace {
   const base = trace(null)
-  return { ...base, steps: [base.steps![0], actionStep(a)] }
+  return { ...base, main: { ...base.main, steps: [base.main.steps![0], actionStep(a)] } }
 }
 
 const recipient = (id: number, attempts: Attempt[] | null): ActionRecipient => ({ id, name: `admin ${id}`, merged: 0, reason: '', result: 'ok', attempts })
@@ -208,7 +183,7 @@ describe('TraceSteps waiting for the rate limit', () => {
   function limitWaitTrace(attempts: Attempt[] | null): Trace {
     const t = trace(attempts)
     t.outcome = 'failed'
-    t.steps![1] = { ...t.steps![1], status: 'failed', port: null, error: { category: 'timeout', reason: 'limit_wait' } }
+    t.main.steps![1] = { ...t.main.steps![1], status: 'failed', port: null, error: { category: 'timeout', reason: 'limit_wait' } }
     return t
   }
 
@@ -324,8 +299,8 @@ describe('TraceSteps quota used up', () => {
   function quotaTrace(resetAt?: string): Trace {
     const t = trace(null)
     t.outcome = 'failed'
-    const step = t.steps![1]
-    t.steps![1] = {
+    const step = t.main.steps![1]
+    t.main.steps![1] = {
       ...step,
       status: 'failed',
       port: null,
@@ -388,7 +363,7 @@ describe('TraceSteps KV steps', () => {
 
   function kvTrace(steps: Step[]): Trace {
     const t = trace(null)
-    t.steps = [t.steps![0], ...steps]
+    t.main.steps = [t.main.steps![0], ...steps]
     return t
   }
 
@@ -464,7 +439,7 @@ describe('TraceSteps KV steps', () => {
         error: { category: 'expression', reason: 'expr_other' },
       }),
     ])
-    const graph = { schema: 3, nodes: [{ id: 'w9', kind: 'kv_write', config: { op: 'set', key: 'a:{{ d1.x.y }}', value, max_wait: 10 } }], edges: [] } as unknown as Graph
+    const graph = { schema: 4, nodes: [{ id: 'w9', kind: 'kv_write', config: { op: 'set', key: 'a:{{ d1.x.y }}', value, max_wait: 10 } }], edges: [] } as unknown as Graph
     const w = mount(TraceSteps, { props: { trace: t, graph, selected: null }, global: { plugins: [i18n] } })
     expect(w.get('[data-testid="kv-1-template"]').text()).toBe(value)
     expect(w.get('[data-testid="kv-1-mark"]').text()).toBe('{{ d1.x.y }}')
@@ -482,40 +457,6 @@ describe('TraceSteps KV steps', () => {
   })
 })
 
-describe('TraceSteps held send nodes', () => {
-  beforeEach(() => {
-    i18n.global.locale.value = 'en'
-  })
-
-  const held: Step = { node_id: 'm1', kind: 'send_message', name: 'Warn', started_at: '', duration_ms: 0, status: 'ok', port: 'out', held: 'owner_enable' }
-  const sent: Step = {
-    node_id: 'm2',
-    kind: 'send_message',
-    name: 'Warn again',
-    started_at: '',
-    duration_ms: 3,
-    status: 'ok',
-    port: 'out',
-    action: { action: 'send_message', result: 'ok', message_id: 99, text: 'hi' } as ActionStep,
-  }
-  const withSteps = (steps: Step[]): Trace => ({ ...trace(null), steps })
-
-  it('says a held step was not sent instead of calling it a success', () => {
-    const w = mountSteps(withSteps([trace(null).steps![0], held, sent]))
-    const badge = w.get('[data-testid="step-1-held"]')
-    expect(badge.text()).toBe('Awaiting owner, not sent')
-    expect(w.get('[data-testid="step-1"]').find('.tone-good').exists()).toBe(false)
-    expect(w.find('[data-testid="step-2-held"]').exists()).toBe(false)
-    expect(w.get('[data-testid="step-2"]').find('.badge.tone-good').text()).toBe('OK')
-  })
-
-  it('shows Chinese text', () => {
-    i18n.global.locale.value = 'zh-CN'
-    const w = mountSteps(withSteps([held]))
-    expect(w.get('[data-testid="step-0-held"]').text()).toBe('待群主启用，未发送')
-  })
-})
-
 describe('TraceSteps group service bot failures', () => {
   beforeEach(() => {
     i18n.global.locale.value = 'en'
@@ -524,7 +465,7 @@ describe('TraceSteps group service bot failures', () => {
   function changedTrace(): Trace {
     const t = actionTrace(action({ action: 'delete_message', result: 'failed', reason: 'service_bot_changed' }))
     t.outcome = 'failed'
-    t.steps![1] = { ...t.steps![1], status: 'failed', port: null, error: { category: 'service_bot_changed', reason: 'service_bot_changed' } }
+    t.main.steps![1] = { ...t.main.steps![1], status: 'failed', port: null, error: { category: 'service_bot_changed', reason: 'service_bot_changed' } }
     return t
   }
 

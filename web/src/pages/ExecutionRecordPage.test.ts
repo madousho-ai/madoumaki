@@ -5,11 +5,12 @@ import { defineComponent, h, ref, type PropType } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { i18n } from '../i18n'
 import { groupKey } from '../composables/useGroup'
-import type { BlueprintEvent, BlueprintNodeKind, ExecutionRecordDetail, Graph, GroupBody, Trace } from '../api/gen/types.gen'
+import type { BlueprintCommitDetail, BlueprintEvent, BlueprintNodeKind, CommittedBlueprint, ExecutionRecordDetail, Graph, GroupBody, Trace } from '../api/gen/types.gen'
 import ExecutionRecordPage from './ExecutionRecordPage.vue'
 import { STATIC } from '../mock/static'
+import { recordedAt, v4Trace } from '../testing/trace.fixture'
 
-const api = vi.hoisted(() => ({ getExecutionRecord: vi.fn(), getBlueprintOptions: vi.fn() }))
+const api = vi.hoisted(() => ({ getExecutionRecord: vi.fn(), getBlueprintOptions: vi.fn(), getBlueprintCommit: vi.fn() }))
 vi.mock('../api/gen/sdk.gen', () => api)
 
 const TraceStub = defineComponent({
@@ -24,7 +25,7 @@ const TraceStub = defineComponent({
     return () =>
       h('div', {
         'data-testid': 'trace-view',
-        'data-trace': props.trace.id,
+        'data-trace': props.trace.task,
         'data-graph': String(props.graph?.nodes?.length ?? 'none'),
         'data-kinds': (props.nodeKinds ?? []).map((k) => k.kind).join(','),
         'data-vars': (props.events ?? []).flatMap((e) => (e.vars ?? []).map((v) => `${e.event}.${v.name}`)).join(','),
@@ -51,17 +52,30 @@ function group(actions: string[]): GroupBody {
     record_exports: { available: false, delegation: false },
     not_serving_reason: null,
     service_bot: { kind: 'instance', bot_id: null, username: 'madoumaki_bot', implicit: false, delegation: false },
-    send_nodes: { delegation: false },
   }
 }
 
 const GRAPH: Graph = {
-  schema: 3,
+  schema: 4,
   nodes: [
-    { id: 'src', kind: 'event_source', name: '消息源', ref: 'src', position: { x: 0, y: 0 }, config: { event: 'message' } },
-    { id: 'r1', kind: 'record_sink', name: '记录', ref: 'r1', position: { x: 240, y: 0 }, config: { image_storage: 'metadata' } },
+    { id: 'message', kind: 'event_source', name: '消息源', ref: '', pos: [0, 0], config: { enrich: {} } },
+    { id: 'r1', kind: 'record_sink', name: '记录', ref: 'r1', pos: [240, 0], config: { image_storage: 'metadata' } },
   ],
-  edges: [{ id: 'e1', from: { node: 'src', port: 'out' }, to: { node: 'r1', port: 'in' } }],
+  edges: [{ from: 'message', port: 'out', to: 'r1' }],
+}
+
+const OTHER: Graph = { schema: 4, nodes: [GRAPH.nodes![0]], edges: [] }
+
+function committed(key: string, graph: Graph, over: Partial<CommittedBlueprint> = {}): CommittedBlueprint {
+  return { id: 7, key, name: key, version: 3, folder: null, is_main: key === 'main', graph, ...over }
+}
+
+function commit(blueprints: CommittedBlueprint[]): BlueprintCommitDetail {
+  return {
+    commit: { id: 42, changed: ['main'], committed_by: { telegram_id: 1, display_name: 'Root' }, created_at: '2026-12-19T09:00:00Z' },
+    blueprints,
+    folders: [],
+  }
 }
 
 function detail(link: string | null): ExecutionRecordDetail {
@@ -69,16 +83,13 @@ function detail(link: string | null): ExecutionRecordDetail {
     id: 1001,
     bot: { id: 1000000001, username: 'madoumaki_bot', is_instance: true },
     created_at: '2026-12-19T10:00:00Z',
-    blueprint_id: 5,
-    blueprint_name: 'ad-check',
-    version: 3,
+    commit_id: 42,
     event: 'message',
     trigger: 'auto',
     edited: false,
     labels: ['疑似广告', '链接'],
     summary: { excerpt: 'hi', subject: { name: 'Alice', username: null }, answers: null, link },
-    trace: { v: 3, id: 'task1-5', outcome: 'ended', recorded: 'r1', labels: ['疑似广告', '链接'] } as Trace,
-    graph: GRAPH,
+    trace: v4Trace({ task: 'task1-5', commit: 42, recorded: recordedAt('r1'), labels: ['疑似广告', '链接'], blueprint: { name: 'ad-check' } }),
   }
 }
 
@@ -93,7 +104,7 @@ async function mountPage(actions: string[] = [], path = '/groups/12/records/1001
       { path: '/groups/:groupId/records/:recordId', component: ExecutionRecordPage },
       { path: '/groups/:groupId/records', component: { render: () => h('div') } },
       { path: '/groups/:groupId/action-logs', component: { render: () => h('div') } },
-      { path: '/groups/:groupId/blueprints/:blueprintId', component: { render: () => h('div') } },
+      { path: '/groups/:groupId/blueprints', component: { render: () => h('div') } },
     ],
   })
   await router.push(path)
@@ -116,6 +127,8 @@ describe('ExecutionRecordPage', () => {
     i18n.global.locale.value = 'en'
     api.getExecutionRecord.mockReset()
     api.getBlueprintOptions.mockReset()
+    api.getBlueprintCommit.mockReset()
+    api.getBlueprintCommit.mockResolvedValue(res(commit([committed('helper', OTHER), committed('main', GRAPH)])))
     api.getExecutionRecord.mockResolvedValue(res(detail('https://t.me/c/1234567890/42')))
     api.getBlueprintOptions.mockResolvedValue(
       res({
@@ -125,14 +138,45 @@ describe('ExecutionRecordPage', () => {
     )
   })
 
-  it('shows the trace with the graph it ran', async () => {
-    const w = await mountPage()
+  it('shows the trace with the main blueprint graph of the commit it ran', async () => {
+    const w = await mountPage(['group.blueprints.view'])
     expect(api.getExecutionRecord).toHaveBeenCalledWith({ path: { group_id: 12, record_id: 1001 } })
-    expect(w.text()).toContain('Execution record #1001')
+    expect(api.getBlueprintCommit).toHaveBeenCalledWith({ path: { group_id: 12, commit_id: 42 } })
+    expect(w.text()).toContain(i18n.global.t('records.detailTitle', { id: '1001' }))
     const view = w.get('[data-testid="trace-view"]')
     expect(view.attributes('data-trace')).toBe('task1-5')
     expect(view.attributes('data-graph')).toBe('2')
     expect(w.get('[data-testid="back"]').attributes('href')).toBe('/groups/12/records?label=x&label=y')
+  })
+
+  it('picks the graph by the key of the main blueprint, not by its place in the commit', async () => {
+    api.getBlueprintCommit.mockResolvedValue(res(commit([committed('main', OTHER, { is_main: false }), committed('entry', GRAPH)])))
+    api.getExecutionRecord.mockResolvedValue(res({ ...detail(null), trace: v4Trace({ task: 'task1-5', blueprint: { key: 'entry' } }) }))
+    const w = await mountPage(['group.blueprints.view'])
+    expect(w.get('[data-testid="trace-view"]').attributes('data-graph')).toBe('2')
+  })
+
+  it('hands the trace no graph when the commit has been cleaned up', async () => {
+    api.getBlueprintCommit.mockResolvedValue({ data: undefined, error: { status: 404 }, response: new Response(null, { status: 404 }) })
+    const w = await mountPage(['group.blueprints.view'])
+    expect(api.getBlueprintCommit).toHaveBeenCalledTimes(1)
+    const view = w.get('[data-testid="trace-view"]')
+    expect(view.attributes('data-trace')).toBe('task1-5')
+    expect(view.attributes('data-graph')).toBe('none')
+    expect(w.find('[data-testid="record-not-found"]').exists()).toBe(false)
+    expect(w.find('[data-testid="record-load-error"]').exists()).toBe(false)
+  })
+
+  it('hands the trace no graph when the commit no longer has that blueprint', async () => {
+    api.getBlueprintCommit.mockResolvedValue(res(commit([committed('helper', OTHER)])))
+    const w = await mountPage(['group.blueprints.view'])
+    expect(w.get('[data-testid="trace-view"]').attributes('data-graph')).toBe('none')
+  })
+
+  it('does not fetch the commit without group.blueprints.view, and shows the trace without a graph', async () => {
+    const w = await mountPage()
+    expect(api.getBlueprintCommit).not.toHaveBeenCalled()
+    expect(w.get('[data-testid="trace-view"]').attributes('data-graph')).toBe('none')
   })
 
   it('shows every label of the record in the head', async () => {
@@ -197,7 +241,9 @@ describe('ExecutionRecordPage', () => {
     expect(w.get('[data-testid="trace-view"]').attributes('data-vars')).toBe(
       STATIC.blueprint_options.events.find((e) => e.event === 'message')!.vars!.map((v) => `message.${v.name}`).join(','),
     )
-    expect(w.get('[data-testid="open-blueprint"]').attributes('href')).toBe('/groups/12/blueprints/5')
+    const link = w.get('[data-testid="open-blueprint"]')
+    expect(link.attributes('href')).toBe('/groups/12/blueprints')
+    expect(link.text()).toBe('ad-check')
   })
 
   it('does not ask for blueprint options without group.blueprints.view', async () => {

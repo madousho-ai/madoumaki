@@ -2,6 +2,7 @@
   "node_kinds": [
     {
       "kind": "event_source",
+      "placement": "main",
       "ref_prefix": "src",
       "ports": [
         {
@@ -11,33 +12,40 @@
       ]
     },
     {
-      "kind": "decision",
-      "ref_prefix": "d",
-      "ports": [
-        {
-          "name": "in",
-          "kind": "exec_in",
-          "required": true
-        },
-        {
-          "name": "event",
-          "kind": "data_in",
-          "type": "event",
-          "required": true
-        },
-        {
-          "name": "out",
-          "kind": "exec_out"
-        },
-        {
-          "name": "result",
-          "kind": "var",
-          "type": "decision"
-        }
-      ]
+      "kind": "start",
+      "placement": "sub",
+      "ref_prefix": "",
+      "ports": []
+    },
+    {
+      "kind": "call_blueprint",
+      "placement": "main",
+      "ref_prefix": "",
+      "ports": []
+    },
+    {
+      "kind": "stop",
+      "placement": "sub",
+      "ref_prefix": "",
+      "ports": []
+    },
+    {
+      "kind": "switch",
+      "placement": "both",
+      "macro": true,
+      "ref_prefix": "",
+      "ports": []
+    },
+    {
+      "kind": "quick_condition",
+      "placement": "both",
+      "macro": true,
+      "ref_prefix": "",
+      "ports": []
     },
     {
       "kind": "condition",
+      "placement": "both",
       "ref_prefix": "c",
       "ports": [
         {
@@ -56,7 +64,51 @@
       ]
     },
     {
+      "kind": "decision",
+      "placement": "both",
+      "ref_prefix": "d",
+      "ports": [
+        {
+          "name": "in",
+          "kind": "exec_in",
+          "required": true
+        },
+        {
+          "name": "material",
+          "kind": "data_in",
+          "type": "event",
+          "required": true
+        },
+        {
+          "name": "out",
+          "kind": "exec_out"
+        }
+      ]
+    },
+    {
+      "kind": "record_sink",
+      "placement": "both",
+      "ref_prefix": "r",
+      "ports": [
+        {
+          "name": "in",
+          "kind": "exec_in",
+          "required": true
+        },
+        {
+          "name": "out",
+          "kind": "exec_out"
+        },
+        {
+          "name": "subject",
+          "kind": "data_in",
+          "type": "event"
+        }
+      ]
+    },
+    {
       "kind": "add_labels",
+      "placement": "both",
       "ref_prefix": "l",
       "ports": [
         {
@@ -71,43 +123,8 @@
       ]
     },
     {
-      "kind": "record_sink",
-      "ref_prefix": "r",
-      "ports": [
-        {
-          "name": "in",
-          "kind": "exec_in",
-          "required": true
-        },
-        {
-          "name": "out",
-          "kind": "exec_out"
-        },
-        {
-          "name": "event",
-          "kind": "data_in",
-          "type": "event",
-          "required": true
-        }
-      ]
-    },
-    {
-      "kind": "stop",
-      "ref_prefix": "s",
-      "ports": [
-        {
-          "name": "in",
-          "kind": "exec_in",
-          "required": true
-        },
-        {
-          "name": "out",
-          "kind": "exec_out"
-        }
-      ]
-    },
-    {
       "kind": "delete_message",
+      "placement": "both",
       "ref_prefix": "a",
       "ports": [
         {
@@ -129,6 +146,7 @@
     },
     {
       "kind": "kick",
+      "placement": "both",
       "ref_prefix": "a",
       "ports": [
         {
@@ -150,6 +168,7 @@
     },
     {
       "kind": "ban",
+      "placement": "both",
       "ref_prefix": "a",
       "ports": [
         {
@@ -171,6 +190,7 @@
     },
     {
       "kind": "mute",
+      "placement": "both",
       "ref_prefix": "a",
       "ports": [
         {
@@ -192,6 +212,7 @@
     },
     {
       "kind": "approve_join_request",
+      "placement": "both",
       "ref_prefix": "a",
       "ports": [
         {
@@ -213,6 +234,7 @@
     },
     {
       "kind": "decline_join_request",
+      "placement": "both",
       "ref_prefix": "a",
       "ports": [
         {
@@ -234,6 +256,7 @@
     },
     {
       "kind": "send_message",
+      "placement": "both",
       "ref_prefix": "a",
       "ports": [
         {
@@ -259,6 +282,7 @@
     },
     {
       "kind": "dm_admins",
+      "placement": "both",
       "ref_prefix": "a",
       "ports": [
         {
@@ -279,6 +303,7 @@
     },
     {
       "kind": "kv_read",
+      "placement": "both",
       "ref_prefix": "kvdb",
       "ports": [
         {
@@ -289,16 +314,12 @@
         {
           "name": "out",
           "kind": "exec_out"
-        },
-        {
-          "name": "result",
-          "kind": "var",
-          "type": "kv"
         }
       ]
     },
     {
       "kind": "kv_write",
+      "placement": "both",
       "ref_prefix": "kvdb",
       "ports": [
         {
@@ -309,11 +330,6 @@
         {
           "name": "out",
           "kind": "exec_out"
-        },
-        {
-          "name": "result",
-          "kind": "var",
-          "type": "kv"
         }
       ]
     }
@@ -328,7 +344,8 @@
         },
         {
           "name": "sender",
-          "type": "participant"
+          "type": "participant",
+          "nullable": true
         },
         {
           "name": "reply_message",
@@ -351,9 +368,6 @@
         "sender"
       ],
       "config_fields": [
-        "edits",
-        "exclude",
-        "sender_profile",
         "references",
         "public_pages",
         "images",
@@ -386,8 +400,6 @@
         "join"
       ],
       "config_fields": [
-        "exclude",
-        "sender_profile",
         "references",
         "public_pages",
         "personal_channel"
@@ -1099,8 +1111,9 @@
     "video_chat",
     "auto_delete_timer"
   ],
-  "send_kinds": [
-    "send_message",
-    "dm_admins"
+  "reserved_roots": [
+    "evt",
+    "input",
+    "run"
   ]
 }

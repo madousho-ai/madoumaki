@@ -6,12 +6,7 @@ type Config = Record<string, unknown>
 type Question = { name: string; type: string; options?: { name: string }[] | null }
 type UpstreamRef = { kind: 'platform' | 'group'; id: number }
 
-const { types, decision, kv_ops: kvOps, run } = STATIC.shapes
-
-function typeShape(type: string): Shape | undefined {
-  const t = types.find((x) => x.type === type)
-  return t && { kind: 'struct', fields: Object.fromEntries(t.fields.map((f) => [f.name, f.shape])) }
-}
+const { decision, kv_ops: kvOps, run } = STATIC.shapes
 
 // 参考数据里选项题的答案形状是拿示例选项写出来的，这里换成节点自己的选项
 const SAMPLE_OPTIONS = Object.keys(decision.find((d) => d.decision_protocol && d.question_type === 'choice')?.shape.fields?.probs?.fields ?? {})
@@ -40,25 +35,13 @@ function decisionShape(cfg: Config, protocolOf: (ref: UpstreamRef) => Protocol |
   return { kind: 'struct', fields }
 }
 
-function sourceShape(cfg: Config): Shape | undefined {
-  const ev = STATIC.blueprint_options.events.find((e) => e.event === cfg.event)
-  if (!ev) return undefined
-  const fields: Record<string, Shape> = {}
-  for (const v of ev.vars ?? []) {
-    const s = typeShape(v.type)
-    if (s) fields[v.name] = { ...s, nullable: v.nullable }
-  }
-  return { kind: 'struct', fields }
-}
-
-// 和服务端检查图时给的 scope 同形：每个蓝图引用名一项，外加 run
+// 和服务端检查给每张蓝图的 scope 同形：run 和每个蓝图引用名一项；evt 不在里面，前端按节点的事件种类补
 export function graphScope(graph: Graph, protocolOf: (ref: UpstreamRef) => Protocol | undefined): Record<string, Shape> {
   const scope: Record<string, Shape> = { [run.root]: run.shape }
   for (const n of graph.nodes ?? []) {
     const cfg: Config = n.config ?? {}
     let s: Shape | undefined
-    if (n.kind === 'event_source') s = sourceShape(cfg)
-    else if (n.kind === 'decision') s = decisionShape(cfg, protocolOf)
+    if (n.kind === 'decision') s = decisionShape(cfg, protocolOf)
     else if (n.kind === 'kv_read' || n.kind === 'kv_write') s = kvOps.find((o) => o.op === cfg.op)?.result
     if (s && n.ref) scope[n.ref] = s
   }

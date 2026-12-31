@@ -14,10 +14,10 @@ const { t } = useI18n()
 const text = useTraceText()
 
 const failed = computed(() => failedStep(props.trace))
-const recorded = computed(() => !!props.trace.recorded)
+const recorded = computed(() => !!props.trace.recorded?.length)
 const labels = computed(() => props.trace.labels ?? [])
 const verdictIcon = computed(() => {
-  if (props.trace.outcome === 'failed') return 'warn'
+  if (props.trace.outcome === 'failed' || props.trace.outcome === 'aborted') return 'warn'
   if (props.trace.outcome === 'expired') return 'clock'
   return recorded.value ? 'record' : 'check'
 })
@@ -25,15 +25,15 @@ const recordWriteFailed = computed(() => props.trace.error?.reason === 'record_w
 const ENRICH_ITEMS: (keyof Enrichment)[] = ['references', 'public_pages', 'images', 'personal_channel']
 const ENRICH_TONE: Record<string, string> = { on: 'tone-good', off: '', not_granted: 'tone-warning' }
 const enrichment = computed(() => {
-  const e = props.trace.enrichment
+  const e = props.trace.main.enrich
   return e ? ENRICH_ITEMS.map((item) => ({ item, status: e[item] })) : []
 })
-const storage = computed(() => props.trace.image_storage ?? null)
+const storage = computed(() => props.trace.image_store ?? null)
 const recordNode = computed(() => {
-  const id = props.trace.recorded
+  // 子蓝图里的记录节点要到 T132 展开调用后才找得到名字，先只按主蓝图的步骤和图找
+  const id = props.trace.recorded?.[0]?.node
   if (!id) return ''
-   
-  return props.trace.steps?.find((x) => x.node_id === id)?.name || props.graph?.nodes?.find((n) => n.id === id)?.name || id
+  return props.trace.main.steps?.find((x) => x.node_id === id)?.name || props.graph?.nodes?.find((n) => n.id === id)?.name || id
 })
 </script>
 
@@ -52,7 +52,7 @@ const recordNode = computed(() => {
   <header class="tv-head">
     <div
       class="tv-verdict"
-      :class="trace.outcome === 'ended' && recorded ? RECORDED_TONE : OUTCOME_TONE[trace.outcome]"
+      :class="trace.outcome === 'ok' && recorded ? RECORDED_TONE : OUTCOME_TONE[trace.outcome]"
       data-testid="trace-outcome"
     >
       <AppIcon
@@ -123,7 +123,7 @@ const recordNode = computed(() => {
       <div>
         <dt>{{ t('trace.blueprint') }}</dt>
         <dd data-testid="trace-blueprint">
-          {{ trace.blueprint_name }} <span class="mono muted">v{{ trace.version }}</span>
+          {{ trace.main.blueprint.name }} <span class="mono muted">v{{ trace.main.blueprint.version }}</span>
         </dd>
       </div>
       <div>
@@ -234,16 +234,6 @@ const recordNode = computed(() => {
         />{{ t('trace.imageStorageDowngraded') }}</span>
       </span>
     </div>
-    <p
-      v-if="trace.stopped_folder"
-      class="tv-stopped"
-      data-testid="trace-stopped-folder"
-    >
-      <AppIcon
-        name="stop"
-        :size="14"
-      />{{ t('trace.stoppedFolder') }}
-    </p>
     <div
       v-if="profiles"
       class="tv-head-profiles"
@@ -448,19 +438,6 @@ const recordNode = computed(() => {
 }
 .tv-storage-arrow {
   color: var(--muted);
-}
-.tv-stopped {
-  display: inline-flex;
-  align-items: center;
-  justify-self: start;
-  gap: 6px;
-  padding: 4px 9px;
-  border: 1px solid color-mix(in srgb, var(--coral) 40%, var(--edge));
-  border-radius: 5px;
-  background: color-mix(in srgb, var(--coral) 10%, var(--surface));
-  color: var(--coral);
-  font-size: 12px;
-  font-weight: 600;
 }
 .tv-head-profiles {
   display: grid;

@@ -3,8 +3,8 @@ import { computed, h, nextTick, onBeforeUnmount, ref, shallowRef, watch } from '
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { NButton, NSpin, useMessage } from 'naive-ui'
-import { deleteExecutionRecords, getGroupRetention, listBlueprints, listExecutionRecords } from '../api/gen/sdk.gen'
-import type { BlueprintItem, DeleteExecutionRecordsFilter, ExecutionRecordItem, FailedSummary, RetentionPair } from '../api/gen/types.gen'
+import { deleteExecutionRecords, getGroupRetention, listExecutionRecords } from '../api/gen/sdk.gen'
+import type { DeleteExecutionRecordsFilter, ExecutionRecordItem, FailedSummary, RetentionPair } from '../api/gen/types.gen'
 import { statusOf, unwrap } from '../api/result'
 import { useConfirm } from '../composables/useConfirm'
 import { useGroup } from '../composables/useGroup'
@@ -41,7 +41,6 @@ function failedAt(f: FailedSummary) {
 }
 
 const groupId = computed(() => group.value.id)
-const canViewBlueprints = computed(() => (group.value.allowed_actions ?? []).includes('group.blueprints.view'))
 const canDelete = computed(() => (group.value.allowed_actions ?? []).includes('group.records.delete'))
 const exportsAvailable = computed(() => group.value.record_exports?.available)
 const canExport = computed(() => exportsAvailable.value && (group.value.allowed_actions ?? []).includes('group.records.export'))
@@ -64,26 +63,16 @@ const eventField: QueryField<'' | EventKind> = {
   },
   format: (v) => v,
 }
-const blueprintField: QueryField<string> = {
-  ...queryString(),
-  parse: (raw) => {
-    const v = queryString().parse(raw)
-    return /^\d+$/.test(v) ? v : ''
-  },
-}
-
 const { values: q, set } = useQueryState({
-  blueprint: blueprintField,
   event: eventField,
   label: labelsField,
   since: queryString(),
   until: queryString(),
   page: queryInt(1, 1),
 })
-const filters = computed<Filters>(() => ({ blueprint: q.blueprint, event: q.event, labels: q.label, since: q.since, until: q.until }))
+const filters = computed<Filters>(() => ({ event: q.event, labels: q.label, since: q.since, until: q.until }))
 const rangeBad = computed(() => badRange(filters.value))
 const labelProblem = ref<string | null>(null)
-const blueprints = ref<BlueprintItem[]>([])
 
 const items = shallowRef<ExecutionRecordItem[]>([])
 const total = ref(0)
@@ -153,7 +142,7 @@ function setFilter<K extends keyof Filters>(key: K, value: Filters[K]) {
 }
 
 function clearFilters() {
-  set({ blueprint: '', event: '', label: [], since: '', until: '', page: 1 })
+  set({ event: '', label: [], since: '', until: '', page: 1 })
 }
 
 async function turnPage(n: number) {
@@ -176,16 +165,6 @@ if (route.query.export !== undefined) {
   const { export: _export, ...rest } = route.query
   exportOpen.value = canExport.value
   void router.replace({ query: rest })
-}
-
-async function loadBlueprints() {
-  if (!canViewBlueprints.value) return
-  try {
-    const layout = unwrap(await listBlueprints({ path: { group_id: groupId.value } }))
-    blueprints.value = (layout.folders ?? []).flatMap((f) => f.blueprints ?? [])
-  } catch {
-    blueprints.value = []
-  }
 }
 
 const selected = ref<number[]>([])
@@ -214,10 +193,6 @@ function confirmBody(lines: string[], tags: string[] = []) {
   const all = exportsAvailable.value ? [...lines, t('records.deleteExported')] : lines
   const list = tags.length ? [h('ul', tags.map((x) => h('li', x)))] : []
   return () => h('div', { class: 'dialog-body' }, [...list, ...all.map((l) => h('p', l)), h('p', { class: 'dialog-warn' }, t('records.deleteIrreversible'))])
-}
-
-function blueprintName(id: number) {
-  return blueprints.value.find((b) => b.id === id)?.name
 }
 
 async function askDeleteSelected() {
@@ -275,7 +250,7 @@ async function askDeleteFiltered() {
     title: t('records.deleteTitle'),
     content: confirmBody(
       [hasFilter ? t('records.deleteFilteredConfirm', { n: total }) : t('records.deleteAllConfirm', { n: total }), t('records.deleteInRounds')],
-      hasFilter ? filterTags(t, filter, blueprintName) : [],
+      hasFilter ? filterTags(t, filter) : [],
     ),
     positiveText: t('records.delete'),
     action: () => {
@@ -343,7 +318,6 @@ watch(
   groupId,
   () => {
     void load()
-    void loadBlueprints()
     void loadRetention()
   },
   { immediate: true },
@@ -425,25 +399,6 @@ function detailLink(r: ExecutionRecordItem) {
         data-testid="filters"
         @submit.prevent
       >
-        <label
-          v-if="blueprints.length"
-          class="rg-field"
-        >
-          <span class="label">{{ t('records.filterBlueprint') }}</span>
-          <select
-            class="rg-input"
-            :value="filters.blueprint"
-            data-testid="filter-blueprint"
-            @change="setFilter('blueprint', ($event.target as HTMLSelectElement).value)"
-          >
-            <option value="">{{ t('records.allBlueprints') }}</option>
-            <option
-              v-for="b in blueprints"
-              :key="b.id"
-              :value="String(b.id)"
-            >{{ b.name }}</option>
-          </select>
-        </label>
         <div class="rg-field">
           <span
             id="rec-event"
@@ -712,7 +667,7 @@ function detailLink(r: ExecutionRecordItem) {
                 {{ t('records.time') }}
               </th>
               <th scope="col">
-                {{ t('records.blueprint') }}
+                {{ t('records.commit') }}
               </th>
               <th scope="col">
                 {{ t('execBot.title') }}
@@ -782,14 +737,10 @@ function detailLink(r: ExecutionRecordItem) {
               </td>
               <td
                 class="rec-blueprint"
-                :data-label="t('records.blueprint')"
-                :data-testid="`blueprint-${r.id}`"
+                :data-label="t('records.commit')"
+                :data-testid="`commit-${r.id}`"
               >
-                <span
-                  class="rec-blueprint-name"
-                  :title="r.blueprint_name"
-                >{{ r.blueprint_name }}</span>
-                <small class="mono">v{{ r.version }}</small>
+                <small class="mono">#{{ r.commit_id }}</small>
               </td>
               <td
                 class="rec-bot"
@@ -889,7 +840,6 @@ function detailLink(r: ExecutionRecordItem) {
     v-model:show="exportOpen"
     :group-id="groupId"
     :filters="filters"
-    :blueprints="blueprints"
     @submitted="exported"
   />
 </template>

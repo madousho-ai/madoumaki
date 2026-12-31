@@ -213,3 +213,58 @@ func (s *Service) Update(ctx context.Context, groupID, id int64, p Patch) (*Item
 	}
 	return &Item{ID: b.ID, Key: b.Key, IsMain: b.IsMain != nil && *b.IsMain, Description: b.Description, DebugUntil: b.DebugUntil}, nil
 }
+
+// Get reads a blueprint row of the group; a row of another group reads as
+// not found.
+func (s *Service) Get(ctx context.Context, groupID, id int64) (*Item, error) {
+	b, err := store.GetBlueprint(ctx, s.o.DB, groupID, id)
+	if err != nil {
+		return nil, err
+	}
+	return &Item{ID: b.ID, Key: b.Key, IsMain: b.IsMain != nil && *b.IsMain, Description: b.Description, DebugUntil: b.DebugUntil}, nil
+}
+
+type CommitBlueprint struct {
+	ID      int64
+	Key     string
+	IsMain  bool
+	Name    string
+	Folder  string
+	Graph   Graph
+	Version int
+}
+
+type CommitView struct {
+	Commit     HeadView
+	Folders    []FolderView
+	Blueprints []CommitBlueprint
+}
+
+// GetCommit reads the whole blueprint set of one commit. A commit of another
+// group or one GC removed reads as store.ErrNotFound.
+func (s *Service) GetCommit(ctx context.Context, groupID, commitID int64) (*CommitView, error) {
+	db := s.o.DB
+	lc, err := loadCommit(ctx, db, groupID, commitID)
+	if err != nil {
+		return nil, err
+	}
+	hv, err := s.headView(ctx, db, groupID, lc)
+	if err != nil {
+		return nil, err
+	}
+	out := &CommitView{Commit: *hv, Folders: []FolderView{}, Blueprints: []CommitBlueprint{}}
+	for _, k := range slices.Sorted(maps.Keys(lc.set.Folders)) {
+		out.Folders = append(out.Folders, FolderView{Key: k, Name: lc.set.Folders[k]})
+	}
+	for _, k := range lc.set.Keys() {
+		b := lc.set.Blueprints[k]
+		v, err := store.GetVersionByID(ctx, db, groupID, *b.VersionID)
+		if err != nil {
+			return nil, err
+		}
+		out.Blueprints = append(out.Blueprints, CommitBlueprint{
+			ID: lc.ids[k], Key: k, IsMain: k == MainKey, Name: b.Name, Folder: b.Folder, Graph: b.Graph, Version: v.Version,
+		})
+	}
+	return out, nil
+}

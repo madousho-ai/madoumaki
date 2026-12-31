@@ -119,7 +119,7 @@ async function loadRecords(more = false) {
     const r = unwrap(
       await listExecutionRecords({
         path: { group_id: props.groupId },
-        query: { blueprint_id: props.blueprintId, event: props.event, page, limit: PAGE },
+        query: { event: props.event, page, limit: PAGE },
       }),
     )
     if (gen !== recordsGen) return
@@ -547,7 +547,7 @@ watch(
                     class="muted dr-nolabel"
                   >{{ t('blueprintEditor.dryRun.noLabels') }}</span>
                 </span>
-                <span class="mono muted dr-ver">v{{ r.version }}</span>
+                <span class="mono muted dr-ver">#{{ r.commit_id }}</span>
               </button>
             </li>
           </ul>

@@ -1,0 +1,322 @@
+import { defineStore } from 'pinia'
+import { getBlueprintCommit, getBlueprintOptions, listBlueprints } from '../api/gen/sdk.gen'
+import type {
+  BlueprintCommitDetail,
+  BlueprintCommitRef,
+  BlueprintIssues,
+  BlueprintEvent,
+  BlueprintList,
+  BlueprintOptions,
+  EventSourceNode,
+  Graph,
+  Shape,
+  WorkspaceBody,
+} from '../api/gen/types.gen'
+import { unwrap } from '../api/result'
+
+export const MAIN_KEY = 'main'
+export const GRAPH_SCHEMA_VERSION = 4
+const STORAGE_VERSION = 1
+
+export interface BundleSource {
+  id: string
+  key: string
+}
+
+export interface WorkspaceBlueprint {
+  name: string
+  folder: string | null
+  graph: Graph
+  description?: string
+  bundle?: BundleSource
+}
+
+export type WorkspaceConflict = Record<string, unknown>
+
+interface StoredHead {
+  v: number
+  base: number | null
+  folders: Record<string, string> | null
+  deleted: string[]
+  conflicts: WorkspaceConflict[]
+}
+
+export type WorkspaceStatus = 'idle' | 'loading' | 'ready' | 'error'
+
+export function storageKey(userId: number, groupId: number, blueprint?: string): string {
+  const head = `rg.ws.${String(userId)}.${String(groupId)}`
+  return blueprint === undefined ? head : `${head}.${blueprint}`
+}
+
+// 从没提交过的群，后端不给主蓝图的图；照 Go 的 NewMainGraph 按 blueprint-options 的事件补消息源，节点 ID 就是事件种类
+export function newMainGraph(events: readonly BlueprintEvent[]): Graph {
+  const nodes: EventSourceNode[] = events.map((ev, i) => ({
+    id: ev.event,
+    kind: 'event_source',
+    pos: [0, 160 * i],
+    config: { enrich: Object.fromEntries((ev.config_fields ?? []).map((f) => [f, false])) },
+  }))
+  return { schema: GRAPH_SCHEMA_VERSION, nodes, edges: [] }
+}
+
+function clone<T>(v: T): T {
+  return JSON.parse(JSON.stringify(v)) as T
+}
+
+function canonical(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(canonical).join(',')}]`
+  if (v && typeof v === 'object') {
+    const o = v as Record<string, unknown>
+    return `{${Object.keys(o)
+      .filter((k) => o[k] !== undefined)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${canonical(o[k])}`)
+      .join(',')}}`
+  }
+  return JSON.stringify(v ?? null)
+}
+
+function same(a: unknown, b: unknown): boolean {
+  return canonical(a) === canonical(b)
+}
+
+function readJSON(key: string): unknown {
+  try {
+    const raw = localStorage.getItem(key)
+    return raw === null ? null : (JSON.parse(raw) as unknown)
+  } catch {
+    return null
+  }
+}
+
+function readStoredHead(key: string): StoredHead | null {
+  const v = readJSON(key) as Partial<StoredHead> | null
+  if (!v || typeof v !== 'object' || v.v !== STORAGE_VERSION) return null
+  return {
+    v: STORAGE_VERSION,
+    base: typeof v.base === 'number' ? v.base : null,
+    folders: v.folders && typeof v.folders === 'object' ? v.folders : null,
+    deleted: Array.isArray(v.deleted) ? v.deleted.filter((k): k is string => typeof k === 'string') : [],
+    conflicts: Array.isArray(v.conflicts) ? v.conflicts : [],
+  }
+}
+
+function storedKeys(prefix: string): string[] {
+  const out: string[] = []
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i)
+    // 前缀带上「.」：群 2 的 rg.ws.1.2 不能吃掉群 23 的 rg.ws.1.23
+    if (k?.startsWith(`${prefix}.`)) out.push(k.slice(prefix.length + 1))
+  }
+  return out
+}
+
+function fromCommit(detail: BlueprintCommitDetail) {
+  const blueprints: Record<string, WorkspaceBlueprint> = {}
+  for (const b of detail.blueprints ?? []) blueprints[b.key] = { name: b.name, folder: b.folder, graph: b.graph }
+  const folders = Object.fromEntries((detail.folders ?? []).map((f) => [f.key, f.name]))
+  return { blueprints, folders }
+}
+
+export interface WorkspaceState {
+  groupId: number | null
+  userId: number | null
+  status: WorkspaceStatus
+  // 载入时服务器的 head；base 可能比它旧（浏览器里存着的改动是从旧提交开始的）
+  head: BlueprintCommitRef | null
+  list: BlueprintList | null
+  options: BlueprintOptions | null
+  base: number | null
+  committed: Record<string, WorkspaceBlueprint>
+  committedFolders: Record<string, string>
+  blueprints: Record<string, WorkspaceBlueprint>
+  deleted: string[]
+  folders: Record<string, string>
+  conflicts: WorkspaceConflict[]
+  checks: Record<string, BlueprintIssues>
+  persistFailed: boolean
+}
+
+export const useWorkspaceStore = defineStore('blueprint-workspace', {
+  state: (): WorkspaceState => ({
+    groupId: null,
+    userId: null,
+    status: 'idle',
+    head: null,
+    list: null,
+    options: null,
+    base: null,
+    committed: {},
+    committedFolders: {},
+    blueprints: {},
+    deleted: [],
+    folders: {},
+    conflicts: [],
+    checks: {},
+    persistFailed: false,
+  }),
+  getters: {
+    view(s): Record<string, WorkspaceBlueprint> {
+      const out: Record<string, WorkspaceBlueprint> = {}
+      for (const [k, b] of Object.entries(s.committed)) if (!s.deleted.includes(k)) out[k] = b
+      for (const [k, b] of Object.entries(s.blueprints)) out[k] = b
+      return out
+    },
+    foldersChanged(s): boolean {
+      return !same(s.folders, s.committedFolders)
+    },
+    changedKeys(s): string[] {
+      return [...new Set([...Object.keys(s.blueprints), ...s.deleted])]
+    },
+    dirty(): boolean {
+      return this.changedKeys.length > 0 || this.foldersChanged || this.conflicts.length > 0
+    },
+    nodeEvents(s): (key: string) => Record<string, string> {
+      return (key) => s.checks[key]?.node_events ?? {}
+    },
+    scope(s): (key: string) => Record<string, Shape> {
+      return (key) => s.checks[key]?.scope ?? {}
+    },
+  },
+  actions: {
+    async load(groupId: number, userId: number): Promise<void> {
+      this.$reset()
+      this.groupId = groupId
+      this.userId = userId
+      this.status = 'loading'
+      try {
+        const [l, o] = await Promise.all([listBlueprints({ path: { group_id: groupId } }), getBlueprintOptions({ path: { group_id: groupId } })])
+        const list = unwrap(l)
+        const options = unwrap(o)
+        this.options = options
+        const prefix = storageKey(userId, groupId)
+        const stored = readStoredHead(prefix)
+        const base = stored ? stored.base : (list.head?.id ?? null)
+        this.list = list
+        this.head = list.head ?? null
+        this.base = base
+        if (base !== null) {
+          const c = fromCommit(unwrap(await getBlueprintCommit({ path: { group_id: groupId, commit_id: base } })))
+          this.committed = c.blueprints
+          this.committedFolders = c.folders
+        } else {
+          const main = (list.blueprints ?? []).find((b) => b.is_main)
+          this.committed = { [MAIN_KEY]: { name: main?.name ?? '', folder: null, graph: newMainGraph(options.events ?? []) } }
+          this.committedFolders = {}
+        }
+        this.folders = clone(stored?.folders ?? this.committedFolders)
+        this.deleted = stored?.deleted ?? []
+        this.conflicts = stored?.conflicts ?? []
+        for (const k of storedKeys(prefix)) {
+          const b = readJSON(storageKey(userId, groupId, k)) as WorkspaceBlueprint | null
+          if (b && typeof b === 'object' && typeof b.name === 'string' && typeof b.graph === 'object') this.blueprints[k] = b
+        }
+        this.status = 'ready'
+      } catch (e) {
+        this.status = 'error'
+        throw e
+      }
+    },
+
+    blueprint(key: string): WorkspaceBlueprint | undefined {
+      return this.view[key]
+    },
+
+    // 改回和基础提交一样时就不算改动，「未提交」才准
+    setBlueprint(key: string, patch: Partial<WorkspaceBlueprint>) {
+      const cur = this.view[key] as WorkspaceBlueprint | undefined
+      const next = { ...(cur ?? { name: '', folder: null, graph: { schema: GRAPH_SCHEMA_VERSION, nodes: [], edges: [] } }), ...clone(patch) }
+      const base = this.committed[key] as WorkspaceBlueprint | undefined
+      if (base && same(next, base)) {
+        // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
+        delete this.blueprints[key]
+      } else this.blueprints[key] = next
+      this.deleted = this.deleted.filter((k) => k !== key)
+      this.persist()
+    },
+
+    setGraph(key: string, graph: Graph) {
+      this.setBlueprint(key, { graph })
+    },
+
+    setFolders(folders: Record<string, string>) {
+      this.folders = clone(folders)
+      this.persist()
+    },
+
+    discard(key?: string) {
+      if (key === undefined) {
+        this.blueprints = {}
+        this.deleted = []
+        this.folders = clone(this.committedFolders)
+        this.conflicts = []
+      } else {
+        // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
+        delete this.blueprints[key]
+        this.deleted = this.deleted.filter((k) => k !== key)
+      }
+      this.persist()
+    },
+
+    // 提交成功（或 200 没有改动）后：base 换成 head，丢掉改动。不传就重新取服务器的 head
+    async adoptCommit(commit?: BlueprintCommitRef | null): Promise<void> {
+      if (this.groupId === null) return
+      const groupId = this.groupId
+      let id = commit?.id ?? null
+      if (id === null) {
+        const list = unwrap(await listBlueprints({ path: { group_id: groupId } }))
+        this.list = list
+        id = list.head?.id ?? null
+      }
+      if (id === null) return
+      const c = fromCommit(unwrap(await getBlueprintCommit({ path: { group_id: groupId, commit_id: id } })))
+      this.base = id
+      this.head = commit ?? this.list?.head ?? null
+      this.committed = c.blueprints
+      this.committedFolders = c.folders
+      this.blueprints = {}
+      this.deleted = []
+      this.folders = clone(c.folders)
+      this.conflicts = []
+      this.checks = {}
+      this.persist()
+    },
+
+    applyCheck(blueprints: Record<string, BlueprintIssues>) {
+      this.checks = blueprints
+    },
+
+    toBody(): WorkspaceBody {
+      const blueprints: WorkspaceBody['blueprints'] = {}
+      for (const [k, b] of Object.entries(this.blueprints)) {
+        blueprints[k] = { name: b.name, folder: b.folder, graph: b.graph, ...(b.description !== undefined ? { description: b.description } : {}) }
+      }
+      return { base: this.base, blueprints, deleted: [...this.deleted], folders: { ...this.folders } }
+    },
+
+    persist() {
+      if (this.groupId === null || this.userId === null) return
+      const prefix = storageKey(this.userId, this.groupId)
+      try {
+        for (const k of storedKeys(prefix)) if (!(k in this.blueprints)) localStorage.removeItem(storageKey(this.userId, this.groupId, k))
+        if (!this.dirty) {
+          localStorage.removeItem(prefix)
+          this.persistFailed = false
+          return
+        }
+        const head: StoredHead = {
+          v: STORAGE_VERSION,
+          base: this.base,
+          folders: this.foldersChanged ? this.folders : null,
+          deleted: this.deleted,
+          conflicts: this.conflicts,
+        }
+        localStorage.setItem(prefix, JSON.stringify(head))
+        for (const [k, b] of Object.entries(this.blueprints)) localStorage.setItem(storageKey(this.userId, this.groupId, k), JSON.stringify(b))
+        this.persistFailed = false
+      } catch {
+        this.persistFailed = true
+      }
+    },
+  },
+})

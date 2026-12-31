@@ -4,13 +4,13 @@ import { dateTime } from './format'
 
 type T = (key: string, named?: Record<string, unknown>) => string
 
-export type Filters = { blueprint: string; event: '' | EventKind; labels: string[]; since: string; until: string }
+export type Filters = { event: '' | EventKind; labels: string[]; since: string; until: string }
 
 export const MAX_LABELS = 10
 export const LABEL_LENGTH = 32
 
 export function emptyFilters(): Filters {
-  return { blueprint: '', event: '', labels: [], since: '', until: '' }
+  return { event: '', labels: [], since: '', until: '' }
 }
 
 // datetime-local 没有时区，按浏览器本地时间理解，再转成 RFC 3339 发给服务端
@@ -36,7 +36,6 @@ export function badRange(f: Pick<Filters, 'since' | 'until'>): boolean {
 
 export function queryOfFilter(f: DeleteExecutionRecordsFilter): Record<string, string | string[]> {
   const out: Record<string, string | string[]> = {}
-  if (f.blueprint_id !== undefined) out.blueprint = String(f.blueprint_id)
   if (f.event) out.event = f.event
   if (f.labels?.length) out.label = [...f.labels]
   if (f.since) out.since = toLocal(f.since)
@@ -46,7 +45,6 @@ export function queryOfFilter(f: DeleteExecutionRecordsFilter): Record<string, s
 
 export function filterOf(f: Filters): DeleteExecutionRecordsFilter {
   const out: DeleteExecutionRecordsFilter = {}
-  if (f.blueprint) out.blueprint_id = Number(f.blueprint)
   if (f.event) out.event = f.event
   if (f.labels.length) out.labels = [...f.labels]
   const since = toIso(f.since)
@@ -56,10 +54,9 @@ export function filterOf(f: Filters): DeleteExecutionRecordsFilter {
   return out
 }
 
-export function filterTags(t: T, f: DeleteExecutionRecordsFilter, blueprintName?: (id: number) => string | undefined): string[] {
+export function filterTags(t: T, f: DeleteExecutionRecordsFilter): string[] {
   const tag = (name: string, value: string) => t('records.filterTag', { name: t(name), value })
   const out: string[] = []
-  if (f.blueprint_id !== undefined) out.push(tag('records.filterBlueprint', blueprintName?.(f.blueprint_id) ?? t('records.blueprintN', { id: f.blueprint_id })))
   if (f.event) out.push(tag('records.filterEvent', t(`blueprintTerms.event.${f.event}`)))
   for (const l of f.labels ?? []) out.push(tag('records.filterLabel', l))
   if (f.since) out.push(tag('records.since', dateTime(f.since)))

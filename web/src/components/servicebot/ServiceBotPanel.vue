@@ -2,7 +2,7 @@
 import { computed, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { NButton, NSpin, useMessage } from 'naive-ui'
-import { clearGroupServiceBot, getGroupServiceBot, setGroupServiceBot, setSendNodesDelegation, setServiceBotDelegation } from '../../api/gen/sdk.gen'
+import { clearGroupServiceBot, getGroupServiceBot, setGroupServiceBot, setServiceBotDelegation } from '../../api/gen/sdk.gen'
 import type { ServiceBotBody, ServiceBotCandidate, ServiceBotCurrent } from '../../api/gen/types.gen'
 import { HttpError, unwrap } from '../../api/result'
 import { useConfirm } from '../../composables/useConfirm'
@@ -150,31 +150,21 @@ function confirmUnbind() {
   })
 }
 
-type SwitchKey = 'serviceBot' | 'sendNodes'
+type SwitchKey = 'serviceBot'
 
-const SWITCHES: { key: SwitchKey; testid: string; text: string }[] = [
-  { key: 'serviceBot', testid: 'service-bot-delegation', text: 'delegation' },
-  { key: 'sendNodes', testid: 'send-nodes-delegation', text: 'sendNodesDelegation' },
-]
+const SWITCHES: { key: SwitchKey; testid: string; text: string }[] = [{ key: 'serviceBot', testid: 'service-bot-delegation', text: 'delegation' }]
 
 const switchDraft = ref<Partial<Record<SwitchKey, boolean>>>({})
 const switchSaving = ref<Partial<Record<SwitchKey, boolean>>>({})
 const switchFailed = ref<Partial<Record<SwitchKey, boolean>>>({})
 
 function switchValue(key: SwitchKey) {
-  const saved = key === 'serviceBot' ? group.value.service_bot?.delegation : group.value.send_nodes?.delegation
-  return switchDraft.value[key] ?? saved
+  return switchDraft.value[key] ?? group.value.service_bot?.delegation
 }
 
-async function writeSwitch(key: SwitchKey, enabled: boolean) {
-  const path = { group_id: group.value.id }
-  if (key === 'serviceBot') {
-    const body = unwrap(await setServiceBotDelegation({ path, body: { enabled } }))
-    setGroup({ ...group.value, service_bot: { ...group.value.service_bot, delegation: body.enabled } })
-    return body.enabled
-  }
-  const body = unwrap(await setSendNodesDelegation({ path, body: { enabled } }))
-  setGroup({ ...group.value, send_nodes: { ...group.value.send_nodes, delegation: body.enabled } })
+async function writeSwitch(_key: SwitchKey, enabled: boolean) {
+  const body = unwrap(await setServiceBotDelegation({ path: { group_id: group.value.id }, body: { enabled } }))
+  setGroup({ ...group.value, service_bot: { ...group.value.service_bot, delegation: body.enabled } })
   return body.enabled
 }
 

@@ -1,57 +1,92 @@
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
-import { checkBlueprintGraph } from '../api/gen/sdk.gen'
-import type { BlueprintCheck, BlueprintProblem, Condition, Graph, Shape } from '../api/gen/types.gen'
+import { checkBlueprintSet } from '../api/gen/sdk.gen'
+import type { BlueprintCommitRef, BlueprintIssues, BlueprintProblem, Shape, WorkspaceBody } from '../api/gen/types.gen'
 import { unwrap } from '../api/result'
+import { locate, NO_ISSUES, type GraphIssues } from './issues'
+import { useWorkspaceStore } from './workspace'
 
-export const CHECK_DELAY = 300
+export const CHECK_DELAY = 800
 
-export interface CheckResult {
+export interface BlueprintCheckResult {
   errors: BlueprintProblem[]
   warnings: BlueprintProblem[]
-  refInputs: Record<string, Condition>
+  nodeEvents: Record<string, string>
   scope: Record<string, Shape>
+  issues: GraphIssues
 }
 
-export interface GraphCheckOptions {
-  groupId: () => number
-  graph: () => Graph | null
+export interface CheckResult {
+  blueprints: Record<string, BlueprintCheckResult>
+  head: BlueprintCommitRef | null
+}
+
+export interface WorkspaceCheckOptions {
   readonly: () => boolean
 }
 
-export function checkKey(graph: Graph): string {
-  return JSON.stringify({ ...graph, nodes: (graph.nodes ?? []).map((n) => ({ ...n, position: undefined })) })
+const EMPTY: BlueprintCheckResult = { errors: [], warnings: [], nodeEvents: {}, scope: {}, issues: NO_ISSUES }
+
+// 只挪了节点位置不必重新检查
+export function checkKey(body: WorkspaceBody): string {
+  const blueprints = Object.fromEntries(
+    Object.entries(body.blueprints).map(([k, b]) => [k, { ...b, graph: { ...b.graph, nodes: (b.graph.nodes ?? []).map((n) => ({ ...n, pos: undefined })) } }]),
+  )
+  return JSON.stringify({ ...body, blueprints })
 }
 
-function normalize(r: BlueprintCheck): CheckResult {
-  return { errors: r.errors ?? [], warnings: r.warnings ?? [], refInputs: r.ref_inputs ?? {}, scope: r.scope ?? {} }
+function normalize(r: BlueprintIssues): BlueprintCheckResult {
+  const errors = r.errors ?? []
+  const warnings = r.warnings ?? []
+  return { errors, warnings, nodeEvents: r.node_events, scope: r.scope, issues: locate([...errors, ...warnings]) }
 }
 
-export function useGraphCheck(opts: GraphCheckOptions) {
+export function useWorkspaceCheck(opts: WorkspaceCheckOptions) {
+  const ws = useWorkspaceStore()
   const result = shallowRef<CheckResult | null>(null)
   const failed = ref(false)
-  const key = computed(() => {
-    const g = opts.graph()
-    return g ? checkKey(g) : null
-  })
+  const key = computed(() => (ws.status === 'ready' && ws.groupId !== null ? checkKey(ws.toBody()) : null))
   let seq = 0
   let timer: ReturnType<typeof setTimeout> | undefined
+  let inflight = false
+  let again = false
+  let sent: string | null = null
 
   function cancel() {
     clearTimeout(timer)
     timer = undefined
   }
 
-  async function run() {
-    const graph = opts.graph()
-    if (!graph || opts.readonly()) return
+  // 同一时间只发一个：在途时只记 again，回来后按当时的工作区再发一次，中间的版本都跳过
+  async function run(force = false) {
+    if (inflight) {
+      again = true
+      return
+    }
+    const groupId = ws.groupId
+    if (groupId === null || ws.status !== 'ready' || opts.readonly()) return
+    const body = ws.toBody()
+    const k = checkKey(body)
+    if (!force && k === sent) return
     const n = ++seq
+    inflight = true
+    sent = k
     try {
-      const r = normalize(unwrap(await checkBlueprintGraph({ path: { group_id: opts.groupId() }, body: { graph } })))
-      if (n !== seq) return
-      result.value = r
-      failed.value = false
+      const r = unwrap(await checkBlueprintSet({ path: { group_id: groupId }, body }))
+      if (n === seq) {
+        const blueprints = Object.fromEntries(Object.entries(r.blueprints).map(([k, v]) => [k, normalize(v)]))
+        result.value = { blueprints, head: r.head ?? null }
+        ws.applyCheck(r.blueprints)
+        failed.value = false
+      }
     } catch {
       if (n === seq) failed.value = true
+      sent = null
+    } finally {
+      inflight = false
+    }
+    if (again) {
+      again = false
+      void run()
     }
   }
 
@@ -66,26 +101,32 @@ export function useGraphCheck(opts: GraphCheckOptions) {
 
   watch([key, () => opts.readonly()], schedule, { immediate: true })
 
-  onScopeDispose(cancel)
+  onScopeDispose(() => {
+    cancel()
+    again = false
+    seq++
+  })
 
   function reset() {
     seq++
+    again = false
+    sent = null
     result.value = null
     failed.value = false
+    ws.applyCheck({})
     schedule()
   }
 
   function retry() {
     cancel()
-    void run()
+    void run(true)
   }
 
   return {
     result,
-    errors: computed(() => result.value?.errors ?? []),
-    warnings: computed(() => result.value?.warnings ?? []),
-    refInputs: computed(() => result.value?.refInputs ?? {}),
-    scope: computed(() => result.value?.scope ?? {}),
+    of: (bp: string): BlueprintCheckResult => result.value?.blueprints[bp] ?? EMPTY,
+    hasErrors: computed(() => Object.values(result.value?.blueprints ?? {}).some((b) => b.errors.length > 0)),
+    head: computed(() => result.value?.head ?? null),
     failed,
     reset,
     retry,

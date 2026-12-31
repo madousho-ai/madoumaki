@@ -3,13 +3,13 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Handle, Position } from '@xyflow/vue'
 import AppIcon from '../../components/AppIcon.vue'
-import { CATEGORY, ICON, useCanvas, type CanvasPort } from '../context'
-import { NODE_DESCRIPTION, PORT_ROW, type NodeKind } from '../flow'
+import { CATEGORY, ICON, useCanvas, type CanvasPort, type KnownKind } from '../context'
+import { NODE_DESCRIPTION, PORT_ROW } from '../flow'
 import { UNCONNECTED } from '../issues'
 import { isExec } from '../ports'
 import { useIssueText } from '../text'
 
-const props = defineProps<{ id: string; kind: NodeKind; name: string; refName?: string; description?: string; selected?: boolean }>()
+const props = defineProps<{ id: string; kind: KnownKind; name: string; refName?: string; description?: string; selected?: boolean }>()
 
 const UNNAMED_EXEC = ['in', 'out']
 
@@ -25,7 +25,6 @@ const hasPorts = computed(() => ports.value.inputs.length + ports.value.outputs.
 const errors = computed(() => canvas.errorCount(props.id))
 const warnings = computed(() => canvas.warningCount(props.id))
 const category = computed(() => CATEGORY[props.kind])
-const pending = computed(() => !!canvas.pendingSend?.(props.id))
 const walk = computed(() => canvas.walk(props.id))
 const walkClass = computed(() => {
   const w = walk.value
@@ -37,12 +36,12 @@ const walkClass = computed(() => {
 const portKey = (p: string) => `blueprintTerms.port.${p.startsWith('@') ? p.slice(1) : p}`
 const translated = (p: string) => te(portKey(p))
 const portName = (p: string) => (translated(p) ? t(portKey(p)) : p)
-const shownName = (p: CanvasPort) => (p.ref ? p.name : portName(p.name))
-const literal = (p: CanvasPort) => !!p.stray || !!p.ref || !translated(p.name)
+const shownName = (p: CanvasPort) => portName(p.name)
+const literal = (p: CanvasPort) => !!p.stray || !translated(p.name)
 const typeName = (type: string | undefined) => (type && te(`blueprintTerms.type.${type}`) ? t(`blueprintTerms.type.${type}`) : (type ?? ''))
 
 function optional(p: CanvasPort): boolean {
-  return p.kind === 'data_in' && !p.required && !p.stray && !p.ref && !canvas.link(props.id, p.name, true)
+  return p.kind === 'data_in' && !p.required && !p.stray && !canvas.link(props.id, p.name, true)
 }
 
 function label(p: CanvasPort): string | null {
@@ -113,22 +112,6 @@ function connectable(p: CanvasPort, input: boolean) {
         class="bp-node-ref mono"
         :title="refName"
       >{{ refName }}</code>
-      <span
-        v-if="pending"
-        class="bp-node-pending"
-        :title="t('sendNodes.badgeTitle')"
-        :data-testid="`node-pending-${id}`"
-      >
-        <AppIcon
-          name="clock"
-          :size="10"
-        />
-        <span
-          class="bp-node-pending-text"
-          aria-hidden="true"
-        >{{ t('sendNodes.badge') }}</span>
-        <span class="sr-only">{{ t('sendNodes.badgeTitle') }}</span>
-      </span>
       <span
         v-if="errors"
         class="bp-node-error"
@@ -355,30 +338,6 @@ function connectable(p: CanvasPort, input: boolean) {
   background: color-mix(in srgb, var(--tone) 12%, var(--surface));
   color: var(--tone);
   font: 600 10px / 1.5 var(--mono);
-}
-.bp-node-pending {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 3px;
-  height: 16px;
-  padding: 0 5px;
-  border: 1px dashed color-mix(in srgb, var(--warning) 60%, var(--edge));
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--warning) 12%, var(--surface));
-  color: var(--warning);
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 1;
-  white-space: nowrap;
-}
-@container (max-width: 210px) {
-  .bp-node-pending-text {
-    display: none;
-  }
-  .bp-node-pending {
-    padding: 0 3px;
-  }
 }
 .bp-node-error {
   display: inline-flex;

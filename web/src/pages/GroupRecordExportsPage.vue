@@ -3,7 +3,7 @@ import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, wat
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRoute } from 'vue-router'
 import { NButton, NSpin, useMessage } from 'naive-ui'
-import { cancelRecordExport, deleteRecordExport, listBlueprints, listRecordExports } from '../api/gen/sdk.gen'
+import { cancelRecordExport, deleteRecordExport, listRecordExports } from '../api/gen/sdk.gen'
 import type { RecordExportBody, RecordExportQuota, RecordExportWindow } from '../api/gen/types.gen'
 import { HttpError, REASON_HEADER, statusOf, unwrap } from '../api/result'
 import { useConfirm } from '../composables/useConfirm'
@@ -29,7 +29,6 @@ const message = useMessage()
 const groupId = computed(() => group.value.id)
 const actions = computed(() => group.value.allowed_actions ?? [])
 const allowed = computed(() => actions.value.includes('group.records.export') && (group.value.record_exports?.available))
-const canViewBlueprints = computed(() => actions.value.includes('group.blueprints.view'))
 const recordsLink = computed(() => {
   const { page: _page, ...query } = route.query
   return { name: 'groupRecords', params: { groupId: String(groupId.value) }, query }
@@ -50,7 +49,6 @@ const error = shallowRef<unknown>(null)
 const actionError = ref<string | null>(null)
 const busyId = ref<number | null>(null)
 const panel = ref<HTMLElement | null>(null)
-const blueprintNames = shallowRef(new Map<number, string>())
 
 const errorStatus = computed(() => (error.value ? statusOf(error.value) : null))
 const notFound = computed(() => !allowed.value || errorStatus.value === 404 || errorStatus.value === 403)
@@ -83,16 +81,6 @@ async function load() {
     if (gen === generation && alive) error.value = err
   } finally {
     if (gen === generation && alive) loading.value = false
-  }
-}
-
-async function loadBlueprints() {
-  if (!canViewBlueprints.value || !allowed.value) return
-  try {
-    const layout = unwrap(await listBlueprints({ path: { group_id: groupId.value } }))
-    blueprintNames.value = new Map((layout.folders ?? []).flatMap((f) => f.blueprints ?? []).map((b) => [b.id, b.name]))
-  } catch {
-    blueprintNames.value = new Map()
   }
 }
 
@@ -134,7 +122,6 @@ watch(
   groupId,
   () => {
     void load()
-    void loadBlueprints()
   },
   { immediate: true },
 )
@@ -176,7 +163,7 @@ const windowText = computed(() => {
 })
 
 function tagsOf(e: RecordExportBody): string[] {
-  return filterTags((key, named) => t(key, named ?? {}), e.filter ?? {}, (id) => blueprintNames.value.get(id))
+  return filterTags((key, named) => t(key, named ?? {}), e.filter ?? {})
 }
 
 function limitText(e: RecordExportBody): string {

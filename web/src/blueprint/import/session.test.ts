@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { BlueprintFile } from '../../api/gen/types.gen'
+import type { BlueprintFile } from './file'
 import { abandonImport, activeImport, finishImport, recordCreated, recordSkipped, startImport, takeOutcome } from './session'
 
 const GRAPH = { schema: 3, nodes: [], edges: [] }

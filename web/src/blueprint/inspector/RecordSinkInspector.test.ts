@@ -5,6 +5,8 @@ import type { GrantSet } from '../../api/gen/types.gen'
 import type { RecordConfig } from '../config'
 import type { Issue } from '../issues'
 import RecordSinkInspector from './RecordSinkInspector.vue'
+import { STATIC } from '../../mock/static'
+import RefInput from '../RefInput.vue'
 
 const GRANTS: GrantSet = { references: true, public_pages: true, images: true, personal_channel: true, image_storage: true }
 const DENIED: GrantSet = { ...GRANTS, image_storage: false }
@@ -113,5 +115,17 @@ describe('RecordSinkInspector', () => {
     expect(w.get('[data-testid="record-grant"]').text()).toBe('需要 Root 允许')
     expect(w.get('[data-testid="record-inactive"]').text()).toBe('消息源没打开图片，不会存')
     expect(w.get('[data-testid="record-not-granted"]').text()).toContain('保存时会改成只存元数据')
+  })
+})
+
+describe('RecordSinkInspector subject', () => {
+  it('edits the subject as a reference input written into inputs.subject', () => {
+    const w = mount(RecordSinkInspector, {
+      props: { config: { image_storage: 'metadata' }, options: STATIC.blueprint_options, event: 'message', inputs: {} },
+      global: { plugins: [i18n] },
+    })
+    expect(w.findAll('[data-testid^="node-input-"]').map((f) => f.attributes('data-testid'))).toEqual(['node-input-subject'])
+    w.getComponent(RefInput).vm.$emit('update:modelValue', 'evt.reply_message')
+    expect(w.emitted('update-inputs')).toEqual([[{ subject: { ref: 'evt.reply_message' } }]])
   })
 })

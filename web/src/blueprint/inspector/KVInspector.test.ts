@@ -6,8 +6,6 @@ import { canvasKey, ICON, type CanvasContext } from '../context'
 import ExprInput from '../ExprInput.vue'
 import { changeOp, joinAmount, opsFor, splitAmount } from '../kvOps'
 import KVNode from '../nodes/KVNode.vue'
-import { OPTIONS } from '../../testing/ports.fixture'
-import { mergeConditions, portLookup, portTable } from '../ports'
 import KVInspector from './KVInspector.vue'
 
 const LIMITS = { kv_max_wait_min: 2, kv_max_wait_max: 45 }
@@ -57,7 +55,7 @@ describe('kvOps', () => {
   })
 
   it('splits a signed amount into add or take away and joins it back', () => {
-    for (const a of ['1', '-1', '25', '-{{ src.sender.id }}', '{{ n }}', '-', '', '--3']) expect(joinAmount(splitAmount(a))).toBe(a)
+    for (const a of ['1', '-1', '25', '-{{ evt.sender.id }}', '{{ n }}', '-', '', '--3']) expect(joinAmount(splitAmount(a))).toBe(a)
     expect(splitAmount('-5')).toEqual({ dec: true, n: '5' })
     expect(splitAmount(undefined)).toEqual({ dec: false, n: '1' })
   })
@@ -75,23 +73,17 @@ describe('KVInspector', () => {
     i18n.global.locale.value = 'en'
   })
 
-  it('edits the key as a template and the node gains a data input once the check names src.sender', async () => {
+  it('edits the key as a template; the key grows no data input', async () => {
     const w = mountInspector('kv_write', { op: 'incr', key: '', amount: '1', max_wait: 10 })
     await flushPromises()
     const key = input(w, 'kv-key')
     expect(key.props('template')).toBe(true)
     expect(w.get('[data-testid="kv-key"]').classes()).toContain('template')
-    key.vm.$emit('update:modelValue', 'warn:{{ src.sender.id }}')
-    const config = { op: 'incr', key: 'warn:{{ src.sender.id }}', amount: '1', max_wait: 10 }
-    expect(last(w)).toEqual(config)
+    key.vm.$emit('update:modelValue', 'warn:{{ evt.sender.id }}')
+    expect(last(w)).toEqual({ op: 'incr', key: 'warn:{{ evt.sender.id }}', amount: '1', max_wait: 10 })
     expect(w.text()).not.toMatch(/valkey/i)
-
-    const table = portTable(OPTIONS)
-    const node = { id: 'w1', type: 'kv_write', data: { ref: 'kvdb1', config } }
-    const inputs = mergeConditions(new Map(), { w1: { inputs: [{ port: 'src.sender', node: 'src', var: 'sender', type: 'participant', from: 5, to: 24 }] } })
-    const after = portLookup([node], table, { inputs, edges: [] })
-    const n = mountNode('kv_write', config, { ports: (id) => after(id)! })
-    expect(n.findAll('.handle').map((x) => x.attributes('data-port'))).toEqual(['in', 'src.sender', 'out', 'result'])
+    expect(w.find('[data-testid="node-inputs"]').exists()).toBe(false)
+    expect(w.emitted('update-inputs')).toBeUndefined()
   })
 
   it('shows only the read ops on a read node, grouped, with the command name as small help', () => {
@@ -105,7 +97,7 @@ describe('KVInspector', () => {
   })
 
   it('changes the op, keeps the key and drops the fields the new op does not use', async () => {
-    const w = mountInspector('kv_write', { op: 'set_add', key: 'seen', member: '{{ src.sender.id }}', max_wait: 10 })
+    const w = mountInspector('kv_write', { op: 'set_add', key: 'seen', member: '{{ evt.sender.id }}', max_wait: 10 })
     await w.get('[data-testid="kv-op"]').setValue('hash_set')
     expect(last(w)).toEqual({ op: 'hash_set', key: 'seen', field: '', value: '', max_wait: 10 })
   })
@@ -216,10 +208,10 @@ describe('KVNode', () => {
 
   it('shows the op in words and the fields, and has its own icon for read and write', () => {
     expect(ICON.kv_read).not.toBe(ICON.kv_write)
-    const w = mountNode('kv_write', { op: 'set', key: 'note:{{ src.sender.id }}', value: '{{ src.sender.name }}\nsaid hi', expiry: 'clear', if: 'always', max_wait: 10 })
+    const w = mountNode('kv_write', { op: 'set', key: 'note:{{ evt.sender.id }}', value: '{{ evt.sender.name }}\nsaid hi', expiry: 'clear', if: 'always', max_wait: 10 })
     const summary = w.get('[data-testid="node-kv-w1"]')
     expect(summary.get('.bp-node-kv-op').text()).toBe('Set')
-    expect(summary.get('code').text()).toBe('note:{{ src.sender.id }} = {{ src.sender.name }} said hi')
+    expect(summary.get('code').text()).toBe('note:{{ evt.sender.id }} = {{ evt.sender.name }} said hi')
     expect(summary.get('code').classes()).toContain('mono')
     expect(w.get('.bp-node').classes()).toContain('cat-data')
   })

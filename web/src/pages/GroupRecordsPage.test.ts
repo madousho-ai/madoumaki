@@ -34,7 +34,6 @@ function group(actions: string[], available = false): GroupBody {
     record_exports: { available, delegation: false },
     not_serving_reason: null,
     service_bot: { kind: 'instance', bot_id: null, username: 'madoumaki_bot', implicit: false, delegation: false },
-    send_nodes: { delegation: false },
   }
 }
 
@@ -43,9 +42,7 @@ function item(id: number, over: Partial<ExecutionRecordItem> = {}): ExecutionRec
     id,
     bot: { id: 1000000001, username: 'madoumaki_bot', is_instance: true },
     created_at: '2026-12-19T10:00:00Z',
-    blueprint_id: 5,
-    blueprint_name: 'ad-check',
-    version: 3,
+    commit_id: 41,
     event: 'message',
     trigger: 'auto',
     edited: false,
@@ -79,7 +76,7 @@ function many(from: number, n: number) {
 
 const DialogStub = defineComponent({
   name: 'RecordExportDialog',
-  props: { show: Boolean, groupId: Number, filters: Object, blueprints: Array },
+  props: { show: Boolean, groupId: Number, filters: Object },
   // eslint-disable-next-line vue/no-unused-emit-declarations -- the stub mirrors the real dialog's emits so listeners do not fall through as attrs
   emits: ['update:show', 'submitted'],
   setup(props) {
@@ -168,16 +165,15 @@ describe('GroupRecordsPage', () => {
     expect(rows).toEqual(['record-1002', 'record-1001'])
 
     const headers = wrapper.findAll('thead th').map((th) => th.text())
-    expect(headers).toEqual(['Time', 'Blueprint', 'Run by bot', 'Sender', 'Message', 'Label'])
+    expect(headers).toEqual(['Time', i18n.global.t('records.commit'), 'Run by bot', 'Sender', 'Message', 'Label'])
 
     const first = wrapper.get('[data-testid="record-1002"]')
     const cells = first.findAll('td')
     expect(cells).toHaveLength(6)
     expect(cells[0].text()).toContain('Message')
-    expect(cells[0].text()).not.toContain('ad-check')
-    expect(cells[1].attributes('data-testid')).toBe('blueprint-1002')
-    expect(cells[1].text()).toContain('ad-check')
-    expect(cells[1].text()).toContain('v3')
+    expect(cells[1].attributes('data-testid')).toBe('commit-1002')
+    expect(cells[1].text()).toBe('#41')
+    expect(cells[1].attributes('data-label')).toBe(i18n.global.t('records.commit'))
     expect(cells[2].find('[data-testid="bot-1002-instance"]').text()).toBe('Instance bot')
     expect(cells[3].attributes('data-testid')).toBe('subject-1002')
     expect(cells[4].find('[data-testid="excerpt-1002"]').exists()).toBe(true)
@@ -227,7 +223,7 @@ describe('GroupRecordsPage', () => {
   it('tags a failed record and names the failing node and reason on hover', async () => {
     api.listExecutionRecords.mockResolvedValue(
       page([
-        item(1002, { summary: { ...item(1002).summary, failed: { node: '金钱', category: 'upstream', reason: 'invalid_key' } } }),
+        item(1002, { summary: { ...item(1002).summary, failed: { blueprint: 'main', node: '金钱', category: 'upstream', reason: 'invalid_key' } } }),
         item(1001, { summary: { ...item(1001).summary, failed: null } as unknown as ExecutionRecordItem['summary'] }),
         item(1000),
       ]),
@@ -305,18 +301,12 @@ describe('GroupRecordsPage', () => {
     expect(wrapper.find('[data-testid="records-empty"]').exists()).toBe(false)
   })
 
-  it('filters by blueprint, event, label and time and keeps the filters in the address', async () => {
+  it('filters by event, label and time and keeps the filters in the address', async () => {
     const { wrapper, router } = await mountPage(['group.blueprints.view'])
-    const options = wrapper.findAll('[data-testid="filter-blueprint"] option').map((o) => o.text())
-    expect(options).toEqual(['All blueprints', 'ad-check', 'welcome'])
-
-    await wrapper.get('[data-testid="filter-blueprint"]').setValue('9')
-    await flushPromises()
-    expect(lastQuery()).toMatchObject({ blueprint_id: 9 })
 
     await wrapper.get('[data-testid="filter-event-member_join"]').trigger('click')
     await flushPromises()
-    expect(lastQuery()).toMatchObject({ blueprint_id: 9, event: 'member_join' })
+    expect(lastQuery()).toEqual({ page: 1, limit: 50, event: 'member_join' })
 
     await addLabel(wrapper, ' 疑似广告 ')
     expect(lastQuery()).toMatchObject({ label: ['疑似广告'] })
@@ -326,7 +316,7 @@ describe('GroupRecordsPage', () => {
     await wrapper.get('[data-testid="filter-since"]').setValue('2026-12-19T08:00')
     await flushPromises()
     expect(lastQuery().since).toBe(new Date('2026-12-19T08:00').toISOString())
-    expect(router.currentRoute.value.query).toEqual({ blueprint: '9', event: 'member_join', label: ['疑似广告', 'spam'], since: '2026-12-19T08:00' })
+    expect(router.currentRoute.value.query).toEqual({ event: 'member_join', label: ['疑似广告', 'spam'], since: '2026-12-19T08:00' })
     expect(router.currentRoute.value.fullPath).toContain('label=%E7%96%91%E4%BC%BC%E5%B9%BF%E5%91%8A&label=spam')
     expect(wrapper.get('[data-testid="open-1002"]').attributes('href')).toContain('/groups/12/records/1002?')
 
@@ -397,7 +387,7 @@ describe('GroupRecordsPage', () => {
   })
 
   it('reads the filters from the address', async () => {
-    const { wrapper } = await mountPage([], '/groups/12/records?event=message&label=spam&label=ad&label=spam&blueprint=x')
+    const { wrapper } = await mountPage(['group.blueprints.view'], '/groups/12/records?event=message&label=spam&label=ad&label=spam&blueprint=5')
     expect(lastQuery()).toEqual({ page: 1, limit: 50, event: 'message', label: ['spam', 'ad'] })
     expect(wrapper.findAll('[data-testid^="filter-label-tag-"]').map((t) => t.text())).toEqual(['spam', 'ad'])
   })
@@ -424,8 +414,8 @@ describe('GroupRecordsPage', () => {
     expect(wrapper.findAll('[data-testid^="label-1003-"]').map((l) => l.text())).toEqual(['广告', 'Ab', 'ab'])
   })
 
-  it('does not offer the blueprint filter without group.blueprints.view', async () => {
-    const { wrapper } = await mountPage()
+  it('offers no blueprint filter and loads no blueprints, even with group.blueprints.view', async () => {
+    const { wrapper } = await mountPage(['group.blueprints.view'])
     expect(api.listBlueprints).not.toHaveBeenCalled()
     expect(wrapper.find('[data-testid="filter-blueprint"]').exists()).toBe(false)
   })
@@ -676,18 +666,14 @@ describe('GroupRecordsPage', () => {
       expect(link.attributes('href')).toBe('/groups/12/record-exports')
     })
 
-    it('opens the dialog with the current filters and the loaded blueprints', async () => {
+    it('opens the dialog with the current filters', async () => {
       const { wrapper } = await mountPage([EXPORT, 'group.blueprints.view'], '/groups/12/records?blueprint=5&event=message&label=spam&since=2026-12-01T00:00', true)
       const stub = wrapper.getComponent(DialogStub)
       expect(stub.props('show')).toBe(false)
       await wrapper.get('[data-testid="records-export"]').trigger('click')
       expect(stub.props('show')).toBe(true)
       expect(stub.props('groupId')).toBe(12)
-      expect(stub.props('filters')).toEqual({ blueprint: '5', event: 'message', labels: ['spam'], since: '2026-12-01T00:00', until: '' })
-      expect(stub.props('blueprints')).toEqual([
-        { id: 5, name: 'ad-check' },
-        { id: 9, name: 'welcome' },
-      ])
+      expect(stub.props('filters')).toEqual({ event: 'message', labels: ['spam'], since: '2026-12-01T00:00', until: '' })
     })
 
     it('goes to the export list after submitting without a toast of its own', async () => {

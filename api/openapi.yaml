@@ -412,20 +412,27 @@ components:
           type: string
         id:
           type: string
+        inputs:
+          additionalProperties:
+            additionalProperties: false
+            properties:
+              const: {}
+              ref:
+                type: string
+            type: object
+          type: object
         kind:
           enum:
             - add_labels
           type: string
         name:
           type: string
-        position:
-          additionalProperties: false
-          properties:
-            x:
-              type: number
-            "y":
-              type: number
-          type: object
+        pos:
+          items:
+            type: number
+          maxItems: 2
+          minItems: 2
+          type: array
         ref:
           type: string
       required:
@@ -595,20 +602,27 @@ components:
           type: string
         id:
           type: string
+        inputs:
+          additionalProperties:
+            additionalProperties: false
+            properties:
+              const: {}
+              ref:
+                type: string
+            type: object
+          type: object
         kind:
           enum:
             - approve_join_request
           type: string
         name:
           type: string
-        position:
-          additionalProperties: false
-          properties:
-            x:
-              type: number
-            "y":
-              type: number
-          type: object
+        pos:
+          items:
+            type: number
+          maxItems: 2
+          minItems: 2
+          type: array
         ref:
           type: string
       required:
@@ -654,20 +668,27 @@ components:
           type: string
         id:
           type: string
+        inputs:
+          additionalProperties:
+            additionalProperties: false
+            properties:
+              const: {}
+              ref:
+                type: string
+            type: object
+          type: object
         kind:
           enum:
             - ban
           type: string
         name:
           type: string
-        position:
-          additionalProperties: false
-          properties:
-            x:
-              type: number
-            "y":
-              type: number
-          type: object
+        pos:
+          items:
+            type: number
+          maxItems: 2
+          minItems: 2
+          type: array
         ref:
           type: string
       required:
@@ -676,114 +697,86 @@ components:
     BlueprintCheck:
       additionalProperties: false
       properties:
-        errors:
+        blueprints:
+          additionalProperties:
+            $ref: "#/components/schemas/BlueprintIssues"
+          description: Issues of each checked blueprint, by key
+          type: object
+        head:
+          $ref: "#/components/schemas/BlueprintCommitRef"
+          description: null until the group's first commit
+      required:
+        - blueprints
+      type: object
+    BlueprintCommitDetail:
+      additionalProperties: false
+      properties:
+        blueprints:
           items:
-            $ref: "#/components/schemas/BlueprintProblem"
+            $ref: "#/components/schemas/CommittedBlueprint"
           type:
             - array
             - "null"
-        graph:
-          $ref: "#/components/schemas/Graph"
-          description: The upgraded graph; present only when the graph sent was upgraded from an older schema
-        ref_inputs:
-          additionalProperties:
-            $ref: "#/components/schemas/Condition"
-          description: Ref inputs of each node that has them, keyed by node ID
-          type: object
-        scope:
-          additionalProperties:
-            $ref: "#/components/schemas/Shape"
-          description: Blueprint ref name to the shape of what it refers to
-          type: object
-        warnings:
+        commit:
+          $ref: "#/components/schemas/BlueprintCommitRef"
+        folders:
           items:
-            $ref: "#/components/schemas/BlueprintProblem"
+            $ref: "#/components/schemas/BlueprintFolderItem"
           type:
             - array
             - "null"
       required:
-        - errors
-        - warnings
-        - ref_inputs
-        - scope
+        - commit
+        - folders
+        - blueprints
       type: object
-    BlueprintDetail:
+    BlueprintCommitRef:
       additionalProperties: false
       properties:
-        created_at:
-          format: date-time
-          type: string
-        created_by:
-          $ref: "#/components/schemas/RootRef"
-        current_version:
-          format: int64
-          type: integer
-        debug_until:
-          description: Debug mode is on while this is in the future
-          format: date-time
-          type:
-            - string
-            - "null"
-        description:
-          type: string
-        enabled:
-          type: boolean
-        event:
-          enum:
-            - message
-            - member_join
-            - join_request
-          type: string
-        folder_id:
-          format: int64
-          type: integer
-        graph:
-          $ref: "#/components/schemas/Graph"
-        id:
-          format: int64
-          type: integer
-        name:
-          type: string
-        on_failure:
-          enum:
-            - continue
-            - stop
-          type: string
-        pending_send_nodes:
-          description: IDs of the send nodes in this version that wait for the group owner to enable them
+        changed:
+          description: Keys of the blueprints this commit changed against its first parent, deleted ones included
           items:
             type: string
           type:
             - array
             - "null"
-        updated_at:
+        committed_by:
+          $ref: "#/components/schemas/RootRef"
+        created_at:
           format: date-time
           type: string
-        version:
-          $ref: "#/components/schemas/BlueprintVersionMeta"
-        warnings:
-          items:
-            $ref: "#/components/schemas/BlueprintProblem"
-          type:
-            - array
-            - "null"
+        id:
+          format: int64
+          type: integer
       required:
-        - folder_id
-        - version
-        - graph
-        - warnings
-        - created_by
-        - created_at
-        - pending_send_nodes
         - id
-        - name
-        - description
-        - event
-        - enabled
-        - debug_until
-        - on_failure
-        - current_version
-        - updated_at
+        - committed_by
+        - created_at
+        - changed
+      type: object
+    BlueprintCommitResult:
+      additionalProperties: false
+      properties:
+        commit:
+          $ref: "#/components/schemas/BlueprintCommitRef"
+          description: The new commit; null when the workspace equals the head and nothing was committed
+        issues:
+          additionalProperties:
+            $ref: "#/components/schemas/BlueprintIssues"
+          description: Warnings of each checked blueprint, by key; there are no errors
+          type: object
+        turned_off:
+          additionalProperties:
+            items:
+              $ref: "#/components/schemas/BlueprintTurnedOff"
+            type:
+              - array
+              - "null"
+          description: Switches turned off because the group is not granted them, by blueprint key
+          type: object
+      required:
+        - turned_off
+        - issues
       type: object
     BlueprintEvent:
       additionalProperties: false
@@ -825,84 +818,16 @@ components:
         - config_fields
         - vars
       type: object
-    BlueprintFile:
+    BlueprintFolderItem:
       additionalProperties: false
       properties:
-        blueprints:
-          items:
-            $ref: "#/components/schemas/BlueprintFileItem"
-          type:
-            - array
-            - "null"
-        folder:
-          $ref: "#/components/schemas/BlueprintFileFolder"
-          description: Present only in a blueprint folder's file
-        format:
-          enum:
-            - madoumaki.blueprints
+        key:
           type: string
-        version:
-          enum:
-            - 1
-          format: int64
-          type: integer
-      required:
-        - format
-        - version
-        - blueprints
-      type: object
-    BlueprintFileFolder:
-      additionalProperties: false
-      properties:
         name:
           type: string
       required:
+        - key
         - name
-      type: object
-    BlueprintFileItem:
-      additionalProperties: false
-      properties:
-        description:
-          type: string
-        graph:
-          $ref: "#/components/schemas/Graph"
-        name:
-          type: string
-        on_failure:
-          enum:
-            - continue
-            - stop
-          type: string
-      required:
-        - name
-        - description
-        - on_failure
-        - graph
-      type: object
-    BlueprintFolder:
-      additionalProperties: false
-      properties:
-        blueprints:
-          items:
-            $ref: "#/components/schemas/BlueprintItem"
-          type:
-            - array
-            - "null"
-        enabled:
-          type: boolean
-        id:
-          format: int64
-          type: integer
-        is_default:
-          type: boolean
-        name:
-          type: string
-      required:
-        - id
-        - name
-        - enabled
-        - is_default
-        - blueprints
       type: object
     BlueprintGCPreview:
       additionalProperties: false
@@ -954,12 +879,40 @@ components:
         - usable
         - reason
       type: object
+    BlueprintIssues:
+      additionalProperties: false
+      properties:
+        errors:
+          items:
+            $ref: "#/components/schemas/BlueprintProblem"
+          type:
+            - array
+            - "null"
+        node_events:
+          additionalProperties:
+            type: string
+          description: Node ID to the event kind it runs under
+          type: object
+        scope:
+          additionalProperties:
+            $ref: "#/components/schemas/Shape"
+          description: "Expression scope apart from evt: run, input in a sub blueprint, and the blueprint ref names"
+          type: object
+        warnings:
+          items:
+            $ref: "#/components/schemas/BlueprintProblem"
+          type:
+            - array
+            - "null"
+      required:
+        - errors
+        - warnings
+        - node_events
+        - scope
+      type: object
     BlueprintItem:
       additionalProperties: false
       properties:
-        current_version:
-          format: int64
-          type: integer
         debug_until:
           description: Debug mode is on while this is in the future
           format: date-time
@@ -968,37 +921,37 @@ components:
             - "null"
         description:
           type: string
-        enabled:
-          type: boolean
-        event:
-          enum:
-            - message
-            - member_join
-            - join_request
-          type: string
+        folder:
+          description: Folder key; null when not in a folder
+          type:
+            - string
+            - "null"
         id:
+          description: 0 for the main blueprint of a group that never committed
           format: int64
           type: integer
+        is_main:
+          type: boolean
+        key:
+          type: string
         name:
           type: string
-        on_failure:
-          enum:
-            - continue
-            - stop
-          type: string
-        updated_at:
-          format: date-time
-          type: string
+        signature:
+          $ref: "#/components/schemas/BlueprintSignature"
+        version:
+          description: Version in the head commit; 0 for the main blueprint of a group that never committed
+          format: int64
+          type: integer
       required:
         - id
+        - key
+        - is_main
         - name
+        - folder
+        - signature
         - description
-        - event
-        - enabled
         - debug_until
-        - on_failure
-        - current_version
-        - updated_at
+        - version
       type: object
     BlueprintLLMUpstreamOptions:
       additionalProperties: false
@@ -1018,37 +971,6 @@ components:
       required:
         - platform
         - group
-      type: object
-    BlueprintLayout:
-      additionalProperties: false
-      properties:
-        blueprint_count:
-          format: int64
-          type: integer
-        blueprint_limit:
-          format: int64
-          type: integer
-        blueprint_limit_custom:
-          type: boolean
-        folder_count:
-          format: int64
-          type: integer
-        folder_limit:
-          format: int64
-          type: integer
-        folders:
-          items:
-            $ref: "#/components/schemas/BlueprintFolder"
-          type:
-            - array
-            - "null"
-      required:
-        - folders
-        - blueprint_count
-        - blueprint_limit
-        - blueprint_limit_custom
-        - folder_count
-        - folder_limit
       type: object
     BlueprintLimits:
       additionalProperties: false
@@ -1139,10 +1061,70 @@ components:
         - kv_max_wait_min
         - kv_max_wait_max
       type: object
+    BlueprintList:
+      additionalProperties: false
+      properties:
+        blueprint_count:
+          description: Sub blueprints in the head commit
+          format: int64
+          type: integer
+        blueprint_limit:
+          description: Max sub blueprints
+          format: int64
+          type: integer
+        blueprint_limit_custom:
+          type: boolean
+        blueprints:
+          items:
+            $ref: "#/components/schemas/BlueprintItem"
+          type:
+            - array
+            - "null"
+        bypasses:
+          description: IDs of the call nodes in the head commit's main blueprint that are bypassed
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        folder_limit:
+          format: int64
+          type: integer
+        folders:
+          items:
+            $ref: "#/components/schemas/BlueprintFolderItem"
+          type:
+            - array
+            - "null"
+        head:
+          $ref: "#/components/schemas/BlueprintCommitRef"
+          description: null until the group's first commit
+        main_disabled:
+          type: boolean
+      required:
+        - folders
+        - blueprints
+        - main_disabled
+        - bypasses
+        - blueprint_count
+        - blueprint_limit
+        - blueprint_limit_custom
+        - folder_limit
+      type: object
     BlueprintNodeKind:
       additionalProperties: false
       properties:
         kind:
+          type: string
+        macro:
+          description: Listed apart in the node panel as a macro node
+          type: boolean
+        placement:
+          description: Which blueprints the node kind may be placed in
+          enum:
+            - main
+            - sub
+            - both
           type: string
         ports:
           description: Ports that do not depend on the node config
@@ -1155,6 +1137,8 @@ components:
           type: string
       required:
         - kind
+        - placement
+        - macro
         - ref_prefix
         - ports
       type: object
@@ -1180,8 +1164,8 @@ components:
           type:
             - array
             - "null"
-        send_kinds:
-          description: Node kinds that send messages and so may wait for the group owner to enable them
+        reserved_roots:
+          description: Root names a blueprint ref name may not take
           items:
             type: string
           type:
@@ -1209,8 +1193,53 @@ components:
         - llm_upstreams
         - limits
         - service_kinds
-        - send_kinds
+        - reserved_roots
         - grants
+      type: object
+    BlueprintPatched:
+      additionalProperties: false
+      properties:
+        debug_until:
+          format: date-time
+          type:
+            - string
+            - "null"
+        description:
+          type: string
+        id:
+          format: int64
+          type: integer
+        is_main:
+          type: boolean
+        key:
+          type: string
+      required:
+        - id
+        - key
+        - is_main
+        - description
+        - debug_until
+      type: object
+    BlueprintPlainInput:
+      additionalProperties: false
+      properties:
+        default: {}
+        help:
+          type: string
+        id:
+          type: string
+        name:
+          type: string
+        required:
+          type: boolean
+        type:
+          type: string
+      required:
+        - id
+        - name
+        - type
+        - required
+        - help
       type: object
     BlueprintPlatformLLMUpstream:
       additionalProperties: false
@@ -1329,14 +1358,28 @@ components:
         - send_per_minute
         - dry_run_per_minute
       type: object
+    BlueprintSignature:
+      additionalProperties: false
+      properties:
+        event:
+          description: Event kind of a sub blueprint's start node; empty for the main blueprint
+          type: string
+        inputs:
+          items:
+            $ref: "#/components/schemas/BlueprintPlainInput"
+          type:
+            - array
+            - "null"
+      required:
+        - event
+        - inputs
+      type: object
     BlueprintTrace:
       additionalProperties: false
       properties:
-        graph:
-          $ref: "#/components/schemas/Graph"
-          description: null when the version has been deleted
         trace:
           $ref: "#/components/schemas/Trace"
+          description: Its blueprints come from getBlueprintCommit with trace.commit
       required:
         - trace
       type: object
@@ -1371,6 +1414,11 @@ components:
             - member_join
             - join_request
           type: string
+        failed_blueprint:
+          description: Key of the blueprint failed_node is in
+          type:
+            - string
+            - "null"
         failed_node:
           type:
             - string
@@ -1385,22 +1433,26 @@ components:
           type: string
         outcome:
           enum:
-            - ended
+            - ok
             - failed
             - expired
+            - aborted
           type: string
         queued_ms:
           description: How long the task waited in the queue; absent for dry runs and older logs
           format: int64
           type: integer
         recorded:
-          description: true when the execution reached the record node
+          description: true when the execution reached a record node
           type: boolean
         started_at:
           format: date-time
           type: string
+        task:
+          type: string
       required:
         - id
+        - task
         - started_at
         - outcome
         - kept_for
@@ -1408,6 +1460,7 @@ components:
         - event
         - recorded
         - failed_node
+        - failed_blueprint
       type: object
     BlueprintTurnedOff:
       additionalProperties: false
@@ -1439,49 +1492,6 @@ components:
         - name
         - type
         - nullable
-      type: object
-    BlueprintVersion:
-      additionalProperties: false
-      properties:
-        graph:
-          $ref: "#/components/schemas/Graph"
-        pending_send_nodes:
-          description: IDs of the send nodes in this version that wait for the group owner to enable them
-          items:
-            type: string
-          type:
-            - array
-            - "null"
-        saved_at:
-          format: date-time
-          type: string
-        saved_by:
-          $ref: "#/components/schemas/RootRef"
-        version:
-          format: int64
-          type: integer
-      required:
-        - graph
-        - pending_send_nodes
-        - version
-        - saved_by
-        - saved_at
-      type: object
-    BlueprintVersionMeta:
-      additionalProperties: false
-      properties:
-        saved_at:
-          format: date-time
-          type: string
-        saved_by:
-          $ref: "#/components/schemas/RootRef"
-        version:
-          format: int64
-          type: integer
-      required:
-        - version
-        - saved_by
-        - saved_at
       type: object
     BotLeaderOutputBody:
       additionalProperties: false
@@ -1610,6 +1620,21 @@ components:
         - text
         - url
       type: object
+    Call:
+      additionalProperties: false
+      properties:
+        end:
+          enum:
+            - returned
+            - stopped
+            - failed
+            - bypassed
+          type: string
+        frame:
+          $ref: "#/components/schemas/Frame"
+      required:
+        - end
+      type: object
     Chat:
       additionalProperties: false
       properties:
@@ -1626,14 +1651,6 @@ components:
         - id
         - type
       type: object
-    CheckBlueprintGraphInputBody:
-      additionalProperties: false
-      properties:
-        graph:
-          $ref: "#/components/schemas/Graph"
-      required:
-        - graph
-      type: object
     ClearGroupKVInputBody:
       additionalProperties: false
       type: object
@@ -1648,44 +1665,71 @@ components:
       required:
         - kind
       type: object
-    Condition:
+    CommitBlueprintsInputBody:
       additionalProperties: false
       properties:
-        inputs:
+        base:
+          description: Commit the workspace started from; null before the group's first commit
+          format: int64
+          type:
+            - integer
+            - "null"
+        blueprints:
+          additionalProperties:
+            $ref: "#/components/schemas/WorkspaceBlueprintBody"
+          description: Changed blueprints by key; the others are taken from base
+          type: object
+        deleted:
+          description: Keys of deleted sub blueprints
           items:
-            $ref: "#/components/schemas/ConditionInput"
+            type: string
           type:
             - array
             - "null"
+        folders:
+          additionalProperties:
+            type: string
+          description: The whole folder table, key to name
+          type: object
+        message:
+          description: Commit message, at most 200 runes; may be empty
+          type: string
       required:
-        - inputs
+        - message
+        - base
+        - blueprints
+        - deleted
+        - folders
       type: object
-    ConditionInput:
+    CommittedBlueprint:
       additionalProperties: false
       properties:
-        field:
-          type: string
-        from:
+        folder:
+          type:
+            - string
+            - "null"
+        graph:
+          $ref: "#/components/schemas/Graph"
+        id:
           format: int64
           type: integer
-        node:
+        is_main:
+          type: boolean
+        key:
           type: string
-        port:
+        name:
           type: string
-        to:
+        version:
           format: int64
           type: integer
-        type:
-          type: string
-        var:
-          type: string
       required:
-        - port
-        - node
-        - var
-        - type
-        - from
-        - to
+        - id
+        - key
+        - is_main
+        - name
+        - folder
+        - graph
+        - version
       type: object
     ConditionNode:
       additionalProperties: false
@@ -1702,20 +1746,27 @@ components:
           type: string
         id:
           type: string
+        inputs:
+          additionalProperties:
+            additionalProperties: false
+            properties:
+              const: {}
+              ref:
+                type: string
+            type: object
+          type: object
         kind:
           enum:
             - condition
           type: string
         name:
           type: string
-        position:
-          additionalProperties: false
-          properties:
-            x:
-              type: number
-            "y":
-              type: number
-          type: object
+        pos:
+          items:
+            type: number
+          maxItems: 2
+          minItems: 2
+          type: array
         ref:
           type: string
       required:
@@ -1742,44 +1793,6 @@ components:
         - expr
         - result
         - reads
-      type: object
-    CreateBlueprintFolderInputBody:
-      additionalProperties: false
-      properties:
-        name:
-          type: string
-      required:
-        - name
-      type: object
-    CreateBlueprintInputBody:
-      additionalProperties: false
-      properties:
-        description:
-          description: Plain text, at most 200 runes, no control characters
-          type: string
-        event:
-          description: message, member_join or join_request; required without graph, and must match the graph's event source when both are given
-          type: string
-        folder_id:
-          description: Blueprint folder to put it in; defaults to the default folder
-          format: int64
-          type: integer
-        graph:
-          $ref: "#/components/schemas/Graph"
-          description: Version 1's graph; a blueprint created with a graph starts disabled
-        name:
-          type: string
-        on_failure:
-          description: Defaults to continue
-          enum:
-            - continue
-            - stop
-          type: string
-        source_name:
-          description: Name of the event source node in version 1; defaults to 消息源; not allowed with graph
-          type: string
-      required:
-        - name
       type: object
     CreateGroupLLMUpstreamInputBody:
       additionalProperties: false
@@ -1894,92 +1907,6 @@ components:
         - protocol
         - base_url
       type: object
-    CreatedBlueprint:
-      additionalProperties: false
-      properties:
-        created_at:
-          format: date-time
-          type: string
-        created_by:
-          $ref: "#/components/schemas/RootRef"
-        current_version:
-          format: int64
-          type: integer
-        debug_until:
-          description: Debug mode is on while this is in the future
-          format: date-time
-          type:
-            - string
-            - "null"
-        description:
-          type: string
-        enabled:
-          type: boolean
-        event:
-          enum:
-            - message
-            - member_join
-            - join_request
-          type: string
-        folder_id:
-          format: int64
-          type: integer
-        graph:
-          $ref: "#/components/schemas/Graph"
-        id:
-          format: int64
-          type: integer
-        name:
-          type: string
-        on_failure:
-          enum:
-            - continue
-            - stop
-          type: string
-        pending_send_nodes:
-          description: IDs of the send nodes in this version that wait for the group owner to enable them
-          items:
-            type: string
-          type:
-            - array
-            - "null"
-        turned_off:
-          description: Switches turned off because the group is not granted them
-          items:
-            $ref: "#/components/schemas/BlueprintTurnedOff"
-          type:
-            - array
-            - "null"
-        updated_at:
-          format: date-time
-          type: string
-        version:
-          $ref: "#/components/schemas/BlueprintVersionMeta"
-        warnings:
-          items:
-            $ref: "#/components/schemas/BlueprintProblem"
-          type:
-            - array
-            - "null"
-      required:
-        - turned_off
-        - folder_id
-        - version
-        - graph
-        - warnings
-        - created_by
-        - created_at
-        - pending_send_nodes
-        - id
-        - name
-        - description
-        - event
-        - enabled
-        - debug_until
-        - on_failure
-        - current_version
-        - updated_at
-      type: object
     DecisionImages:
       additionalProperties: false
       properties:
@@ -2067,20 +1994,27 @@ components:
           type: string
         id:
           type: string
+        inputs:
+          additionalProperties:
+            additionalProperties: false
+            properties:
+              const: {}
+              ref:
+                type: string
+            type: object
+          type: object
         kind:
           enum:
             - decision
           type: string
         name:
           type: string
-        position:
-          additionalProperties: false
-          properties:
-            x:
-              type: number
-            "y":
-              type: number
-          type: object
+        pos:
+          items:
+            type: number
+          maxItems: 2
+          minItems: 2
+          type: array
         ref:
           type: string
       required:
@@ -2157,20 +2091,27 @@ components:
           type: string
         id:
           type: string
+        inputs:
+          additionalProperties:
+            additionalProperties: false
+            properties:
+              const: {}
+              ref:
+                type: string
+            type: object
+          type: object
         kind:
           enum:
             - decline_join_request
           type: string
         name:
           type: string
-        position:
-          additionalProperties: false
-          properties:
-            x:
-              type: number
-            "y":
-              type: number
-          type: object
+        pos:
+          items:
+            type: number
+          maxItems: 2
+          minItems: 2
+          type: array
         ref:
           type: string
       required:
@@ -2187,10 +2128,6 @@ components:
     DeleteExecutionRecordsFilter:
       additionalProperties: false
       properties:
-        blueprint_id:
-          description: Only records of this blueprint
-          format: int64
-          type: integer
         event:
           description: Only records of this event kind
           enum:
@@ -2244,20 +2181,27 @@ components:
           type: string
         id:
           type: string
+        inputs:
+          additionalProperties:
+            additionalProperties: false
+            properties:
+              const: {}
+              ref:
+                type: string
+            type: object
+          type: object
         kind:
           enum:
             - delete_message
           type: string
         name:
           type: string
-        position:
-          additionalProperties: false
-          properties:
-            x:
-              type: number
-            "y":
-              type: number
-          type: object
+        pos:
+          items:
+            type: number
+          maxItems: 2
+          minItems: 2
+          type: array
         ref:
           type: string
       required:
@@ -2306,20 +2250,27 @@ components:
           type: string
         id:
           type: string
+        inputs:
+          additionalProperties:
+            additionalProperties: false
+            properties:
+              const: {}
+              ref:
+                type: string
+            type: object
+          type: object
         kind:
           enum:
             - dm_admins
           type: string
         name:
           type: string
-        position:
-          additionalProperties: false
-          properties:
-            x:
-              type: number
-            "y":
-              type: number
-          type: object
+        pos:
+          items:
+            type: number
+          maxItems: 2
+          minItems: 2
+          type: array
         ref:
           type: string
       required:
@@ -2371,8 +2322,29 @@ components:
     DryRunInputBody:
       additionalProperties: false
       properties:
-        graph:
-          $ref: "#/components/schemas/Graph"
+        base:
+          description: Commit the workspace started from; null before the group's first commit
+          format: int64
+          type:
+            - integer
+            - "null"
+        blueprints:
+          additionalProperties:
+            $ref: "#/components/schemas/WorkspaceBlueprintBody"
+          description: Changed blueprints by key; the others are taken from base
+          type: object
+        deleted:
+          description: Keys of deleted sub blueprints
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        folders:
+          additionalProperties:
+            type: string
+          description: The whole folder table, key to name
+          type: object
         images:
           description: Base64 images, each at most 4 MiB decoded; only with a hand-filled message
           items:
@@ -2392,9 +2364,16 @@ components:
           description: Exactly one of record_id, trace_id, form
           maxProperties: 1
           minProperties: 1
+        target:
+          description: Key of the blueprint to run; only main for now
+          type: string
       required:
-        - graph
+        - target
         - sample
+        - base
+        - blueprints
+        - deleted
+        - folders
       type: object
     DryRunMessage:
       additionalProperties: false
@@ -2473,32 +2452,15 @@ components:
       additionalProperties: false
       properties:
         from:
-          $ref: "#/components/schemas/PortRef"
-        id:
+          type: string
+        port:
           type: string
         to:
-          $ref: "#/components/schemas/PortRef"
+          type: string
       required:
-        - id
         - from
+        - port
         - to
-      type: object
-    EnableSendNodesInputBody:
-      additionalProperties: false
-      properties:
-        base_version:
-          format: int64
-          type: integer
-        node_ids:
-          description: Send nodes to enable; each must be waiting in the current version
-          items:
-            type: string
-          type:
-            - array
-            - "null"
-      required:
-        - base_version
-        - node_ids
       type: object
     Enrichment:
       additionalProperties: false
@@ -2613,55 +2575,44 @@ components:
         config:
           additionalProperties: false
           properties:
-            edits:
-              type: boolean
-            event:
-              enum:
-                - message
-                - member_join
-                - join_request
-              type: string
-            exclude:
+            enrich:
               additionalProperties: false
               properties:
-                added_by_admins:
+                images:
                   type: boolean
-                admins:
+                personal_channel:
                   type: boolean
-                bots:
+                public_pages:
                   type: boolean
-                channel_forwards:
+                references:
                   type: boolean
               type: object
-            images:
-              type: boolean
-            personal_channel:
-              type: boolean
-            public_pages:
-              type: boolean
-            references:
-              type: boolean
-            sender_profile:
-              type: boolean
           type: object
         description:
           type: string
         id:
           type: string
+        inputs:
+          additionalProperties:
+            additionalProperties: false
+            properties:
+              const: {}
+              ref:
+                type: string
+            type: object
+          type: object
         kind:
           enum:
             - event_source
           type: string
         name:
           type: string
-        position:
-          additionalProperties: false
-          properties:
-            x:
-              type: number
-            "y":
-              type: number
-          type: object
+        pos:
+          items:
+            type: number
+          maxItems: 2
+          minItems: 2
+          type: array
         ref:
           type: string
       required:
@@ -2705,14 +2656,13 @@ components:
     ExecutionRecordDetail:
       additionalProperties: false
       properties:
-        blueprint_id:
-          format: int64
-          type: integer
-        blueprint_name:
-          type: string
         bot:
           $ref: "#/components/schemas/ExecBot"
           description: The bot that ran it
+        commit_id:
+          description: The blueprint commit the execution ran; its blueprints come from getBlueprintCommit, which is 404 once the commit has been cleaned up
+          format: int64
+          type: integer
         created_at:
           format: date-time
           type: string
@@ -2724,8 +2674,6 @@ components:
             - member_join
             - join_request
           type: string
-        graph:
-          $ref: "#/components/schemas/Graph"
         id:
           format: int64
           type: integer
@@ -2742,17 +2690,11 @@ components:
           $ref: "#/components/schemas/Trace"
         trigger:
           type: string
-        version:
-          format: int64
-          type: integer
       required:
         - trace
-        - graph
         - id
         - created_at
-        - blueprint_id
-        - blueprint_name
-        - version
+        - commit_id
         - event
         - trigger
         - edited
@@ -2763,14 +2705,13 @@ components:
     ExecutionRecordItem:
       additionalProperties: false
       properties:
-        blueprint_id:
-          format: int64
-          type: integer
-        blueprint_name:
-          type: string
         bot:
           $ref: "#/components/schemas/ExecBot"
           description: The bot that ran it
+        commit_id:
+          description: The blueprint commit the execution ran; its blueprints come from getBlueprintCommit, which is 404 once the commit has been cleaned up
+          format: int64
+          type: integer
         created_at:
           format: date-time
           type: string
@@ -2796,15 +2737,10 @@ components:
           $ref: "#/components/schemas/Summary"
         trigger:
           type: string
-        version:
-          format: int64
-          type: integer
       required:
         - id
         - created_at
-        - blueprint_id
-        - blueprint_name
-        - version
+        - commit_id
         - event
         - trigger
         - edited
@@ -2845,23 +2781,12 @@ components:
         - param
         - detail
       type: object
-    Facts:
-      additionalProperties: false
-      properties:
-        added_by_admin:
-          type: boolean
-        automatic_forward:
-          type: boolean
-        member_is_bot:
-          type: boolean
-        sender_is_admin:
-          type: boolean
-        sender_is_bot:
-          type: boolean
-      type: object
     FailedSummary:
       additionalProperties: false
       properties:
+        blueprint:
+          description: Key of the blueprint the failed step is in
+          type: string
         category:
           type: string
         node:
@@ -2869,6 +2794,7 @@ components:
         reason:
           type: string
       required:
+        - blueprint
         - node
         - category
         - reason
@@ -2925,6 +2851,46 @@ components:
         - width
         - height
         - bytes
+      type: object
+    Frame:
+      additionalProperties: false
+      properties:
+        blueprint:
+          $ref: "#/components/schemas/FrameBlueprint"
+        enrich:
+          $ref: "#/components/schemas/Enrichment"
+        inputs:
+          additionalProperties:
+            $ref: "#/components/schemas/InputGot"
+          type: object
+        steps:
+          items:
+            $ref: "#/components/schemas/Step"
+          type:
+            - array
+            - "null"
+      required:
+        - blueprint
+        - steps
+      type: object
+    FrameBlueprint:
+      additionalProperties: false
+      properties:
+        id:
+          format: int64
+          type: integer
+        key:
+          type: string
+        name:
+          type: string
+        version:
+          format: int64
+          type: integer
+      required:
+        - id
+        - key
+        - name
+        - version
       type: object
     GrantExceptions:
       additionalProperties: false
@@ -3009,15 +2975,13 @@ components:
                 mute: "#/components/schemas/MuteNode"
                 record_sink: "#/components/schemas/RecordSinkNode"
                 send_message: "#/components/schemas/SendMessageNode"
-                stop: "#/components/schemas/StopNode"
               propertyName: kind
             oneOf:
               - $ref: "#/components/schemas/EventSourceNode"
-              - $ref: "#/components/schemas/DecisionNode"
               - $ref: "#/components/schemas/ConditionNode"
-              - $ref: "#/components/schemas/AddLabelsNode"
+              - $ref: "#/components/schemas/DecisionNode"
               - $ref: "#/components/schemas/RecordSinkNode"
-              - $ref: "#/components/schemas/StopNode"
+              - $ref: "#/components/schemas/AddLabelsNode"
               - $ref: "#/components/schemas/DeleteMessageNode"
               - $ref: "#/components/schemas/KickNode"
               - $ref: "#/components/schemas/BanNode"
@@ -3038,6 +3002,53 @@ components:
         - schema
         - nodes
         - edges
+      type: object
+    GraphInvalidError:
+      additionalProperties: false
+      properties:
+        detail:
+          description: A human-readable explanation specific to this occurrence of the problem.
+          examples:
+            - Property foo is required but is missing.
+          type: string
+        errors:
+          description: Optional list of individual error details
+          items:
+            $ref: "#/components/schemas/ErrorDetail"
+          type:
+            - array
+            - "null"
+        instance:
+          description: A URI reference that identifies the specific occurrence of the problem.
+          examples:
+            - https://example.com/error-log/abc123
+          format: uri
+          type: string
+        issues:
+          additionalProperties:
+            $ref: "#/components/schemas/BlueprintIssues"
+          description: Issues of each checked blueprint, by key
+          type: object
+        status:
+          description: HTTP status code
+          examples:
+            - 400
+          format: int64
+          type: integer
+        title:
+          description: A short, human-readable summary of the problem type. This value should not change between occurrences of the error.
+          examples:
+            - Bad Request
+          type: string
+        type:
+          default: about:blank
+          description: A URI reference to human-readable documentation for the error.
+          examples:
+            - https://example.com/errors/example
+          format: uri
+          type: string
+      required:
+        - issues
       type: object
     GroupAdminItem:
       additionalProperties: false
@@ -3120,8 +3131,6 @@ components:
             - "null"
         record_exports:
           $ref: "#/components/schemas/GroupRecordExports"
-        send_nodes:
-          $ref: "#/components/schemas/GroupSendNodesBody"
         service_bot:
           $ref: "#/components/schemas/GroupServiceBotBody"
         serving:
@@ -3153,7 +3162,6 @@ components:
         - record_exports
         - not_serving_reason
         - service_bot
-        - send_nodes
       type: object
     GroupGCResult:
       additionalProperties: false
@@ -3799,15 +3807,6 @@ components:
         - own
         - capped
       type: object
-    GroupSendNodesBody:
-      additionalProperties: false
-      properties:
-        delegation:
-          description: Admins may configure send nodes
-          type: boolean
-      required:
-        - delegation
-      type: object
     GroupServiceBotBody:
       additionalProperties: false
       properties:
@@ -4011,6 +4010,15 @@ components:
         - actual
         - downgraded
       type: object
+    InputGot:
+      additionalProperties: false
+      properties:
+        nil:
+          type: boolean
+        snapshot:
+          type: string
+        value: {}
+      type: object
     InstanceBotGrantBody:
       additionalProperties: false
       properties:
@@ -4132,20 +4140,27 @@ components:
           type: string
         id:
           type: string
+        inputs:
+          additionalProperties:
+            additionalProperties: false
+            properties:
+              const: {}
+              ref:
+                type: string
+            type: object
+          type: object
         kind:
           enum:
             - kick
           type: string
         name:
           type: string
-        position:
-          additionalProperties: false
-          properties:
-            x:
-              type: number
-            "y":
-              type: number
-          type: object
+        pos:
+          items:
+            type: number
+          maxItems: 2
+          minItems: 2
+          type: array
         ref:
           type: string
       required:
@@ -4188,20 +4203,27 @@ components:
           type: string
         id:
           type: string
+        inputs:
+          additionalProperties:
+            additionalProperties: false
+            properties:
+              const: {}
+              ref:
+                type: string
+            type: object
+          type: object
         kind:
           enum:
             - kv_read
           type: string
         name:
           type: string
-        position:
-          additionalProperties: false
-          properties:
-            x:
-              type: number
-            "y":
-              type: number
-          type: object
+        pos:
+          items:
+            type: number
+          maxItems: 2
+          minItems: 2
+          type: array
         ref:
           type: string
       required:
@@ -4266,20 +4288,27 @@ components:
           type: string
         id:
           type: string
+        inputs:
+          additionalProperties:
+            additionalProperties: false
+            properties:
+              const: {}
+              ref:
+                type: string
+            type: object
+          type: object
         kind:
           enum:
             - kv_write
           type: string
         name:
           type: string
-        position:
-          additionalProperties: false
-          properties:
-            x:
-              type: number
-            "y":
-              type: number
-          type: object
+        pos:
+          items:
+            type: number
+          maxItems: 2
+          minItems: 2
+          type: array
         ref:
           type: string
       required:
@@ -4594,23 +4623,6 @@ components:
         - retry_after_seconds
         - detail
       type: object
-    LayoutFolderInput:
-      additionalProperties: false
-      properties:
-        blueprint_ids:
-          items:
-            format: int64
-            type: integer
-          type:
-            - array
-            - "null"
-        id:
-          format: int64
-          type: integer
-      required:
-        - id
-        - blueprint_ids
-      type: object
     ListGroupQuotasOutputBody:
       additionalProperties: false
       properties:
@@ -4887,20 +4899,27 @@ components:
           type: string
         id:
           type: string
+        inputs:
+          additionalProperties:
+            additionalProperties: false
+            properties:
+              const: {}
+              ref:
+                type: string
+            type: object
+          type: object
         kind:
           enum:
             - mute
           type: string
         name:
           type: string
-        position:
-          additionalProperties: false
-          properties:
-            x:
-              type: number
-            "y":
-              type: number
-          type: object
+        pos:
+          items:
+            type: number
+          maxItems: 2
+          minItems: 2
+          type: array
         ref:
           type: string
       required:
@@ -5271,23 +5290,6 @@ components:
         - items
         - next_cursor
       type: object
-    PageBlueprintVersionMeta:
-      additionalProperties: false
-      properties:
-        items:
-          items:
-            $ref: "#/components/schemas/BlueprintVersionMeta"
-          type:
-            - array
-            - "null"
-        next_cursor:
-          type:
-            - string
-            - "null"
-      required:
-        - items
-        - next_cursor
-      type: object
     PageRootGroupItem:
       additionalProperties: false
       properties:
@@ -5500,17 +5502,6 @@ components:
           type: string
       required:
         - status
-      type: object
-    PortRef:
-      additionalProperties: false
-      properties:
-        node:
-          type: string
-        port:
-          type: string
-      required:
-        - node
-        - port
       type: object
     PreviewAccessModeOutputBody:
       additionalProperties: false
@@ -6093,24 +6084,43 @@ components:
           type: string
         id:
           type: string
+        inputs:
+          additionalProperties:
+            additionalProperties: false
+            properties:
+              const: {}
+              ref:
+                type: string
+            type: object
+          type: object
         kind:
           enum:
             - record_sink
           type: string
         name:
           type: string
-        position:
-          additionalProperties: false
-          properties:
-            x:
-              type: number
-            "y":
-              type: number
-          type: object
+        pos:
+          items:
+            type: number
+          maxItems: 2
+          minItems: 2
+          type: array
         ref:
           type: string
       required:
         - kind
+      type: object
+    RecordedAt:
+      additionalProperties: false
+      properties:
+        blueprint:
+          description: Blueprint key
+          type: string
+        node:
+          type: string
+      required:
+        - blueprint
+        - node
       type: object
     RefreshBody:
       additionalProperties: false
@@ -6392,49 +6402,6 @@ components:
         - last_update_at
         - groups
       type: object
-    SaveBlueprintVersionInputBody:
-      additionalProperties: false
-      properties:
-        base_version:
-          format: int64
-          type: integer
-        graph:
-          $ref: "#/components/schemas/Graph"
-      required:
-        - base_version
-        - graph
-      type: object
-    SavedBlueprintVersion:
-      additionalProperties: false
-      properties:
-        pending_send_nodes:
-          description: IDs of all send nodes in the new version that wait for the group owner to enable them
-          items:
-            type: string
-          type:
-            - array
-            - "null"
-        turned_off:
-          description: Switches turned off on save because the group is not granted them
-          items:
-            $ref: "#/components/schemas/BlueprintTurnedOff"
-          type:
-            - array
-            - "null"
-        version:
-          $ref: "#/components/schemas/BlueprintVersionMeta"
-        warnings:
-          items:
-            $ref: "#/components/schemas/BlueprintProblem"
-          type:
-            - array
-            - "null"
-      required:
-        - version
-        - warnings
-        - turned_off
-        - pending_send_nodes
-      type: object
     SendMessageNode:
       additionalProperties: false
       properties:
@@ -6472,20 +6439,27 @@ components:
           type: string
         id:
           type: string
+        inputs:
+          additionalProperties:
+            additionalProperties: false
+            properties:
+              const: {}
+              ref:
+                type: string
+            type: object
+          type: object
         kind:
           enum:
             - send_message
           type: string
         name:
           type: string
-        position:
-          additionalProperties: false
-          properties:
-            x:
-              type: number
-            "y":
-              type: number
-          type: object
+        pos:
+          items:
+            type: number
+          maxItems: 2
+          minItems: 2
+          type: array
         ref:
           type: string
       required:
@@ -6722,18 +6696,6 @@ components:
         - mode
         - added_to_allowlist
       type: object
-    SetBlueprintLayoutInputBody:
-      additionalProperties: false
-      properties:
-        folders:
-          items:
-            $ref: "#/components/schemas/LayoutFolderInput"
-          type:
-            - array
-            - "null"
-      required:
-        - folders
-      type: object
     SetBotRegistrantInputBody:
       additionalProperties: false
       properties:
@@ -6898,6 +6860,8 @@ components:
       properties:
         action:
           $ref: "#/components/schemas/ActionStep"
+        call:
+          $ref: "#/components/schemas/Call"
         condition:
           $ref: "#/components/schemas/ConditionStep"
         decision:
@@ -6907,10 +6871,10 @@ components:
           type: integer
         error:
           $ref: "#/components/schemas/StepError"
-        held:
-          enum:
-            - owner_enable
-          type: string
+        inputs:
+          additionalProperties:
+            $ref: "#/components/schemas/StepInput"
+          type: object
         kind:
           type: string
         kv:
@@ -6967,6 +6931,17 @@ components:
         - category
         - reason
       type: object
+    StepInput:
+      additionalProperties: false
+      properties:
+        const: {}
+        got:
+          $ref: "#/components/schemas/InputGot"
+        ref:
+          type: string
+      required:
+        - got
+      type: object
     StepLabels:
       additionalProperties: false
       properties:
@@ -7010,35 +6985,6 @@ components:
         - image_storage
         - downgraded
       type: object
-    StopNode:
-      additionalProperties: false
-      properties:
-        config:
-          additionalProperties: false
-          type: object
-        description:
-          type: string
-        id:
-          type: string
-        kind:
-          enum:
-            - stop
-          type: string
-        name:
-          type: string
-        position:
-          additionalProperties: false
-          properties:
-            x:
-              type: number
-            "y":
-              type: number
-          type: object
-        ref:
-          type: string
-      required:
-        - kind
-      type: object
     Subject:
       additionalProperties: false
       properties:
@@ -7081,13 +7027,15 @@ components:
     Trace:
       additionalProperties: false
       properties:
-        blueprint_id:
-          format: int64
-          type: integer
-        blueprint_name:
-          type: string
         bot:
           $ref: "#/components/schemas/TraceBot"
+        commit:
+          format: int64
+          type:
+            - integer
+            - "null"
+        dry_run:
+          type: boolean
         duration_ms:
           format: int64
           type: integer
@@ -7098,20 +7046,14 @@ components:
             - "null"
         edited:
           type: boolean
-        enrichment:
-          $ref: "#/components/schemas/Enrichment"
         error:
           $ref: "#/components/schemas/StepError"
         event:
           type: string
-        facts:
-          $ref: "#/components/schemas/Facts"
         group_id:
           format: int64
           type: integer
-        id:
-          type: string
-        image_storage:
+        image_store:
           $ref: "#/components/schemas/ImageStorage"
         images:
           items:
@@ -7127,6 +7069,8 @@ components:
           type:
             - array
             - "null"
+        main:
+          $ref: "#/components/schemas/Frame"
         outcome:
           type: string
         profiles:
@@ -7139,29 +7083,23 @@ components:
           format: int64
           type: integer
         recorded:
+          items:
+            $ref: "#/components/schemas/RecordedAt"
           type:
-            - string
+            - array
             - "null"
         snapshot:
           $ref: "#/components/schemas/Snapshot"
         started_at:
           format: date-time
           type: string
-        steps:
-          items:
-            $ref: "#/components/schemas/Step"
-          type:
-            - array
-            - "null"
-        stopped_folder:
-          type: boolean
         subject:
           description: Which message in the snapshot the record is about; absent means the event itself
           enum:
             - event
             - reply
           type: string
-        task_id:
+        task:
           type: string
         trigger:
           enum:
@@ -7171,35 +7109,27 @@ components:
         v:
           format: int64
           type: integer
-        version:
-          format: int64
-          type: integer
-        version_id:
-          format: int64
-          type: integer
+        workspace:
+          type: boolean
       required:
         - v
-        - id
-        - task_id
+        - task
         - group_id
-        - blueprint_id
-        - blueprint_name
-        - version_id
-        - version
+        - commit
         - event
         - trigger
         - edited
         - edit_date
         - started_at
         - duration_ms
-        - outcome
-        - stopped_folder
-        - recorded
-        - labels
         - snapshot
-        - facts
+        - labels
+        - recorded
         - profiles
-        - steps
+        - outcome
+        - dry_run
+        - workspace
+        - main
       type: object
     TraceBot:
       additionalProperties: false
@@ -7222,14 +7152,6 @@ components:
       required:
         - group_id
       type: object
-    UpdateBlueprintFolderInputBody:
-      additionalProperties: false
-      properties:
-        enabled:
-          type: boolean
-        name:
-          type: string
-      type: object
     UpdateBlueprintInputBody:
       additionalProperties: false
       properties:
@@ -7238,13 +7160,6 @@ components:
           type: boolean
         description:
           description: Empty string clears it
-          type: string
-        enabled:
-          type: boolean
-        name:
-          type: string
-        on_failure:
-          description: continue or stop
           type: string
       type: object
     UpdateGroupLLMUpstreamInputBody:
@@ -7454,6 +7369,58 @@ components:
           type: boolean
       required:
         - disabled
+      type: object
+    WorkspaceBlueprintBody:
+      additionalProperties: false
+      properties:
+        description:
+          description: Only used when the commit creates the blueprint
+          type: string
+        folder:
+          description: Folder key; null when not in a folder
+          type:
+            - string
+            - "null"
+        graph:
+          $ref: "#/components/schemas/Graph"
+        name:
+          type: string
+      required:
+        - name
+        - folder
+        - graph
+      type: object
+    WorkspaceBody:
+      additionalProperties: false
+      properties:
+        base:
+          description: Commit the workspace started from; null before the group's first commit
+          format: int64
+          type:
+            - integer
+            - "null"
+        blueprints:
+          additionalProperties:
+            $ref: "#/components/schemas/WorkspaceBlueprintBody"
+          description: Changed blueprints by key; the others are taken from base
+          type: object
+        deleted:
+          description: Keys of deleted sub blueprints
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        folders:
+          additionalProperties:
+            type: string
+          description: The whole folder table, key to name
+          type: object
+      required:
+        - base
+        - blueprints
+        - deleted
+        - folders
       type: object
   securitySchemes:
     cookieAuth:
@@ -7859,7 +7826,7 @@ paths:
         - actions
   /api/groups/{group_id}/blueprint-check:
     post:
-      operationId: checkBlueprintGraph
+      operationId: checkBlueprintSet
       parameters:
         - in: path
           name: group_id
@@ -7871,7 +7838,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/CheckBlueprintGraphInputBody"
+              $ref: "#/components/schemas/WorkspaceBody"
         required: true
       responses:
         "200":
@@ -7910,6 +7877,18 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Conflict
+        "410":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Gone
+        "413":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Request Entity Too Large
         "422":
           content:
             application/problem+json:
@@ -7930,12 +7909,12 @@ paths:
           description: Service Unavailable
       security:
         - cookieAuth: []
-      summary: Check a blueprint graph without saving it
+      summary: Check a workspace without committing it
       tags:
         - blueprints
-  /api/groups/{group_id}/blueprint-folders:
+  /api/groups/{group_id}/blueprint-commits:
     post:
-      operationId: createBlueprintFolder
+      operationId: commitBlueprints
       parameters:
         - in: path
           name: group_id
@@ -7947,14 +7926,20 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/CreateBlueprintFolderInputBody"
+              $ref: "#/components/schemas/CommitBlueprintsInputBody"
         required: true
       responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BlueprintCommitResult"
+          description: Nothing changed; no commit was written
         "201":
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/BlueprintFolder"
+                $ref: "#/components/schemas/BlueprintCommitResult"
           description: Created
         "400":
           content:
@@ -7986,11 +7971,23 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Conflict
-        "422":
+        "410":
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
+          description: Gone
+        "413":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Request Entity Too Large
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/GraphInvalidError"
           description: Unprocessable Entity
         "500":
           content:
@@ -8006,12 +8003,12 @@ paths:
           description: Service Unavailable
       security:
         - cookieAuth: []
-      summary: Create a blueprint folder
+      summary: Commit a workspace
       tags:
         - blueprints
-  /api/groups/{group_id}/blueprint-folders/{folder_id}:
-    delete:
-      operationId: deleteBlueprintFolder
+  /api/groups/{group_id}/blueprint-commits/{commit_id}:
+    get:
+      operationId: getBlueprintCommit
       parameters:
         - in: path
           name: group_id
@@ -8020,14 +8017,18 @@ paths:
             format: int64
             type: integer
         - in: path
-          name: folder_id
+          name: commit_id
           required: true
           schema:
             format: int64
             type: integer
       responses:
-        "204":
-          description: No Content
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BlueprintCommitDetail"
+          description: OK
         "400":
           content:
             application/problem+json:
@@ -8052,12 +8053,6 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Not Found
-        "409":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Conflict
         "422":
           content:
             application/problem+json:
@@ -8078,20 +8073,15 @@ paths:
           description: Service Unavailable
       security:
         - cookieAuth: []
-      summary: Delete a blueprint folder and the blueprints in it
+      summary: Get the whole blueprint set of a commit
       tags:
         - blueprints
-    patch:
-      operationId: updateBlueprintFolder
+  /api/groups/{group_id}/blueprint-dry-run:
+    post:
+      operationId: runBlueprintDryRun
       parameters:
         - in: path
           name: group_id
-          required: true
-          schema:
-            format: int64
-            type: integer
-        - in: path
-          name: folder_id
           required: true
           schema:
             format: int64
@@ -8100,14 +8090,14 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/UpdateBlueprintFolderInputBody"
+              $ref: "#/components/schemas/DryRunInputBody"
         required: true
       responses:
         "200":
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/BlueprintFolder"
+                $ref: "#/components/schemas/DryRunOutputBody"
           description: OK
         "400":
           content:
@@ -8133,18 +8123,30 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Not Found
-        "409":
+        "410":
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
-          description: Conflict
+          description: Gone
+        "413":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Request Entity Too Large
         "422":
           content:
             application/problem+json:
               schema:
-                $ref: "#/components/schemas/ErrorModel"
+                $ref: "#/components/schemas/GraphInvalidError"
           description: Unprocessable Entity
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Too Many Requests
         "500":
           content:
             application/problem+json:
@@ -8159,83 +8161,7 @@ paths:
           description: Service Unavailable
       security:
         - cookieAuth: []
-      summary: Rename, enable or disable a blueprint folder
-      tags:
-        - blueprints
-  /api/groups/{group_id}/blueprint-folders/{folder_id}/file:
-    get:
-      operationId: exportBlueprintFolder
-      parameters:
-        - in: path
-          name: group_id
-          required: true
-          schema:
-            format: int64
-            type: integer
-        - in: path
-          name: folder_id
-          required: true
-          schema:
-            format: int64
-            type: integer
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/BlueprintFile"
-          description: OK
-        "400":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Bad Request
-        "401":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Unauthorized
-        "403":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Forbidden
-        "404":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Not Found
-        "409":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Conflict
-        "422":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Unprocessable Entity
-        "500":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Internal Server Error
-        "503":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Service Unavailable
-      security:
-        - cookieAuth: []
-      summary: Download a blueprint folder as a file
+      summary: Dry-run a workspace against a sample
       tags:
         - blueprints
   /api/groups/{group_id}/blueprint-gc:
@@ -8299,6 +8225,12 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Internal Server Error
+        "501":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Implemented
         "503":
           content:
             application/problem+json:
@@ -8370,6 +8302,12 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Internal Server Error
+        "501":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Implemented
         "503":
           content:
             application/problem+json:
@@ -8379,82 +8317,6 @@ paths:
       security:
         - cookieAuth: []
       summary: Delete the group's old blueprint versions
-      tags:
-        - blueprints
-  /api/groups/{group_id}/blueprint-layout:
-    put:
-      operationId: setBlueprintLayout
-      parameters:
-        - in: path
-          name: group_id
-          required: true
-          schema:
-            format: int64
-            type: integer
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/SetBlueprintLayoutInputBody"
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/BlueprintLayout"
-          description: OK
-        "400":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Bad Request
-        "401":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Unauthorized
-        "403":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Forbidden
-        "404":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Not Found
-        "409":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Conflict
-        "422":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Unprocessable Entity
-        "500":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Internal Server Error
-        "503":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Service Unavailable
-      security:
-        - cookieAuth: []
-      summary: Set the order of all folders and blueprints at once
       tags:
         - blueprints
   /api/groups/{group_id}/blueprint-options:
@@ -8546,7 +8408,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/BlueprintLayout"
+                $ref: "#/components/schemas/BlueprintList"
           description: OK
         "400":
           content:
@@ -8598,231 +8460,10 @@ paths:
           description: Service Unavailable
       security:
         - cookieAuth: []
-      summary: List a group's blueprint folders and blueprints
-      tags:
-        - blueprints
-    post:
-      operationId: createBlueprint
-      parameters:
-        - in: path
-          name: group_id
-          required: true
-          schema:
-            format: int64
-            type: integer
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/CreateBlueprintInputBody"
-        required: true
-      responses:
-        "201":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/CreatedBlueprint"
-          description: Created
-        "400":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Bad Request
-        "401":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Unauthorized
-        "403":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Forbidden
-        "404":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Not Found
-        "409":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Conflict
-        "422":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Unprocessable Entity
-        "500":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Internal Server Error
-        "503":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Service Unavailable
-      security:
-        - cookieAuth: []
-      summary: Create a blueprint
+      summary: List the blueprints in the group's head commit
       tags:
         - blueprints
   /api/groups/{group_id}/blueprints/{blueprint_id}:
-    delete:
-      operationId: deleteBlueprint
-      parameters:
-        - in: path
-          name: group_id
-          required: true
-          schema:
-            format: int64
-            type: integer
-        - in: path
-          name: blueprint_id
-          required: true
-          schema:
-            format: int64
-            type: integer
-      responses:
-        "204":
-          description: No Content
-        "400":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Bad Request
-        "401":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Unauthorized
-        "403":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Forbidden
-        "404":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Not Found
-        "409":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Conflict
-        "422":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Unprocessable Entity
-        "500":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Internal Server Error
-        "503":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Service Unavailable
-      security:
-        - cookieAuth: []
-      summary: Delete a blueprint; its versions and records stay
-      tags:
-        - blueprints
-    get:
-      operationId: getBlueprint
-      parameters:
-        - in: path
-          name: group_id
-          required: true
-          schema:
-            format: int64
-            type: integer
-        - in: path
-          name: blueprint_id
-          required: true
-          schema:
-            format: int64
-            type: integer
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/BlueprintDetail"
-          description: OK
-        "400":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Bad Request
-        "401":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Unauthorized
-        "403":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Forbidden
-        "404":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Not Found
-        "409":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Conflict
-        "422":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Unprocessable Entity
-        "500":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Internal Server Error
-        "503":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Service Unavailable
-      security:
-        - cookieAuth: []
-      summary: Get a blueprint with its current version
-      tags:
-        - blueprints
     patch:
       operationId: updateBlueprint
       parameters:
@@ -8849,7 +8490,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/BlueprintDetail"
+                $ref: "#/components/schemas/BlueprintPatched"
           description: OK
         "400":
           content:
@@ -8901,253 +8542,7 @@ paths:
           description: Service Unavailable
       security:
         - cookieAuth: []
-      summary: Update a blueprint's settings without a new version
-      tags:
-        - blueprints
-  /api/groups/{group_id}/blueprints/{blueprint_id}/dry-run:
-    post:
-      operationId: runBlueprintDryRun
-      parameters:
-        - in: path
-          name: group_id
-          required: true
-          schema:
-            format: int64
-            type: integer
-        - in: path
-          name: blueprint_id
-          required: true
-          schema:
-            format: int64
-            type: integer
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/DryRunInputBody"
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/DryRunOutputBody"
-          description: OK
-        "400":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Bad Request
-        "401":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Unauthorized
-        "403":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Forbidden
-        "404":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Not Found
-        "413":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Request Entity Too Large
-        "422":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Unprocessable Entity
-        "429":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Too Many Requests
-        "500":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Internal Server Error
-        "503":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Service Unavailable
-      security:
-        - cookieAuth: []
-      summary: Dry-run an unsaved blueprint graph against a sample
-      tags:
-        - blueprints
-  /api/groups/{group_id}/blueprints/{blueprint_id}/file:
-    get:
-      operationId: exportBlueprint
-      parameters:
-        - in: path
-          name: group_id
-          required: true
-          schema:
-            format: int64
-            type: integer
-        - in: path
-          name: blueprint_id
-          required: true
-          schema:
-            format: int64
-            type: integer
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/BlueprintFile"
-          description: OK
-        "400":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Bad Request
-        "401":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Unauthorized
-        "403":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Forbidden
-        "404":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Not Found
-        "409":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Conflict
-        "422":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Unprocessable Entity
-        "500":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Internal Server Error
-        "503":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Service Unavailable
-      security:
-        - cookieAuth: []
-      summary: Download a blueprint as a file
-      tags:
-        - blueprints
-  /api/groups/{group_id}/blueprints/{blueprint_id}/send-nodes/enable:
-    post:
-      operationId: enableSendNodes
-      parameters:
-        - in: path
-          name: group_id
-          required: true
-          schema:
-            format: int64
-            type: integer
-        - in: path
-          name: blueprint_id
-          required: true
-          schema:
-            format: int64
-            type: integer
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/EnableSendNodesInputBody"
-        required: true
-      responses:
-        "201":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/SavedBlueprintVersion"
-          description: Created
-        "400":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Bad Request
-        "401":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Unauthorized
-        "403":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Forbidden
-        "404":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Not Found
-        "409":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Conflict
-        "422":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Unprocessable Entity
-        "500":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Internal Server Error
-        "503":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Service Unavailable
-      security:
-        - cookieAuth: []
-      summary: Enable send nodes waiting for the group owner by saving a new version with the same graph
+      summary: Update a blueprint's settings without a commit
       tags:
         - blueprints
   /api/groups/{group_id}/blueprints/{blueprint_id}/traces:
@@ -9406,262 +8801,7 @@ paths:
           description: Service Unavailable
       security:
         - cookieAuth: []
-      summary: Get a temporary execution log with the graph it ran
-      tags:
-        - blueprints
-  /api/groups/{group_id}/blueprints/{blueprint_id}/versions:
-    get:
-      operationId: listBlueprintVersions
-      parameters:
-        - in: path
-          name: group_id
-          required: true
-          schema:
-            format: int64
-            type: integer
-        - in: path
-          name: blueprint_id
-          required: true
-          schema:
-            format: int64
-            type: integer
-        - description: Opaque cursor from next_cursor of the previous page
-          explode: false
-          in: query
-          name: cursor
-          schema:
-            description: Opaque cursor from next_cursor of the previous page
-            type: string
-        - explode: false
-          in: query
-          name: limit
-          schema:
-            default: 50
-            format: int64
-            maximum: 100
-            minimum: 1
-            type: integer
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PageBlueprintVersionMeta"
-          description: OK
-        "400":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Bad Request
-        "401":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Unauthorized
-        "403":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Forbidden
-        "404":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Not Found
-        "409":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Conflict
-        "422":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Unprocessable Entity
-        "500":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Internal Server Error
-        "503":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Service Unavailable
-      security:
-        - cookieAuth: []
-      summary: List a blueprint's versions, newest first
-      tags:
-        - blueprints
-    post:
-      operationId: saveBlueprintVersion
-      parameters:
-        - in: path
-          name: group_id
-          required: true
-          schema:
-            format: int64
-            type: integer
-        - in: path
-          name: blueprint_id
-          required: true
-          schema:
-            format: int64
-            type: integer
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/SaveBlueprintVersionInputBody"
-        required: true
-      responses:
-        "201":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/SavedBlueprintVersion"
-          description: Created
-        "400":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Bad Request
-        "401":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Unauthorized
-        "403":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Forbidden
-        "404":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Not Found
-        "409":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Conflict
-        "422":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Unprocessable Entity
-        "500":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Internal Server Error
-        "503":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Service Unavailable
-      security:
-        - cookieAuth: []
-      summary: Save a new version of a blueprint's graph
-      tags:
-        - blueprints
-  /api/groups/{group_id}/blueprints/{blueprint_id}/versions/{version}:
-    get:
-      operationId: getBlueprintVersion
-      parameters:
-        - in: path
-          name: group_id
-          required: true
-          schema:
-            format: int64
-            type: integer
-        - in: path
-          name: blueprint_id
-          required: true
-          schema:
-            format: int64
-            type: integer
-        - in: path
-          name: version
-          required: true
-          schema:
-            format: int64
-            type: integer
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/BlueprintVersion"
-          description: OK
-        "400":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Bad Request
-        "401":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Unauthorized
-        "403":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Forbidden
-        "404":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Not Found
-        "409":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Conflict
-        "422":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Unprocessable Entity
-        "500":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Internal Server Error
-        "503":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Service Unavailable
-      security:
-        - cookieAuth: []
-      summary: Get one version of a blueprint
+      summary: Get a temporary execution log
       tags:
         - blueprints
   /api/groups/{group_id}/failed-traces:
@@ -11511,14 +10651,6 @@ paths:
           schema:
             format: int64
             type: integer
-        - description: Only records of this blueprint
-          explode: false
-          in: query
-          name: blueprint_id
-          schema:
-            description: Only records of this blueprint
-            format: int64
-            type: integer
         - description: Only records of this event kind
           explode: false
           in: query
@@ -11642,12 +10774,12 @@ paths:
           schema:
             format: int64
             type: integer
-        - description: An execution ID, {task ID}-{blueprint ID}
+        - description: "A temporary execution log ID: the task ID for the main blueprint, {task ID}-{blueprint ID} for a sub blueprint"
           in: path
           name: trace_id
           required: true
           schema:
-            description: An execution ID, {task ID}-{blueprint ID}
+            description: "A temporary execution log ID: the task ID for the main blueprint, {task ID}-{blueprint ID} for a sub blueprint"
             type: string
       responses:
         "200":
@@ -11840,7 +10972,7 @@ paths:
           description: Service Unavailable
       security:
         - cookieAuth: []
-      summary: Get an execution record with its trace and the graph it ran
+      summary: Get an execution record with its trace
       tags:
         - records
   /api/groups/{group_id}/refresh:
@@ -12034,70 +11166,6 @@ paths:
       security:
         - cookieAuth: []
       summary: Set the group owner's own retention, no wider than the cap
-      tags:
-        - groups
-  /api/groups/{group_id}/send-nodes-delegation:
-    put:
-      operationId: setSendNodesDelegation
-      parameters:
-        - in: path
-          name: group_id
-          required: true
-          schema:
-            format: int64
-            type: integer
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/DelegationBody"
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/DelegationBody"
-          description: OK
-        "401":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Unauthorized
-        "403":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Forbidden
-        "404":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Not Found
-        "422":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Unprocessable Entity
-        "500":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Internal Server Error
-        "503":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Service Unavailable
-      security:
-        - cookieAuth: []
-      summary: Allow or stop admins' changes to send nodes taking effect without the group owner
       tags:
         - groups
   /api/groups/{group_id}/service-bot:
@@ -13608,6 +12676,12 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Internal Server Error
+        "501":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Implemented
         "503":
           content:
             application/problem+json:
@@ -13658,6 +12732,12 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Internal Server Error
+        "501":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Implemented
         "503":
           content:
             application/problem+json:

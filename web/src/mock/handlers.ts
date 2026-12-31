@@ -3,12 +3,19 @@ import { HttpResponse, http, type HttpHandler } from 'msw'
 import { createMswHandlers, type MswHandlerFactories } from '../api/gen/msw.gen'
 import * as fakes from '../api/gen/@faker-js/faker.gen'
 import type {
+  BlueprintCommitDetail,
+  BlueprintIssues,
+  BlueprintProblem,
+  CommittedBlueprint,
   GetMeResponses,
+  Graph,
   PollLoginRequestResponses,
+  WorkspaceBody,
 } from '../api/gen/types.gen'
-import { blueprintFile, folderFile } from './export'
+import { newMainGraph } from '../blueprint/workspace'
 import * as fx from './fixtures'
 import { graphScope } from './scope'
+import { STATIC } from './static'
 
 const SEED = 20261222
 const ANON_KEY = 'madoumaki-mock-anonymous'
@@ -43,6 +50,89 @@ function problem(status: number, title: string, reason?: string) {
   return HttpResponse.json({ title, status }, { status, headers: reason ? { 'X-Madoumaki-Reason': reason } : undefined })
 }
 
+// 演示用的提交只活在这个页面里：每个群一串提交，没提交过的群（fx.EMPTY_GROUP_ID）从空的主蓝图开始
+const commits = new Map<number, fx.MockCommit[]>()
+
+function chain(groupId: number): fx.MockCommit[] {
+  let c = commits.get(groupId)
+  if (!c) {
+    c = groupId === fx.EMPTY_GROUP_ID ? [] : [fx.firstCommit()]
+    commits.set(groupId, c)
+  }
+  return c
+}
+
+const headOf = (groupId: number) => chain(groupId).at(-1) ?? null
+
+function detail(c: fx.MockCommit): BlueprintCommitDetail {
+  return { commit: c.ref, blueprints: c.blueprints, folders: c.folders }
+}
+
+type Resolved = Map<string, { name: string; folder: string | null; graph: Graph; main: boolean }>
+
+function resolve(groupId: number, body: WorkspaceBody): Resolved | null {
+  const base = body.base === null ? null : (chain(groupId).find((c) => c.ref.id === body.base) ?? undefined)
+  if (base === undefined) return null
+  const out: Resolved = new Map()
+  if (base) for (const b of base.blueprints) out.set(b.key, { name: b.name, folder: b.folder, graph: b.graph, main: b.is_main })
+  else out.set('main', { name: fx.MAIN_KEY_NAME, folder: null, graph: newMainGraph(STATIC.blueprint_options.events), main: true })
+  for (const [k, b] of Object.entries(body.blueprints)) out.set(k, { name: b.name, folder: b.folder, graph: b.graph, main: k === 'main' })
+  for (const k of body.deleted ?? []) if (k !== 'main') out.delete(k)
+  return out
+}
+
+const protocolOf = (ref: { kind: 'platform' | 'group'; id: number }) => fx.BLUEPRINT_OPTIONS.llm_upstreams[ref.kind]?.find((u) => u.id === ref.id)?.protocol
+const portsOf = (kind: string) => STATIC.blueprint_options.node_kinds.find((k) => k.kind === kind)?.ports ?? []
+const typeGroups = STATIC.blueprint_options.type_groups
+
+// 只做演示需要的几条：沿执行线推事件种类，没接上的提示「不会执行」，必填的数据输入、引用的属性和蓝图类型。别的规则只在后端
+function checkGraph(graph: Graph, main: boolean): BlueprintIssues {
+  const nodes = graph.nodes ?? []
+  const events: Record<string, string> = {}
+  const queue = nodes.filter((n) => n.kind === 'event_source').map((n) => n.id ?? '')
+  for (const id of queue) events[id] = id
+  while (queue.length) {
+    const from = queue.shift() ?? ''
+    for (const e of graph.edges ?? []) {
+      if (e.from !== from || e.to in events) continue
+      events[e.to] = events[from]
+      queue.push(e.to)
+    }
+  }
+  const errors: BlueprintProblem[] = []
+  const warnings: BlueprintProblem[] = []
+  for (const n of nodes) {
+    const id = n.id ?? ''
+    const event = events[id] as string | undefined
+    if (!event) {
+      warnings.push({ location: `nodes/${id}`, code: 'unreachable' })
+      continue
+    }
+    const vars = STATIC.blueprint_options.events.find((e) => e.event === event)?.vars ?? []
+    for (const p of portsOf(n.kind).filter((x) => x.kind === 'data_in')) {
+      const path = n.inputs?.[p.name]?.ref
+      const at = `nodes/${id}/inputs/${p.name}`
+      if (!path) {
+        if (p.required) errors.push({ location: at, code: 'required' })
+        continue
+      }
+      const [root, prop, ...more] = path.split('.')
+      if (root === 'input' && main) {
+        errors.push({ location: at, code: 'input_outside_sub', param: path })
+        continue
+      }
+      const v = root === 'evt' && !more.length ? (prop === undefined ? vars[0] : vars.find((x) => x.name === prop)) : undefined
+      if (!v) errors.push({ location: at, code: 'ref_unknown', param: path })
+      else if (p.type && p.type !== v.type && !(typeGroups[p.type] ?? []).includes(v.type)) errors.push({ location: at, code: 'ref_type', param: path })
+    }
+  }
+  return { errors, warnings, node_events: events, scope: graphScope(graph, protocolOf) }
+}
+
+function checkSet(set: Resolved): Record<string, BlueprintIssues> {
+  return Object.fromEntries([...set].map(([k, b]) => [k, checkGraph(b.graph, b.main)]))
+}
+
 function handlerParts() {
   const { pick } = createMswHandlers({ baseUrl: '' })
   const id = (params: Record<string, unknown>, name: string) => Number(params[name])
@@ -72,50 +162,83 @@ function handlerParts() {
     pick.listMyGroups({ body: { items: fx.MY_GROUPS } }),
     pick.getGroup(({ params }) => HttpResponse.json(fx.group(id(params, 'group_id')))),
     pick.getGroupRetention({ body: fx.RETENTION }),
-    pick.listBlueprints({ body: fx.BLUEPRINTS }),
-    pick.getBlueprint(({ params }) => HttpResponse.json(fx.blueprint(id(params, 'blueprint_id')))),
+    pick.listBlueprints(({ params }) => HttpResponse.json(fx.blueprintList(headOf(id(params, 'group_id'))))),
+    pick.getBlueprintCommit(({ params }) => {
+      const c = chain(id(params, 'group_id')).find((x) => x.ref.id === id(params, 'commit_id'))
+      return c ? HttpResponse.json(detail(c)) : problem(404, 'Not Found')
+    }),
     pick.getBlueprintOptions({ body: fx.BLUEPRINT_OPTIONS }),
-    pick.listBlueprintVersions({ body: fx.BLUEPRINT_VERSIONS }),
     pick.listBlueprintTraces(({ params, request }) => {
       const event = new URL(request.url).searchParams.get('event')
-      const items = id(params, 'group_id') === fx.KV_BUSY_GROUP_ID && id(params, 'blueprint_id') === fx.KV_BLUEPRINT_ID ? (fx.KV_TRACES.items ?? []) : []
+      const items = id(params, 'group_id') === fx.KV_BUSY_GROUP_ID && id(params, 'blueprint_id') === fx.BLUEPRINT_ID ? (fx.KV_TRACES.items ?? []) : []
       const shown = items.filter((t) => !event || t.event === event)
       return HttpResponse.json({ items: shown, total: shown.length })
     }),
     pick.getBlueprintTrace(({ params }) =>
-      HttpResponse.json(
-        params.trace_id === fx.KV_TRACE_ID
-          ? { trace: fx.KV_TRACE, graph: fx.KV_GRAPH }
-          : params.trace_id === fx.JOIN_TRACE_ID
-            ? { trace: fx.JOIN_TRACE, graph: fx.JOIN_GRAPH }
-            : { trace: fx.RECORD.trace, graph: fx.GRAPH },
-      ),
+      HttpResponse.json({ trace: params.trace_id === fx.KV_TRACE_ID ? fx.KV_TRACE : params.trace_id === fx.JOIN_TRACE_ID ? fx.JOIN_TRACE : fx.RECORD.trace }),
     ),
-    pick.runBlueprintDryRun(({ params }) => {
-      const bid = id(params, 'blueprint_id')
-      const trace = bid === fx.KV_BLUEPRINT_ID ? fx.KV_DRY_RUN : bid === fx.JOIN_BLUEPRINT_ID ? fx.JOIN_DRY_RUN : { ...fx.RECORD.trace, trigger: 'dry_run' as const }
-      return HttpResponse.json({ trace })
+    pick.runBlueprintDryRun(async ({ params, request }) => {
+      const body = await request.json()
+      const set = resolve(id(params, 'group_id'), body)
+      if (!set) return problem(410, 'Gone', 'base_gone')
+      const issues = checkSet(set)
+      if (Object.values(issues).some((i) => i.errors?.length)) return HttpResponse.json({ title: 'Unprocessable Entity', status: 422, issues }, { status: 422, headers: { 'X-Madoumaki-Reason': 'graph_invalid' } })
+      const base = body.base
+      const join = body.sample.form?.event === 'join_request' || body.sample.record_id === fx.JOIN_RECORD_ID || body.sample.trace_id === fx.JOIN_TRACE_ID
+      const trace = join ? fx.JOIN_DRY_RUN : fx.KV_DRY_RUN
+      return HttpResponse.json({ trace: { ...trace, commit: base } })
     }),
-    pick.checkBlueprintGraph(async ({ request }) => {
-      const { graph } = await request.json()
-      const join = graph.nodes?.some((n) => n.kind === 'event_source' && n.config?.event === 'join_request')
-      const protocolOf = (ref: { kind: 'platform' | 'group'; id: number }) => fx.BLUEPRINT_OPTIONS.llm_upstreams?.[ref.kind]?.find((u) => u.id === ref.id)?.protocol
-      return HttpResponse.json({ errors: [], warnings: [], ref_inputs: join ? fx.JOIN_REF_INPUTS : {}, scope: graphScope(graph, protocolOf) })
+    pick.checkBlueprintSet(async ({ params, request }) => {
+      const groupId = id(params, 'group_id')
+      const set = resolve(groupId, await request.json())
+      if (!set) return problem(410, 'Gone', 'base_gone')
+      const head = headOf(groupId)
+      return HttpResponse.json({ blueprints: checkSet(set), ...(head ? { head: head.ref } : {}) })
     }),
-    pick.exportBlueprint(({ params }) => HttpResponse.json(blueprintFile(id(params, 'blueprint_id')))),
-    pick.exportBlueprintFolder(({ params }) => {
-      const f = folderFile(id(params, 'folder_id'))
-      return f ? HttpResponse.json(f) : problem(409, 'Conflict', 'folder_empty')
+    pick.commitBlueprints(async ({ params, request }) => {
+      const groupId = id(params, 'group_id')
+      const body = await request.json()
+      const head = headOf(groupId)
+      const set = resolve(groupId, body)
+      if (!set) return problem(410, 'Gone', 'base_gone')
+      // 只演示快进：基础不是最新时不做三方合并，当作合不上。冲突清单的响应体 T117 才定，这里只给 ErrorModel
+      if (body.base !== (head?.ref.id ?? null)) return problem(409, 'Conflict', 'conflict')
+      const issues = checkSet(set)
+      if (Object.values(issues).some((i) => i.errors?.length)) {
+        return HttpResponse.json({ title: 'Unprocessable Entity', status: 422, issues }, { status: 422, headers: { 'X-Madoumaki-Reason': 'graph_invalid' } })
+      }
+      const before = new Map((head?.blueprints ?? []).map((b) => [b.key, b]))
+      const changed = [...set].filter(([k, b]) => {
+        const old = before.get(k)
+        return old?.name !== b.name || old.folder !== b.folder || JSON.stringify(old.graph) !== JSON.stringify(b.graph)
+      })
+      const gone = [...before.keys()].filter((k) => !set.has(k))
+      const folders = Object.entries(body.folders).map(([key, name]) => ({ key, name }))
+      const warningsOnly = Object.fromEntries(Object.entries(issues).map(([k, i]) => [k, { ...i, errors: [] }]))
+      if (head && !changed.length && !gone.length && JSON.stringify(folders) === JSON.stringify(head.folders)) {
+        return HttpResponse.json({ issues: warningsOnly, turned_off: {} })
+      }
+      const nextId = (head?.ref.id ?? fx.HEAD_COMMIT_ID - 1) + 1
+      const blueprints: CommittedBlueprint[] = [...set].map(([k, b]) => {
+        const old = before.get(k)
+        const same = old && !changed.some(([c]) => c === k)
+        return { id: old?.id ?? (k === 'main' ? fx.BLUEPRINT_ID : nextId * 100 + before.size), key: k, is_main: b.main, name: b.name, folder: b.folder, graph: b.graph, version: same ? old.version : (old?.version ?? 0) + 1 }
+      })
+      const commit: fx.MockCommit = {
+        ref: { id: nextId, changed: [...changed.map(([k]) => k), ...gone], committed_by: { telegram_id: fx.ME.telegram_id, display_name: fx.ME.display_name }, created_at: new Date().toISOString() },
+        blueprints,
+        folders,
+      }
+      chain(groupId).push(commit)
+      return HttpResponse.json({ commit: commit.ref, issues: warningsOnly, turned_off: {} }, { status: 201 })
     }),
     pick.listExecutionRecords(({ request }) => {
       const q = new URL(request.url).searchParams
-      const bid = q.get('blueprint_id')
       const labels = q.getAll('label')
       const since = q.get('since')
       const until = q.get('until')
       const all = fx.RECORDS.filter(
         (r) =>
-          (!bid || r.blueprint_id === Number(bid)) &&
           (!q.get('event') || r.event === q.get('event')) &&
           (!labels.length || (r.labels ?? []).some((l) => labels.includes(l))) &&
           (!since || r.created_at >= since) &&
@@ -134,7 +257,7 @@ function handlerParts() {
     pick.listActionFailures({ body: { items: [] } }),
     pick.listQuotaFailures({ body: { items: [] } }),
     pick.listFailedTraces(({ params }) =>
-      HttpResponse.json({ items: id(params, 'group_id') === fx.KV_BUSY_GROUP_ID ? [{ blueprint_id: fx.KV_BLUEPRINT_ID, count: 2 }] : [] }),
+      HttpResponse.json({ items: id(params, 'group_id') === fx.KV_BUSY_GROUP_ID ? [{ blueprint_id: fx.BLUEPRINT_ID, count: 2 }] : [] }),
     ),
     pick.clearBlueprintTraces(() => new HttpResponse(null, { status: 204 })),
     pick.getGroupUsage(({ params }) => HttpResponse.json(fx.usage([id(params, 'group_id')]))),
@@ -166,14 +289,6 @@ function handlerParts() {
     }),
     pick.clearGroupServiceBot({ body: fx.SERVICE_BOT_UNBOUND }),
     pick.setServiceBotDelegation(async ({ request }) => HttpResponse.json((await request.json()))),
-    pick.setSendNodesDelegation(async ({ request }) => HttpResponse.json((await request.json()))),
-    pick.enableSendNodes(async ({ request }) => {
-      const { base_version } = (await request.json())
-      return HttpResponse.json(
-        { version: { ...fx.BLUEPRINT_VERSIONS.items?.[0], version: base_version + 1 }, warnings: [], turned_off: [], pending_send_nodes: [] },
-        { status: 201 },
-      )
-    }),
     pick.getInstanceBotGrant({ body: fx.INSTANCE_BOT_GRANT }),
     pick.setInstanceBotGrant(async ({ request }) => {
       const { exception } = (await request.json())

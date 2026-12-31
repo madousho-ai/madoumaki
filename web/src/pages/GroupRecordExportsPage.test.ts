@@ -14,7 +14,6 @@ const api = vi.hoisted(() => ({
   cancelRecordExport: vi.fn(),
   deleteRecordExport: vi.fn(),
   downloadRecordExport: vi.fn(),
-  listBlueprints: vi.fn(),
 }))
 vi.mock('../api/gen/sdk.gen', () => api)
 
@@ -43,7 +42,6 @@ function group(actions: string[] = [EXPORT, 'group.blueprints.view'], available 
     record_exports: { available, delegation: false },
     not_serving_reason: null,
     service_bot: { kind: 'instance', bot_id: null, username: 'madoumaki_bot', implicit: false, delegation: false },
-    send_nodes: { delegation: false },
   }
 }
 
@@ -146,7 +144,6 @@ describe('GroupRecordExportsPage', () => {
     dialog.error.mockReturnValue({})
     dialog.warning.mockReturnValue({})
     api.listRecordExports.mockResolvedValue(res(list([exp(5)])))
-    api.listBlueprints.mockResolvedValue(res({ folders: [{ id: 1, name: 'Default', enabled: true, is_default: true, blueprints: [{ id: 7, name: 'ad-check' }] }] }))
   })
 
   afterEach(() => {
@@ -199,9 +196,9 @@ describe('GroupRecordExportsPage', () => {
   })
 
   it('sends a failed export back to the records page with its filters and the dialog to open', async () => {
-    api.listRecordExports.mockResolvedValue(res(list([exp(2, { status: 'failed', fail_reason: 'system', filter: { event: 'message', labels: ['spam'], blueprint_id: 7 } })])))
+    api.listRecordExports.mockResolvedValue(res(list([exp(2, { status: 'failed', fail_reason: 'system', filter: { event: 'message', labels: ['spam'] } })])))
     const { wrapper } = await mountPage()
-    expect(wrapper.get('[data-testid="resubmit-2"]').attributes('href')).toBe('/groups/12/records?blueprint=7&event=message&label=spam&export=1')
+    expect(wrapper.get('[data-testid="resubmit-2"]').attributes('href')).toBe('/groups/12/records?event=message&label=spam&export=1')
   })
 
   it('takes the records filters it came with back to the records page', async () => {
@@ -251,7 +248,7 @@ describe('GroupRecordExportsPage', () => {
         list([
           exp(2, {
             submitted_by: undefined,
-            filter: { blueprint_id: 7, event: 'message', labels: ['spam', 'ad'] },
+            filter: { event: 'message', labels: ['spam', 'ad'] },
             limit: { mode: 'newest', n: 1000 },
             with_images: true,
             images: 40,
@@ -265,7 +262,6 @@ describe('GroupRecordExportsPage', () => {
     expect(wrapper.get('[data-testid="submitter-2"]').text()).toBe('Unknown')
     expect(wrapper.get('[data-testid="submitter-1"]').text()).toBe('Alice')
     expect(wrapper.findAll('[data-testid="filter-2"] .badge').map((b) => b.text())).toEqual([
-      'Blueprint: ad-check',
       'Event type: Message',
       'Label: spam',
       'Label: ad',

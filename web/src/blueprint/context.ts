@@ -22,7 +22,8 @@ export function isActionKind(kind: string | undefined): kind is (typeof ACTION_K
   return (ACTION_KINDS as readonly string[]).includes(kind ?? '')
 }
 
-export type KnownKind = NodeKind | (typeof ACTION_KINDS)[number]
+// 没实现的种类不进 OpenAPI 的节点联合类型，停止节点眼下就是这样，但种类表和画布仍要认得它
+export type KnownKind = NodeKind | (typeof ACTION_KINDS)[number] | 'stop'
 
 export const CATEGORY: Record<KnownKind, Category> = {
   event_source: 'trigger',
@@ -70,7 +71,6 @@ export interface CanvasHost {
   nodeWarnings: (nodeId: string) => Issue[]
   portIssues: (nodeId: string, port: string) => Issue[]
   upstreamName: (ref: { kind?: string; id?: number } | undefined) => string | null
-  pendingSend?: (nodeId: string) => boolean
 }
 
 export interface PortLink {

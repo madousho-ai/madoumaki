@@ -10,8 +10,8 @@ describe('segments', () => {
   })
 
   it('takes each {{ up to the first }} after it, counting UTF-16 code units', () => {
-    expect(segments('{{ src.sender.name }} 的消息已删除')).toEqual([{ from: 2, to: 19, closed: true }])
-    expect(segments('😀{{ src.sender.nmae }}')).toEqual([{ from: 4, to: 21, closed: true }])
+    expect(segments('{{ evt.sender.name }} 的消息已删除')).toEqual([{ from: 2, to: 19, closed: true }])
+    expect(segments('😀{{ evt.sender.nmae }}')).toEqual([{ from: 4, to: 21, closed: true }])
     expect(inner('a {{ d1.money.prob >= }} b')).toEqual([' d1.money.prob >= '])
     expect(inner('{{ "{{" }}')).toEqual([' "{{" '])
     expect(inner('{{ }}')).toEqual([' '])
@@ -19,12 +19,12 @@ describe('segments', () => {
   })
 
   it('runs an unclosed {{ to the end', () => {
-    expect(segments('a {{ src.sender.name')).toEqual([{ from: 4, to: 20, closed: false }])
+    expect(segments('a {{ evt.sender.name')).toEqual([{ from: 4, to: 20, closed: false }])
   })
 
   it('spans lines', () => {
-    const text = '第一行 {{ src.sender\n.name }}\n第三行'
-    expect(inner(text)).toEqual([' src.sender\n.name '])
+    const text = '第一行 {{ evt.sender\n.name }}\n第三行'
+    expect(inner(text)).toEqual([' evt.sender\n.name '])
   })
 
   it('finds the segment around a position, edges included', () => {

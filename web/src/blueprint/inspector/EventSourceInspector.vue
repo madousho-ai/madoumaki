@@ -2,17 +2,17 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { BlueprintEvent, GrantSet } from '../../api/gen/types.gen'
-import { defaultSourceConfig, EVENTS, type EventKind, type SourceConfig } from '../config'
+import type { Enrich, SourceConfig } from '../config'
 import { fieldIssues, type Issue } from '../issues'
 import AppIcon from '../../components/AppIcon.vue'
 import FieldIssues from './FieldIssues.vue'
-import SegControl from '../../components/SegControl.vue'
 
-type Exclude = NonNullable<SourceConfig['exclude']>
-type Flag = 'edits' | 'sender_profile' | 'references' | 'public_pages' | 'images' | 'personal_channel'
-type Switch = { key: string; label: string; hint?: string; value: boolean; granted: boolean; idle: boolean; warnings: Issue[]; set: (v: boolean) => void }
+type Flag = keyof Enrich
+type Switch = { key: Flag; label: string; hint?: string; value: boolean; granted: boolean; idle: boolean; warnings: Issue[]; set: (v: boolean) => void }
 
+// 消息源的事件种类就是它的节点 ID，配置里不存
 const props = defineProps<{
+  event: string
   config: SourceConfig
   events?: BlueprintEvent[] | null
   grants?: GrantSet | null
@@ -21,21 +21,7 @@ const props = defineProps<{
   readonly?: boolean
 }>()
 const emit = defineEmits<{ update: [config: SourceConfig] }>()
-const FLAGS: Flag[] = ['edits', 'sender_profile', 'references', 'public_pages', 'images', 'personal_channel']
-const ENRICH: string[] = ['references', 'public_pages', 'images', 'personal_channel']
-const GRANTED: Flag[] = ['references', 'public_pages', 'images', 'personal_channel']
-const EXCLUDE: Record<EventKind, { key: keyof Exclude; label: string; hint?: string }[]> = {
-  message: [
-    { key: 'admins', label: 'excludeAdmins', hint: 'excludeAdminsHint' },
-    { key: 'bots', label: 'excludeBots' },
-    { key: 'channel_forwards', label: 'excludeChannelForwards' },
-  ],
-  member_join: [
-    { key: 'bots', label: 'excludeJoinBots' },
-    { key: 'added_by_admins', label: 'excludeAddedByAdmins' },
-  ],
-  join_request: [],
-}
+const FLAGS: Flag[] = ['references', 'public_pages', 'images', 'personal_channel']
 
 const i18n = useI18n()
 
@@ -43,11 +29,11 @@ const { t } = i18n
 
 const te = (key: string) => i18n.te(key)
 
-const event = computed(() => props.config.event ?? 'message')
-const fields = computed(() => props.events?.find((e) => e.event === event.value)?.config_fields ?? [])
+const fields = computed(() => props.events?.find((e) => e.event === props.event)?.config_fields ?? [])
 
 const text = (key: string) => `blueprintEditor.source.${key}`
 const camel = (field: string) => field.replace(/_(\w)/g, (_, c: string) => c.toUpperCase())
+const path = (key: Flag) => `config/enrich/${key}`
 
 function flag(key: Flag): Switch {
   const name = camel(key)
@@ -55,66 +41,19 @@ function flag(key: Flag): Switch {
     key,
     label: t(text(name)),
     hint: te(text(`${name}Hint`)) ? t(text(`${name}Hint`)) : undefined,
-    value: !!props.config[key],
-    granted: !GRANTED.includes(key) || !props.grants || props.grants[key as keyof GrantSet],
-    idle: key === 'public_pages' && !props.config.references,
-    warnings: fieldIssues(props.warnings, `config/${key}`).filter((w) => w.code === 'not_granted'),
-    set: (v) => { edit((c) => (c[key] = v)); },
+    value: !!props.config.enrich?.[key],
+    granted: !props.grants || props.grants[key],
+    idle: key === 'public_pages' && !props.config.enrich?.references,
+    warnings: fieldIssues(props.warnings, path(key)).filter((w) => w.code === 'not_granted'),
+    set: (v) => { emit('update', { ...props.config, enrich: { ...props.config.enrich, [key]: v } }); },
   }
 }
 
-function excludes(): Switch[] {
-  return EXCLUDE[event.value].map((x) => ({
-    key: `exclude/${x.key}`,
-    label: t(text(x.label)),
-    hint: x.hint ? t(text(x.hint)) : undefined,
-    value: !!props.config.exclude?.[x.key],
-    granted: true,
-    idle: false,
-    warnings: [],
-    set: (v) => { edit((c) => (c.exclude = { ...c.exclude, [x.key]: v })); },
-  }))
-}
-
-function draw(names: string[]): Switch[] {
-  return names.flatMap((f) => (f === 'exclude' ? excludes() : (FLAGS as string[]).includes(f) ? [flag(f as Flag)] : []))
-}
-
-const base = computed(() => draw(fields.value.filter((f) => !ENRICH.includes(f))))
-const enrich = computed(() => draw(fields.value.filter((f) => ENRICH.includes(f))))
-
-function switchEvent(e: EventKind) {
-  if (props.readonly || e === event.value) return
-  emit('update', defaultSourceConfig(e))
-}
-
-function edit(fn: (c: SourceConfig) => void) {
-  const c = JSON.parse(JSON.stringify(props.config)) as SourceConfig
-  fn(c)
-  emit('update', c)
-}
+const enrich = computed(() => fields.value.filter((f): f is Flag => (FLAGS as string[]).includes(f)).map(flag))
 </script>
 
 <template>
   <div class="bp-fields">
-    <fieldset class="rg-field bp-event">
-      <legend class="label">
-        {{ t('blueprintEditor.source.event') }}
-      </legend>
-      <SegControl
-        :model-value="event"
-        :options="EVENTS.map((e) => ({ value: e, label: t(`blueprintTerms.event.${e}`), testid: `source-event-${e}` }))"
-        :aria-label="t('blueprintEditor.source.event')"
-        aria-describedby="bp-source-event-hint"
-        :disabled="readonly"
-        @update:model-value="switchEvent"
-      />
-      <span
-        id="bp-source-event-hint"
-        class="hint"
-      >{{ t('blueprintEditor.source.eventHint') }}</span>
-      <FieldIssues :codes="fieldIssues(issues, 'config/event')" />
-    </fieldset>
     <p
       v-if="event === 'member_join'"
       class="rg-fieldset-warn"
@@ -133,29 +72,6 @@ function edit(fn: (c: SourceConfig) => void) {
     >
       {{ t('blueprintEditor.source.joinRequestHint') }}
     </p>
-    <div
-      v-for="s in base"
-      :key="s.key"
-      class="bp-switch-row"
-    >
-      <label class="rg-toggle bp-switch">
-        <input
-          type="checkbox"
-          role="switch"
-          class="rg-switch"
-          :checked="s.value"
-          :disabled="readonly"
-          :data-testid="`source-${s.key.replace('/', '-')}`"
-          @change="s.set(($event.target as HTMLInputElement).checked)"
-        >
-        <span>{{ s.label }}</span>
-      </label>
-      <span
-        v-if="s.hint"
-        class="hint"
-      >{{ s.hint }}</span>
-      <FieldIssues :codes="fieldIssues(issues, `config/${s.key}`)" />
-    </div>
     <div
       v-if="enrich.length"
       class="bp-group bp-enrich"
@@ -217,21 +133,13 @@ function edit(fn: (c: SourceConfig) => void) {
             :size="12"
           />{{ t('blueprintEditor.source.notGranted') }}
         </p>
-        <FieldIssues :codes="fieldIssues(issues, `config/${s.key}`)" />
+        <FieldIssues :codes="fieldIssues(issues, path(s.key))" />
       </div>
     </div>
   </div>
 </template>
 
 <style scoped>
-.bp-event {
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-.bp-event .rg-seg {
-  justify-self: start;
-}
 .bp-enrich {
   gap: 9px;
   padding-top: 11px;

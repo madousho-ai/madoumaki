@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { NButton, NSpin, useMessage } from 'naive-ui'
 import { createRecordExport, listRecordExports, previewRecordExport } from '../api/gen/sdk.gen'
-import type { BlueprintItem, RecordExportBody, RecordExportLimit, RecordExportPreviewBody, RecordExportQuota } from '../api/gen/types.gen'
+import type { RecordExportBody, RecordExportLimit, RecordExportPreviewBody, RecordExportQuota } from '../api/gen/types.gen'
 import { HttpError, unwrap } from '../api/result'
 import { EVENTS } from '../blueprint/config'
 import { dateTime } from '../format'
@@ -15,7 +15,7 @@ import LabelsInput from './LabelsInput.vue'
 type Mode = RecordExportLimit['mode']
 type Preview = { state: 'idle' | 'loading' | 'failed' } | { state: 'done'; body: RecordExportPreviewBody }
 
-const props = withDefaults(defineProps<{ groupId: number; filters: Filters; blueprints?: BlueprintItem[] }>(), { blueprints: () => [] })
+const props = defineProps<{ groupId: number; filters: Filters }>()
 const emit = defineEmits<{ submitted: [exp: RecordExportBody] }>()
 const REDACTIONS = ['group', 'user_ids', 'names', 'profiles', 'contacts', 'links'] as const
 const MODES: Mode[] = ['all', 'newest', 'oldest']
@@ -250,25 +250,6 @@ onBeforeUnmount(() => {
       <fieldset class="rg-fieldset">
         <legend>{{ t('recordExportDialog.filter') }}</legend>
         <div class="rx-filters">
-          <label
-            v-if="blueprints.length"
-            class="rg-field"
-          >
-            <span class="label">{{ t('records.filterBlueprint') }}</span>
-            <select
-              class="rg-input"
-              :value="draftFilters.blueprint"
-              data-testid="export-filter-blueprint"
-              @change="setFilter('blueprint', ($event.target as HTMLSelectElement).value)"
-            >
-              <option value="">{{ t('records.allBlueprints') }}</option>
-              <option
-                v-for="b in blueprints"
-                :key="b.id"
-                :value="String(b.id)"
-              >{{ b.name }}</option>
-            </select>
-          </label>
           <div class="rg-field">
             <span
               id="rx-event"
