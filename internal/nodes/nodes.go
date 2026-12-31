@@ -30,30 +30,44 @@ const (
 )
 
 const (
-	KindEventSource = "event_source"
-	KindDecision    = "decision"
-	KindRecordSink  = "record_sink"
-	KindStop        = "stop"
-	KindCondition   = "condition"
-	KindAddLabels   = "add_labels"
-	KindKVRead      = "kv_read"
-	KindKVWrite     = "kv_write"
+	KindEventSource    = "event_source"
+	KindStart          = "start"
+	KindCallBlueprint  = "call_blueprint"
+	KindSwitch         = "switch"
+	KindQuickCondition = "quick_condition"
+	KindDecision       = "decision"
+	KindRecordSink     = "record_sink"
+	KindCondition      = "condition"
+	KindAddLabels      = "add_labels"
+	KindKVRead         = "kv_read"
+	KindKVWrite        = "kv_write"
+
+	// KindStop is the stop node of a sub blueprint: reaching it ends the whole
+	// execution normally, so nothing after the calling node runs. The old terminal
+	// node used the same name to end the blueprint folder; the name was kept on
+	// purpose, so a "stop" in old data, docs or traces does not mean what it means here.
+	KindStop = "stop"
 )
 
 const (
-	PortIn     = "in"
-	PortOut    = "out"
-	PortYes    = "yes"
-	PortNo     = "no"
-	PortEvent  = "event"
-	PortResult = "result"
+	PlacementMain = "main"
+	PlacementSub  = "sub"
+	PlacementBoth = "both"
+)
+
+const (
+	PortIn       = "in"
+	PortOut      = "out"
+	PortYes      = "yes"
+	PortNo       = "no"
+	PortMaterial = "material"
+	PortSubject  = "subject"
 )
 
 const (
 	PortExecIn  = "exec_in"
 	PortExecOut = "exec_out"
 	PortDataIn  = "data_in"
-	PortVar     = "var"
 )
 
 const (
@@ -63,8 +77,10 @@ const (
 	TypeParticipant = "participant"
 	TypeDecision    = "decision"
 	TypeEvent       = "event"
-	TypeRef         = "ref"
 	TypeKV          = "kv"
+	TypeText        = "text"
+	TypeNumber      = "number"
+	TypeBool        = "bool"
 )
 
 const (
@@ -108,11 +124,6 @@ type Port struct {
 	Kind     string
 	Type     string
 	Required bool
-}
-
-type Source struct {
-	Ref    string
-	Config *EventSourceConfig
 }
 
 type Value any
@@ -162,7 +173,7 @@ type DecisionValue struct {
 
 type Result struct {
 	Port string
-	Vars map[string]Value
+	Var  Value
 	Step StepOutput
 }
 
@@ -187,7 +198,6 @@ type Env interface {
 	PersonalChannel(ctx context.Context, p ParticipantValue) *PersonalChannel
 	Enrich(ctx context.Context, snap material.Snapshot, blocks []string, ref llmupstreams.LLMUpstreamRef) Enriched
 	Invoke(ctx context.Context, req llmupstreams.InvokeRequest) (llmupstreams.InvokeResult, error)
-	StopFolder()
 	TaskID() string
 	GroupID() int64
 	Act(ctx context.Context, req actions.Request) actions.Result
@@ -197,6 +207,9 @@ type Env interface {
 	RecordURL() string
 	KV(ctx context.Context, req KVRequest) (KVOutcome, error)
 	RunAt() int64
+	// Frame is the graph the running node belongs to; condition expressions
+	// and text templates read evt, input and blueprint variables from it.
+	Frame() Frame
 }
 
 type KVRequest struct {
@@ -310,26 +323,68 @@ type Missing struct {
 type Kind interface {
 	Name() string
 	RefPrefix() string
-	ParseConfig(raw json.RawMessage, src *Source) (Config, []FieldError)
+	ParseConfig(raw json.RawMessage) (Config, []FieldError)
+	Bind(c Config, ctx ParseContext) []FieldError
 	Ports(c Config) []Port
 	AcceptsNil() bool
 	Shape(c Config, protocol string) (condexpr.Shape, bool)
-	RefVar(first string) string
 	Warnings(ctx context.Context, chk Checker, groupID int64, c Config) []Warning
 	Run(ctx context.Context, env Env, c Config, in map[string]Value) (Result, error)
 }
 
-var registry = []Kind{eventSource{}, decision{}, condition{}, addLabels{}, recordSink{}, stop{},
-	actionNode{kind: KindDeleteMessage, input: PortMessage, typ: TypeMessage},
-	actionNode{kind: KindKick, input: PortParticipant, typ: TypeParticipant},
-	actionNode{kind: KindBan, input: PortParticipant, typ: TypeParticipant},
-	actionNode{kind: KindMute, input: PortParticipant, typ: TypeParticipant},
-	actionNode{kind: KindApproveJoinRequest, input: PortJoinRequest, typ: TypeJoinRequest},
-	actionNode{kind: KindDeclineJoinRequest, input: PortJoinRequest, typ: TypeJoinRequest},
-	sendMessage{},
-	dmAdmins{},
-	kvNode{kind: KindKVRead},
-	kvNode{kind: KindKVWrite, write: true},
+type KindInfo struct {
+	Name      string
+	Placement string
+	Macro     bool
+	impl      Kind
+}
+
+// Rows with a nil impl are kinds whose configuration and execution are not
+// written yet; Get and All skip them, Kinds still lists them.
+var table = []KindInfo{
+	{Name: KindEventSource, Placement: PlacementMain, impl: eventSource{}},
+	{Name: KindStart, Placement: PlacementSub},
+	{Name: KindCallBlueprint, Placement: PlacementMain},
+	{Name: KindStop, Placement: PlacementSub},
+	{Name: KindSwitch, Placement: PlacementBoth, Macro: true},
+	{Name: KindQuickCondition, Placement: PlacementBoth, Macro: true},
+	{Name: KindCondition, Placement: PlacementBoth, impl: condition{}},
+	{Name: KindDecision, Placement: PlacementBoth, impl: decision{}},
+	{Name: KindRecordSink, Placement: PlacementBoth, impl: recordSink{}},
+	{Name: KindAddLabels, Placement: PlacementBoth, impl: addLabels{}},
+	{Name: KindDeleteMessage, Placement: PlacementBoth, impl: actionNode{kind: KindDeleteMessage, input: PortMessage, typ: TypeMessage}},
+	{Name: KindKick, Placement: PlacementBoth, impl: actionNode{kind: KindKick, input: PortParticipant, typ: TypeParticipant}},
+	{Name: KindBan, Placement: PlacementBoth, impl: actionNode{kind: KindBan, input: PortParticipant, typ: TypeParticipant}},
+	{Name: KindMute, Placement: PlacementBoth, impl: actionNode{kind: KindMute, input: PortParticipant, typ: TypeParticipant}},
+	{Name: KindApproveJoinRequest, Placement: PlacementBoth, impl: actionNode{kind: KindApproveJoinRequest, input: PortJoinRequest, typ: TypeJoinRequest}},
+	{Name: KindDeclineJoinRequest, Placement: PlacementBoth, impl: actionNode{kind: KindDeclineJoinRequest, input: PortJoinRequest, typ: TypeJoinRequest}},
+	{Name: KindSendMessage, Placement: PlacementBoth, impl: sendMessage{}},
+	{Name: KindDMAdmins, Placement: PlacementBoth, impl: dmAdmins{}},
+	{Name: KindKVRead, Placement: PlacementBoth, impl: kvNode{kind: KindKVRead}},
+	{Name: KindKVWrite, Placement: PlacementBoth, impl: kvNode{kind: KindKVWrite, write: true}},
+}
+
+func Kinds() []KindInfo {
+	return append([]KindInfo(nil), table...)
+}
+
+func Info(name string) (KindInfo, bool) {
+	for _, r := range table {
+		if r.Name == name {
+			return r, true
+		}
+	}
+	return KindInfo{}, false
+}
+
+func (i KindInfo) Allowed(inSub bool) bool {
+	switch i.Placement {
+	case PlacementMain:
+		return !inSub
+	case PlacementSub:
+		return inSub
+	}
+	return true
 }
 
 func ValidNodeDescription(s string) string {
@@ -384,14 +439,18 @@ func encodeObject(m map[string]json.RawMessage) (json.RawMessage, error) {
 }
 
 func All() []Kind {
-	return append([]Kind(nil), registry...)
+	var out []Kind
+	for _, r := range table {
+		if r.impl != nil {
+			out = append(out, r.impl)
+		}
+	}
+	return out
 }
 
 func Get(name string) (Kind, bool) {
-	for _, k := range registry {
-		if k.Name() == name {
-			return k, true
-		}
+	if r, ok := Info(name); ok && r.impl != nil {
+		return r.impl, true
 	}
 	return nil, false
 }

@@ -57,7 +57,7 @@ func (decision) Name() string { return KindDecision }
 
 func (decision) RefPrefix() string { return "d" }
 
-func (decision) ParseConfig(raw json.RawMessage, src *Source) (Config, []FieldError) {
+func (decision) ParseConfig(raw json.RawMessage) (Config, []FieldError) {
 	var errs []FieldError
 	o, ok := parseObj(raw, "", &errs)
 	if !ok {
@@ -72,7 +72,7 @@ func (decision) ParseConfig(raw json.RawMessage, src *Source) (Config, []FieldEr
 		parseModel(m, upKind, &c)
 	}
 	if blocks, ok := o.array("blocks"); ok {
-		parseBlocks(o, blocks, src, &errs, &c)
+		parseBlocks(o, blocks, &errs, &c)
 	}
 	if qs, ok := o.array("questions"); ok {
 		parseQuestions(o, qs, &errs, &c)
@@ -147,7 +147,7 @@ func parseModel(m *obj, upKind string, c *DecisionConfig) {
 	m.finish()
 }
 
-func parseBlocks(o *obj, blocks []json.RawMessage, src *Source, errs *[]FieldError, c *DecisionConfig) {
+func parseBlocks(o *obj, blocks []json.RawMessage, errs *[]FieldError, c *DecisionConfig) {
 	if len(blocks) == 0 {
 		o.fail("blocks", CodeRequired)
 	}
@@ -164,10 +164,6 @@ func parseBlocks(o *obj, blocks []json.RawMessage, src *Source, errs *[]FieldErr
 			continue
 		}
 		seen[s] = true
-		if src != nil && src.Config != nil && !contains(Events[src.Config.Event].Blocks, s) {
-			*errs = append(*errs, FieldError{Path: p, Code: CodeMaterialMismatch})
-			continue
-		}
 		c.Blocks = append(c.Blocks, s)
 	}
 }
@@ -330,12 +326,32 @@ func contains(list []string, s string) bool {
 	return slices.Contains(list, s)
 }
 
+// The blocks are checked against the event here and not in ParseConfig: the
+// event kind is only known once it is derived along the execution lines.
+// ParseConfig keeps every valid block, so indexes match the stored array.
+func (decision) Bind(c Config, ctx ParseContext) []FieldError {
+	dc, ok := c.(*DecisionConfig)
+	if !ok || dc == nil {
+		return nil
+	}
+	ev, ok := Events[ctx.Event]
+	if !ok {
+		return nil
+	}
+	var errs []FieldError
+	for i, b := range dc.Blocks {
+		if !contains(ev.Blocks, b) {
+			errs = append(errs, FieldError{Path: "blocks/" + idx(i), Code: CodeMaterialMismatch})
+		}
+	}
+	return errs
+}
+
 func (decision) Ports(Config) []Port {
 	return []Port{
 		{Name: PortIn, Kind: PortExecIn, Required: true},
-		{Name: PortEvent, Kind: PortDataIn, Type: TypeEvent, Required: true},
+		{Name: PortMaterial, Kind: PortDataIn, Type: TypeEvent, Required: true},
 		{Name: PortOut, Kind: PortExecOut},
-		{Name: PortResult, Kind: PortVar, Type: TypeDecision},
 	}
 }
 
@@ -351,8 +367,6 @@ func (decision) Shape(c Config, protocol string) (condexpr.Shape, bool) {
 	}
 	return DecisionValue{Protocol: protocol, Questions: dc.Questions}.Shape(), true
 }
-
-func (decision) RefVar(string) string { return PortResult }
 
 type decisionField struct {
 	name  string
@@ -472,7 +486,7 @@ func (decision) Run(ctx context.Context, env Env, c Config, in map[string]Value)
 		return Result{}, fmt.Errorf("nodes: decision config is %T", c)
 	}
 	snap := env.Snapshot()
-	switch ev := in[PortEvent].(type) {
+	switch ev := in[PortMaterial].(type) {
 	case MessageValue:
 		if ev.Message == nil {
 			return Result{}, errors.New("nodes: decision event message is nil")
@@ -494,7 +508,7 @@ func (decision) Run(ctx context.Context, env Env, c Config, in map[string]Value)
 		}
 		snap.JoinRequest = ev.JoinRequest
 	default:
-		return Result{}, fmt.Errorf("nodes: decision event is %T", in[PortEvent])
+		return Result{}, fmt.Errorf("nodes: decision material is %T", in[PortMaterial])
 	}
 	out := &DecisionOutput{LLMUpstream: dc.LLMUpstream, Model: dc.Model.ModelID}
 	en := env.Enrich(ctx, snap, dc.Blocks, dc.LLMUpstream)
@@ -543,7 +557,7 @@ func (decision) Run(ctx context.Context, env Env, c Config, in map[string]Value)
 	out.Answers = res.Answers
 	return Result{
 		Port: PortOut,
-		Vars: map[string]Value{PortResult: DecisionValue{Protocol: res.Protocol, Questions: dc.Questions, Answers: res.Answers}},
+		Var:  DecisionValue{Protocol: res.Protocol, Questions: dc.Questions, Answers: res.Answers},
 		Step: StepOutput{Decision: out, Images: imgs},
 	}, nil
 }

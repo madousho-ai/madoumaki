@@ -27,12 +27,8 @@ type DMAdminsConfig struct {
 	To       string
 	Selected []int64
 	Text     string
-	SrcRef   string
-	Refs     []RefInput
-	src      refSource
+	Refs     []condexpr.Ref
 }
-
-func (c *DMAdminsConfig) RefInputs() []RefInput { return c.Refs }
 
 func (c *DMAdminsConfig) RefTexts() []RefText {
 	return []RefText{{Field: "text", Text: c.Text, Template: true}}
@@ -44,14 +40,13 @@ func (dmAdmins) Name() string { return KindDMAdmins }
 
 func (dmAdmins) RefPrefix() string { return "a" }
 
-func (dmAdmins) ParseConfig(raw json.RawMessage, src *Source) (Config, []FieldError) {
+func (dmAdmins) ParseConfig(raw json.RawMessage) (Config, []FieldError) {
 	var errs []FieldError
 	o, ok := parseObj(raw, "", &errs)
 	if !ok {
 		return nil, errs
 	}
-	rs := newRefSource(src)
-	c := DMAdminsConfig{SrcRef: rs.Ref, src: rs, Selected: []int64{}}
+	c := DMAdminsConfig{Selected: []int64{}}
 	to, toOK := o.str("to")
 	if toOK {
 		switch to {
@@ -87,7 +82,7 @@ func (dmAdmins) ParseConfig(raw json.RawMessage, src *Source) (Config, []FieldEr
 			}
 		}
 	}
-	c.Text, c.Refs = parseTemplateField(o, "text", rs, &errs)
+	c.Text, c.Refs = parseTemplateField(o, "text", &errs)
 	o.finish()
 	if len(errs) > 0 {
 		return nil, errs
@@ -95,25 +90,25 @@ func (dmAdmins) ParseConfig(raw json.RawMessage, src *Source) (Config, []FieldEr
 	return &c, nil
 }
 
-func (dmAdmins) Ports(c Config) []Port {
-	ps := []Port{
+func (dmAdmins) Bind(c Config, ctx ParseContext) []FieldError {
+	dc, ok := c.(*DMAdminsConfig)
+	if !ok || dc == nil {
+		return nil
+	}
+	return bindRefs(ctx, []fieldRefs{{Field: "text", Refs: dc.Refs}})
+}
+
+func (dmAdmins) Ports(Config) []Port {
+	return []Port{
 		{Name: PortIn, Kind: PortExecIn, Required: true},
 		{Name: PortOut, Kind: PortExecOut},
 		{Name: PortAbout, Kind: PortDataIn, Type: TypeEvent},
 	}
-	if dc, ok := c.(*DMAdminsConfig); ok && dc != nil {
-		for _, r := range dc.Refs {
-			ps = append(ps, Port{Name: r.Port, Kind: PortDataIn, Type: TypeRef, Required: true})
-		}
-	}
-	return ps
 }
 
 func (dmAdmins) AcceptsNil() bool { return true }
 
 func (dmAdmins) Shape(Config, string) (condexpr.Shape, bool) { return condexpr.Shape{}, false }
-
-func (dmAdmins) RefVar(string) string { return "" }
 
 func (dmAdmins) Warnings(context.Context, Checker, int64, Config) []Warning { return nil }
 
@@ -150,7 +145,7 @@ func (dmAdmins) Run(ctx context.Context, env Env, c Config, in map[string]Value)
 		return Result{}, fmt.Errorf("nodes: dm_admins config is %T", c)
 	}
 	tr := &ActionTrace{Action: KindDMAdmins}
-	scope, values := refValues(ctx, env, dc.src, dc.Refs, in)
+	scope, values := env.Frame().exprValues(ctx, env, dc.Refs)
 	rendered, iss := condexpr.Render(dc.Text, scope, values)
 	tr.Reads = rendered.Reads
 	if iss != nil {

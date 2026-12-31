@@ -7,18 +7,7 @@ import (
 	"github.com/madousho-ai/madoumaki/internal/condexpr"
 )
 
-const RunRoot = "run"
-
 var RunShape = condexpr.Shape{Kind: condexpr.KindStruct, Fields: map[string]condexpr.Shape{"at": num}}
-
-type RefInput struct {
-	Port     string
-	Root     string
-	Field    string
-	From, To int
-	Paths    []string
-	In       string
-}
 
 type RefText struct {
 	Field    string
@@ -27,60 +16,93 @@ type RefText struct {
 }
 
 type RefConfig interface {
-	RefInputs() []RefInput
 	RefTexts() []RefText
 }
 
-type refSource struct {
-	Ref   string
-	Event string
+// fieldRefs are the roots one condition expression or text template reads.
+type fieldRefs struct {
+	Field string
+	Refs  []condexpr.Ref
 }
 
-func newRefSource(src *Source) refSource {
-	var rs refSource
-	if src != nil {
-		rs.Ref = src.Ref
-		if src.Config != nil {
-			rs.Event = src.Config.Event
-		}
+func plainShape(typ string) condexpr.Shape {
+	switch typ {
+	case TypeText:
+		return str
+	case TypeNumber:
+		return num
+	case TypeBool:
+		return flag
 	}
-	return rs
-}
-
-func (s refSource) has(r RefInput) bool {
-	return s.Ref != "" && r.Root == s.Ref
-}
-
-func (s refSource) varType(name string) string {
-	for _, v := range Events[s.Event].Vars {
-		if v.Name == name {
-			return v.Type
-		}
+	if sh, ok := TypeShape(typ); ok {
+		return sh
 	}
-	return ""
+	return condexpr.Shape{Kind: condexpr.KindAny}
 }
 
-func refInputs(refs []condexpr.Ref, src refSource) []RefInput {
-	var out []RefInput
-	seen := map[string]bool{}
-	for _, r := range refs {
-		if r.Root == RunRoot && src.Ref != RunRoot {
-			continue
-		}
-		ri := RefInput{Port: r.Root, Root: r.Root, Field: r.Field, From: r.From, To: r.To, Paths: r.Paths}
-		if src.has(ri) {
-			if r.Field == "" {
+func evtShape(event string) condexpr.Shape {
+	s := condexpr.Shape{Kind: condexpr.KindStruct, Fields: map[string]condexpr.Shape{}}
+	for _, v := range Events[event].Vars {
+		sh := plainShape(v.Type)
+		sh.Nullable = v.Nullable
+		s.Fields[v.Name] = sh
+	}
+	return s
+}
+
+func inputShape(inputs []PlainInput) condexpr.Shape {
+	s := condexpr.Shape{Kind: condexpr.KindStruct, Fields: map[string]condexpr.Shape{}}
+	for _, in := range inputs {
+		s.Fields[in.Name] = plainShape(in.Type)
+	}
+	return s
+}
+
+// ExprScope is the part of a condition expression or text template scope the
+// parse context decides: evt, input (only in a sub blueprint) and run. The
+// blueprint variables of the same graph are added by the caller.
+func ExprScope(ctx ParseContext) condexpr.Scope {
+	scope := condexpr.Scope{RootEvt: evtShape(ctx.Event), RootRun: RunShape}
+	if ctx.InSub {
+		scope[RootInput] = inputShape(ctx.Inputs)
+	}
+	return scope
+}
+
+func bindRefs(ctx ParseContext, fields []fieldRefs) []FieldError {
+	var errs []FieldError
+	for _, f := range fields {
+		for _, r := range f.Refs {
+			code := ""
+			switch r.Root {
+			case RootEvt:
+				if r.Field != "" {
+					if _, c := ResolvePath(ctx, RootEvt+"."+r.Field); c != "" {
+						code = c
+					}
+				}
+			case RootInput:
+				switch {
+				case !ctx.InSub:
+					code = CodeInputOutsideSub
+				case r.Field != "":
+					if _, ok := ctx.input(r.Field); !ok {
+						code = CodeRefUnknown
+					}
+				}
+			}
+			if code == "" {
 				continue
 			}
-			ri.Port = r.Root + "." + r.Field
+			from, to := r.From, r.To
+			param := r.Root
+			if r.Field != "" {
+				param += "." + r.Field
+			}
+			errs = append(errs, FieldError{Path: f.Field, Code: code, From: &from, To: &to, Param: param})
 		}
-		if seen[ri.Port] {
-			continue
-		}
-		seen[ri.Port] = true
-		out = append(out, ri)
 	}
-	return out
+	return errs
 }
 
 const (
@@ -113,12 +135,12 @@ func isGroupAdmin(ctx context.Context, env Env, p ParticipantValue) bool {
 	return false
 }
 
-func needsLookup(r RefInput, what int) bool {
-	for _, p := range r.Paths {
-		if p == r.Port {
+func needsLookup(paths []string, prefix string, what int) bool {
+	for _, p := range paths {
+		if p == prefix {
 			return true
 		}
-		rest, ok := strings.CutPrefix(p, r.Port+".")
+		rest, ok := strings.CutPrefix(p, prefix+".")
 		if !ok {
 			continue
 		}
@@ -130,50 +152,70 @@ func needsLookup(r RefInput, what int) bool {
 	return false
 }
 
-func refValues(ctx context.Context, env Env, src refSource, refs []RefInput, in map[string]Value) (condexpr.Scope, map[string]any) {
-	scope := condexpr.Scope{}
-	values := map[string]any{}
-	scope[RunRoot] = RunShape
-	values[RunRoot] = map[string]any{"at": env.RunAt()}
-	if src.Ref != "" {
-		scope[src.Ref] = condexpr.Shape{Kind: condexpr.KindStruct, Fields: map[string]condexpr.Shape{}}
-		values[src.Ref] = map[string]any{}
+func lookedUp(ctx context.Context, env Env, v Value, paths []string, prefix string) Value {
+	p, ok := v.(ParticipantValue)
+	if !ok {
+		return v
 	}
+	if p.Bio == nil {
+		bio := ""
+		if needsLookup(paths, prefix, lookupProfile) {
+			if lk := env.Profile(ctx, p.ID); lk.Data != nil && lk.Data.Bio != nil {
+				bio = *lk.Data.Bio
+			}
+		}
+		p.Bio = &bio
+	}
+	if !p.ChannelLooked && needsLookup(paths, prefix, lookupPersonalChannel) {
+		p.PersonalChannel = env.PersonalChannel(ctx, p)
+		p.ChannelLooked = true
+	}
+	if !p.AdminLooked && needsLookup(paths, prefix, lookupAdmin) {
+		p.IsAdmin = isGroupAdmin(ctx, env, p)
+		p.AdminLooked = true
+	}
+	return p
+}
+
+// exprValues builds the scope a condition expression or text template is
+// evaluated in. Looked-up participant data (bio, personal channel, admin
+// status) is fetched only when a path reads it.
+func (f Frame) exprValues(ctx context.Context, env Env, refs []condexpr.Ref) (condexpr.Scope, map[string]any) {
 	chat := env.Snapshot().Chat
+	paths := map[string][]string{}
 	for _, r := range refs {
-		v := in[r.Port]
-		if p, ok := v.(ParticipantValue); ok {
-			if p.Bio == nil {
-				bio := ""
-				if needsLookup(r, lookupProfile) {
-					if lk := env.Profile(ctx, p.ID); lk.Data != nil && lk.Data.Bio != nil {
-						bio = *lk.Data.Bio
-					}
-				}
-				p.Bio = &bio
+		paths[r.Root] = append(paths[r.Root], r.Paths...)
+	}
+	scope := condexpr.Scope{RootRun: RunShape, RootEvt: evtShape(f.Evt.Event)}
+	values := map[string]any{RootRun: map[string]any{"at": env.RunAt()}}
+	ev := map[string]any{}
+	for _, v := range Events[f.Evt.Event].Vars {
+		prefix := RootEvt + "." + v.Name
+		_, ev[v.Name] = ExprValue(lookedUp(ctx, env, f.Evt.Props[v.Name].Value, paths[RootEvt], prefix), v.Type, chat)
+	}
+	values[RootEvt] = ev
+	if f.InSub {
+		scope[RootInput] = inputShape(f.Plain)
+		in := map[string]any{}
+		for _, p := range f.Plain {
+			a := f.Inputs[p.Name]
+			switch p.Type {
+			case TypeText, TypeNumber, TypeBool:
+				in[p.Name] = a.Value
+			default:
+				_, in[p.Name] = ExprValue(lookedUp(ctx, env, a.Value, paths[RootInput], RootInput+"."+p.Name), p.Type, chat)
 			}
-			if !p.ChannelLooked && needsLookup(r, lookupPersonalChannel) {
-				p.PersonalChannel = env.PersonalChannel(ctx, p)
-				p.ChannelLooked = true
-			}
-			if !p.AdminLooked && needsLookup(r, lookupAdmin) {
-				p.IsAdmin = isGroupAdmin(ctx, env, p)
-				p.AdminLooked = true
-			}
-			v = p
 		}
-		typ := ""
-		if src.has(r) {
-			typ = src.varType(r.Field)
-		}
-		sh, val := ExprValue(v, typ, chat)
-		if src.has(r) {
-			scope[r.Root].Fields[r.Field] = sh
-			values[r.Root].(map[string]any)[r.Field] = val
+		values[RootInput] = in
+	}
+	for _, r := range refs {
+		if r.Root == RootEvt || r.Root == RootInput || r.Root == RootRun {
 			continue
 		}
-		scope[r.Root] = sh
-		values[r.Root] = val
+		if _, done := scope[r.Root]; done {
+			continue
+		}
+		scope[r.Root], values[r.Root] = ExprValue(f.Vars[r.Root], "", chat)
 	}
 	return scope, values
 }

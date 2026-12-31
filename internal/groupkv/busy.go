@@ -55,7 +55,7 @@ func (s *Service) BusyFailures(ctx context.Context, groupID int64) ([]BusyFailur
 			s.o.Logger.WarnContext(ctx, "group kv busy failure decode failed", "blueprint_id", bs[i].ID, "err", err)
 			continue
 		}
-		f.BlueprintID, f.BlueprintName = bs[i].ID, bs[i].Name
+		f.BlueprintID, f.BlueprintName = bs[i].ID, bs[i].Key
 		out = append(out, f)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].At.After(out[j].At) })

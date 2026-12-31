@@ -119,11 +119,13 @@ type EventVar struct {
 	Nullable bool
 }
 
+// EventInfo.Vars are the properties of evt on this event; the first one is the
+// value evt itself stands for in a reference path.
 type EventInfo struct {
 	Vars          []EventVar
 	Blocks        []string
 	DefaultBlocks []string
-	ConfigFields  []string
+	Enrich        []string
 }
 
 var EventOrder = []string{EventMessage, EventMemberJoin, EventJoinRequest}
@@ -132,13 +134,14 @@ var Events = map[string]EventInfo{
 	EventMessage: {
 		Vars: []EventVar{
 			{Name: VarMessage, Type: TypeMessage},
-			{Name: VarSender, Type: TypeParticipant},
+			// Nil for an anonymous group admin, who posts as the group itself.
+			{Name: VarSender, Type: TypeParticipant, Nullable: true},
 			{Name: VarReplyMessage, Type: TypeMessage, Nullable: true},
 			{Name: VarReplySender, Type: TypeParticipant, Nullable: true},
 		},
 		Blocks:        []string{material.BlockSender, material.BlockReply, material.BlockMessage},
 		DefaultBlocks: []string{material.BlockMessage, material.BlockSender},
-		ConfigFields:  []string{"edits", "exclude", "sender_profile", "references", "public_pages", "images", "personal_channel"},
+		Enrich:        []string{EnrichReferences, EnrichPublicPages, EnrichImages, EnrichPersonalChannel},
 	},
 	EventMemberJoin: {
 		Vars: []EventVar{
@@ -148,7 +151,7 @@ var Events = map[string]EventInfo{
 		},
 		Blocks:        []string{material.BlockMember, material.BlockJoin},
 		DefaultBlocks: []string{material.BlockMember, material.BlockJoin},
-		ConfigFields:  []string{"exclude", "sender_profile", "references", "public_pages", "personal_channel"},
+		Enrich:        []string{EnrichReferences, EnrichPublicPages, EnrichPersonalChannel},
 	},
 	EventJoinRequest: {
 		Vars: []EventVar{
@@ -157,7 +160,7 @@ var Events = map[string]EventInfo{
 		},
 		Blocks:        []string{material.BlockMember, material.BlockJoinRequest},
 		DefaultBlocks: []string{material.BlockMember, material.BlockJoinRequest},
-		ConfigFields:  []string{"references", "public_pages", "personal_channel"},
+		Enrich:        []string{EnrichReferences, EnrichPublicPages, EnrichPersonalChannel},
 	},
 }
 

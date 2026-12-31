@@ -14,235 +14,204 @@ const (
 	EventJoinRequest = material.EventJoinRequest
 )
 
-type Exclude struct {
-	Admins          bool
-	Bots            bool
-	ChannelForwards bool
-	AddedByAdmins   bool
-}
+const (
+	EnrichReferences      = "references"
+	EnrichPublicPages     = "public_pages"
+	EnrichImages          = "images"
+	EnrichPersonalChannel = "personal_channel"
+)
 
-type EventSourceConfig struct {
-	Event           string
-	Edits           bool
-	Exclude         Exclude
-	SenderProfile   bool
+var enrichFields = []string{EnrichReferences, EnrichPublicPages, EnrichImages, EnrichPersonalChannel}
+
+// Enrich is the material enrichment of one execution entry: the event source
+// in the main blueprint, the start node in a sub blueprint.
+type Enrich struct {
 	References      bool
 	PublicPages     bool
 	Images          bool
 	PersonalChannel bool
 }
 
-var sourceFields = []string{"edits", "exclude", "sender_profile", "references", "public_pages", "images", "personal_channel"}
+func (e *Enrich) flag(name string) *bool {
+	switch name {
+	case EnrichReferences:
+		return &e.References
+	case EnrichPublicPages:
+		return &e.PublicPages
+	case EnrichImages:
+		return &e.Images
+	case EnrichPersonalChannel:
+		return &e.PersonalChannel
+	}
+	return nil
+}
+
+// EventSourceConfig.Event is not part of the stored config: the event source
+// node's ID is its event, and Bind fills it in from the parse context.
+type EventSourceConfig struct {
+	Event  string
+	Enrich Enrich
+}
 
 func DefaultSourceConfig(event string) EventSourceConfig {
-	return EventSourceConfig{
-		Event:         event,
-		Exclude:       Exclude{Admins: true, Bots: true, ChannelForwards: true, AddedByAdmins: true},
-		SenderProfile: true,
-	}
+	return EventSourceConfig{Event: event}
 }
 
 func (c EventSourceConfig) MarshalJSON() ([]byte, error) {
-	info, ok := Events[c.Event]
-	if !ok {
-		info = Events[EventMessage]
+	fields := enrichFields
+	if info, ok := Events[c.Event]; ok {
+		fields = info.Enrich
 	}
-	ev, err := json.Marshal(c.Event)
-	if err != nil {
-		return nil, err
-	}
-	buf := append([]byte(`{"event":`), ev...)
-	for _, f := range info.ConfigFields {
-		var v any
-		switch f {
-		case "edits":
-			v = c.Edits
-		case "exclude":
-			if c.Event == EventMemberJoin {
-				v = struct {
-					Bots          bool `json:"bots"`
-					AddedByAdmins bool `json:"added_by_admins"`
-				}{c.Exclude.Bots, c.Exclude.AddedByAdmins}
-			} else {
-				v = struct {
-					Admins          bool `json:"admins"`
-					Bots            bool `json:"bots"`
-					ChannelForwards bool `json:"channel_forwards"`
-				}{c.Exclude.Admins, c.Exclude.Bots, c.Exclude.ChannelForwards}
-			}
-		case "sender_profile":
-			v = c.SenderProfile
-		case "references":
-			v = c.References
-		case "public_pages":
-			v = c.PublicPages
-		case "images":
-			v = c.Images
-		case "personal_channel":
-			v = c.PersonalChannel
+	buf := []byte(`{"enrich":{`)
+	for i, f := range fields {
+		if i > 0 {
+			buf = append(buf, ',')
 		}
-		b, err := json.Marshal(v)
+		b, err := json.Marshal(*c.Enrich.flag(f))
 		if err != nil {
 			return nil, err
 		}
-		buf = append(buf, `,"`+f+`":`...)
+		buf = append(buf, `"`+f+`":`...)
 		buf = append(buf, b...)
 	}
-	return append(buf, '}'), nil
+	return append(buf, "}}"...), nil
+}
+
+func parseEnrich(o *obj, key string) Enrich {
+	var e Enrich
+	raw, ok := o.get(key)
+	if !ok || isNull(raw) {
+		return e
+	}
+	sub, ok := parseObj(raw, join(o.path, key), o.errs)
+	if !ok {
+		return e
+	}
+	for _, f := range enrichFields {
+		*e.flag(f) = sub.optBool(f)
+	}
+	sub.finish()
+	return e
+}
+
+func bindEnrich(e Enrich, event, path string) []FieldError {
+	info, ok := Events[event]
+	if !ok {
+		return nil
+	}
+	var errs []FieldError
+	for _, f := range enrichFields {
+		if *e.flag(f) && !contains(info.Enrich, f) {
+			errs = append(errs, FieldError{Path: join(path, f), Code: CodeNotApplicable})
+		}
+	}
+	return errs
 }
 
 type eventSource struct{}
 
 func (eventSource) Name() string { return KindEventSource }
 
-func parseSource(raw json.RawMessage, errs *[]FieldError) (EventSourceConfig, bool) {
-	n := len(*errs)
-	o, ok := parseObj(raw, "", errs)
-	if !ok {
-		return EventSourceConfig{}, true
-	}
-	var c EventSourceConfig
-	ev, ok := o.str("event")
-	if _, known := Events[ev]; ok && !known {
-		o.fail("event", CodeUnknownValue)
-		ok = false
-	}
-	if !ok {
-		for _, f := range sourceFields {
-			o.get(f)
-		}
-		o.finish()
-		return c, true
-	}
-	c.Event = ev
-	have := Events[ev].ConfigFields
-	for _, f := range sourceFields {
-		if !contains(have, f) {
-			o.forbid(f)
-			continue
-		}
-		switch f {
-		case "edits":
-			c.Edits = o.bool(f)
-		case "exclude":
-			if ex, ok := o.sub(f); ok {
-				c.Exclude.Bots = ex.bool("bots")
-				if ev == EventMessage {
-					c.Exclude.Admins = ex.bool("admins")
-					c.Exclude.ChannelForwards = ex.bool("channel_forwards")
-					ex.forbid("added_by_admins")
-				} else {
-					c.Exclude.AddedByAdmins = ex.bool("added_by_admins")
-					ex.forbid("admins")
-					ex.forbid("channel_forwards")
-				}
-				ex.finish()
-			}
-		case "sender_profile":
-			c.SenderProfile = o.bool(f)
-		case "references":
-			c.References = o.optBool(f)
-		case "public_pages":
-			c.PublicPages = o.optBool(f)
-		case "images":
-			c.Images = o.optBool(f)
-		case "personal_channel":
-			c.PersonalChannel = o.optBool(f)
-		}
-	}
-	o.finish()
-	return c, len(*errs) > n
-}
-
 func (eventSource) RefPrefix() string { return "src" }
 
-func (eventSource) ParseConfig(raw json.RawMessage, _ *Source) (Config, []FieldError) {
+func (eventSource) ParseConfig(raw json.RawMessage) (Config, []FieldError) {
 	var errs []FieldError
-	c, bad := parseSource(raw, &errs)
-	if bad {
+	o, ok := parseObj(raw, "", &errs)
+	if !ok {
+		return nil, errs
+	}
+	c := EventSourceConfig{Enrich: parseEnrich(o, "enrich")}
+	o.finish()
+	if len(errs) > 0 {
 		return nil, errs
 	}
 	return &c, nil
 }
 
-func sourceVars(event string) []Port {
-	var ps []Port
-	for _, v := range Events[event].Vars {
-		ps = append(ps, Port{Name: v.Name, Kind: PortVar, Type: v.Type})
+func (eventSource) Bind(c Config, ctx ParseContext) []FieldError {
+	sc, ok := c.(*EventSourceConfig)
+	if !ok || sc == nil {
+		return nil
 	}
-	return ps
+	sc.Event = ctx.Event
+	return bindEnrich(sc.Enrich, ctx.Event, "enrich")
 }
 
-func sourceEvent(c Config) string {
-	if sc, ok := c.(*EventSourceConfig); ok && sc != nil {
-		return sc.Event
-	}
-	return ""
-}
-
-func (eventSource) Ports(c Config) []Port {
-	return append([]Port{{Name: PortOut, Kind: PortExecOut}}, sourceVars(sourceEvent(c))...)
+func (eventSource) Ports(Config) []Port {
+	return []Port{{Name: PortOut, Kind: PortExecOut}}
 }
 
 func (eventSource) AcceptsNil() bool { return false }
 
-func (eventSource) Shape(c Config, _ string) (condexpr.Shape, bool) {
-	sc, ok := c.(*EventSourceConfig)
-	if !ok || sc == nil {
-		return condexpr.Shape{}, false
-	}
-	ev, ok := Events[sc.Event]
-	if !ok {
-		return condexpr.Shape{}, false
-	}
-	s := condexpr.Shape{Kind: condexpr.KindStruct, Fields: map[string]condexpr.Shape{}}
-	for _, v := range ev.Vars {
-		sh, _ := TypeShape(v.Type)
-		sh.Nullable = v.Nullable || (sc.Event == EventMessage && v.Name == VarSender && !sc.Exclude.Admins)
-		s.Fields[v.Name] = sh
-	}
-	return s, true
-}
-
-func (eventSource) RefVar(first string) string { return first }
+func (eventSource) Shape(Config, string) (condexpr.Shape, bool) { return condexpr.Shape{}, false }
 
 func (eventSource) Warnings(context.Context, Checker, int64, Config) []Warning { return nil }
 
-func (eventSource) Run(_ context.Context, env Env, c Config, _ map[string]Value) (Result, error) {
-	ev := sourceEvent(c)
-	vars := map[string]Value{}
-	for _, p := range sourceVars(ev) {
-		vars[p.Name] = nil
+func (eventSource) Run(context.Context, Env, Config, map[string]Value) (Result, error) {
+	return Result{Port: PortOut}, nil
+}
+
+// Arg is a value a reference path or a plain input resolved to. Snapshot names
+// the event snapshot property a message or participant came from, so the
+// execution trace can say which one it was without copying it.
+type Arg struct {
+	Value    Value
+	Snapshot string
+}
+
+// Evt is the evt value of one execution, shared by every frame of it.
+type Evt struct {
+	Event string
+	Props map[string]Arg
+}
+
+func EvtValue(event string, snap material.Snapshot) Evt {
+	e := Evt{Event: event, Props: map[string]Arg{}}
+	for _, v := range Events[event].Vars {
+		e.Props[v.Name] = Arg{Snapshot: v.Name}
 	}
-	snap := env.Snapshot()
-	switch ev {
+	set := func(name string, v Value) {
+		if v != nil {
+			e.Props[name] = Arg{Value: v, Snapshot: name}
+		}
+	}
+	switch event {
 	case EventMessage:
 		if m := snap.Message; m != nil {
-			vars[VarMessage] = MessageValue{Message: m, Current: true}
-			vars[VarSender] = participant(m, snap.Chat.ID)
+			set(VarMessage, MessageValue{Message: m, Current: true})
+			set(VarSender, participant(m, snap.Chat.ID))
 			if m.Reply != nil {
-				vars[VarReplyMessage] = MessageValue{Message: m.Reply}
-				vars[VarReplySender] = participant(m.Reply, snap.Chat.ID)
+				set(VarReplyMessage, MessageValue{Message: m.Reply})
+				set(VarReplySender, participant(m.Reply, snap.Chat.ID))
 			}
 		}
 	case EventMemberJoin:
 		if j := snap.Join; j != nil {
-			vars[VarMemberJoin] = JoinValue{Join: j}
-			vars[VarMember] = person(j.Member)
+			set(VarMemberJoin, JoinValue{Join: j})
+			set(VarMember, person(j.Member))
 			if material.JoinMethod(*j) == material.JoinByAdded {
-				vars[VarInviter] = person(j.Actor)
+				set(VarInviter, person(j.Actor))
 			}
 		}
 	case EventJoinRequest:
 		if r := snap.JoinRequest; r != nil {
-			vars[VarJoinRequest] = JoinRequestValue{JoinRequest: r}
+			set(VarJoinRequest, JoinRequestValue{JoinRequest: r})
 			applicant := person(r.Applicant)
 			bio := r.Bio
 			applicant.Bio = &bio
-			vars[VarApplicant] = applicant
+			set(VarApplicant, applicant)
 		}
 	}
-	return Result{Port: PortOut, Vars: vars}, nil
+	return e
+}
+
+// Root is what a bare evt reference path stands for.
+func (e Evt) Root() Arg {
+	vs := Events[e.Event].Vars
+	if len(vs) == 0 {
+		return Arg{}
+	}
+	return e.Props[vs[0].Name]
 }
 
 func participant(m *material.Message, groupChatID int64) Value {

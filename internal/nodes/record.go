@@ -25,7 +25,7 @@ func (recordSink) Name() string { return KindRecordSink }
 
 func (recordSink) RefPrefix() string { return "r" }
 
-func (recordSink) ParseConfig(raw json.RawMessage, _ *Source) (Config, []FieldError) {
+func (recordSink) ParseConfig(raw json.RawMessage) (Config, []FieldError) {
 	var errs []FieldError
 	o, ok := parseObj(raw, "", &errs)
 	if !ok {
@@ -51,31 +51,35 @@ func (recordSink) Ports(Config) []Port {
 	return []Port{
 		{Name: PortIn, Kind: PortExecIn, Required: true},
 		{Name: PortOut, Kind: PortExecOut},
-		{Name: PortEvent, Kind: PortDataIn, Type: TypeEvent, Required: true},
+		{Name: PortSubject, Kind: PortDataIn, Type: TypeEvent},
 	}
 }
+
+func (recordSink) Bind(Config, ParseContext) []FieldError { return nil }
 
 func (recordSink) AcceptsNil() bool { return false }
 
 func (recordSink) Shape(Config, string) (condexpr.Shape, bool) { return condexpr.Shape{}, false }
 
-func (recordSink) RefVar(string) string { return "" }
-
 func (recordSink) Warnings(context.Context, Checker, int64, Config) []Warning { return nil }
 
 func (recordSink) Run(_ context.Context, _ Env, _ Config, in map[string]Value) (Result, error) {
+	ev, filled := in[PortSubject]
+	if !filled {
+		return Result{Port: PortOut}, nil
+	}
 	subject := material.SubjectEvent
-	switch ev := in[PortEvent].(type) {
+	switch ev := ev.(type) {
 	case MessageValue:
 		if ev.Message == nil {
-			return Result{}, errors.New("nodes: record event message is nil")
+			return Result{}, errors.New("nodes: record subject message is nil")
 		}
 		if !ev.Current {
 			subject = material.SubjectReply
 		}
 	case JoinValue, JoinRequestValue:
 	default:
-		return Result{}, fmt.Errorf("nodes: record event is %T", in[PortEvent])
+		return Result{}, fmt.Errorf("nodes: record subject is %T", ev)
 	}
 	return Result{Port: PortOut, Step: StepOutput{RecordSubject: subject}}, nil
 }
