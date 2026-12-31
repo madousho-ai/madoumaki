@@ -1,0 +1,337 @@
+package blueprint
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"regexp"
+	"time"
+	"unicode/utf8"
+
+	"gorm.io/gorm"
+
+	"github.com/madousho-ai/madoumaki/internal/nodes"
+	"github.com/madousho-ai/madoumaki/internal/store"
+)
+
+const (
+	MaxCommitMessage = 200
+	commitRounds     = 3
+)
+
+var blueprintKeyRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,16}$`)
+
+type CommitResult struct {
+	// Commit is nil when the workspace equals the head and nothing was written.
+	Commit    *HeadView
+	TurnedOff map[string][]TurnedOff
+	// Result carries the warnings of the committed set; it has no errors.
+	Result Result
+}
+
+var errHeadChanged = errors.New("head changed during commit")
+
+// Commit is the only way blueprints are written (contracts/commits.md §1).
+func (s *Service) Commit(ctx context.Context, groupID, by int64, req WorkspaceBody, message string) (*CommitResult, error) {
+	if utf8.RuneCountInString(message) > MaxCommitMessage {
+		return nil, invalid("message", nodes.CodeTooLong)
+	}
+	for k, b := range req.Blueprints {
+		if !blueprintKeyRe.MatchString(k) {
+			return nil, invalid("blueprints/"+k, nodes.CodeInvalidChars)
+		}
+		if b.Description != nil {
+			if code := ValidDescription(*b.Description); code != "" {
+				return nil, invalid("blueprints/"+k+"/description", code)
+			}
+		}
+	}
+	for range commitRounds {
+		res, err := s.commitOnce(ctx, groupID, by, req, message)
+		if errors.Is(err, errHeadChanged) {
+			continue
+		}
+		return res, err
+	}
+	return nil, ErrHeadMoved
+}
+
+type candidate struct {
+	head  *int64
+	set   Set
+	base  *loadedCommit
+	off   map[string][]TurnedOff
+	check Result
+	descs map[string]string
+}
+
+func (s *Service) commitOnce(ctx context.Context, groupID, by int64, req WorkspaceBody, message string) (*CommitResult, error) {
+	c, err := s.candidate(ctx, groupID, req)
+	if err != nil {
+		return nil, err
+	}
+	out := &CommitResult{TurnedOff: c.off, Result: c.check}
+	if c.base != nil && sameContent(c.set, c.base.set) {
+		return out, nil
+	}
+	var commitID int64
+	err = s.o.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var err error
+		commitID, err = s.writeCommit(ctx, tx, groupID, by, c, message)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	lc, err := loadCommit(ctx, s.o.DB, groupID, commitID)
+	if err != nil {
+		return nil, err
+	}
+	if out.Commit, err = s.headView(ctx, s.o.DB, groupID, lc); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// candidate is the part of a commit outside the transaction: it may take tens
+// of milliseconds, which inside a transaction would block every SQLite write.
+func (s *Service) candidate(ctx context.Context, groupID int64, req WorkspaceBody) (*candidate, error) {
+	h, err := store.GetHeadCommitID(ctx, s.o.DB, groupID)
+	if err != nil {
+		return nil, err
+	}
+	set, base, err := s.resolve(ctx, s.o.DB, groupID, req.Base, req)
+	if err != nil {
+		return nil, err
+	}
+	if !sameID(req.Base, h) {
+		return nil, ErrConflict
+	}
+	for k, b := range set.Blueprints {
+		if b.VersionID != nil {
+			continue
+		}
+		if b.Graph, err = stripProtocols(b.Graph); err != nil {
+			return nil, err
+		}
+		set.Blueprints[k] = b
+	}
+	opts, err := s.validateOptions(ctx, groupID)
+	if err != nil {
+		return nil, err
+	}
+	set, off := TurnOff(set, *opts.Grants)
+	if base != nil {
+		if err := reuseVersions(set, base.set); err != nil {
+			return nil, err
+		}
+	}
+	res := ValidateSet(ctx, set, opts)
+	if res.Err != nil {
+		return nil, res.Err
+	}
+	if res.HasErrors() {
+		return nil, &OpError{Reason: ReasonGraphInvalid, Issues: &res}
+	}
+	descs := map[string]string{}
+	for k, b := range req.Blueprints {
+		if b.Description != nil {
+			descs[k] = *b.Description
+		}
+	}
+	return &candidate{head: h, set: set, base: base, off: off, check: res, descs: descs}, nil
+}
+
+func sameID(a, b *int64) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
+}
+
+// reuseVersions points a changed blueprint whose graph equals the base's back
+// at the base version, so renaming or moving a blueprint writes no version.
+func reuseVersions(set, base Set) error {
+	for k, b := range set.Blueprints {
+		bb, ok := base.Blueprints[k]
+		if b.VersionID != nil || !ok {
+			continue
+		}
+		x, err := encodeGraph(b.Graph)
+		if err != nil {
+			return err
+		}
+		y, err := encodeGraph(bb.Graph)
+		if err != nil {
+			return err
+		}
+		if bytes.Equal([]byte(x), []byte(y)) {
+			b.VersionID = bb.VersionID
+			set.Blueprints[k] = b
+		}
+	}
+	return nil
+}
+
+func sameContent(a, b Set) bool {
+	if !maps.Equal(a.Folders, b.Folders) || len(a.Blueprints) != len(b.Blueprints) {
+		return false
+	}
+	for k, x := range a.Blueprints {
+		y, ok := b.Blueprints[k]
+		if !ok || x.VersionID == nil || !sameID(x.VersionID, y.VersionID) || x.Name != y.Name || x.Folder != y.Folder {
+			return false
+		}
+	}
+	return true
+}
+
+func wiredEvents(main Graph) []string {
+	out := []string{}
+	for _, ev := range nodes.EventOrder {
+		for _, e := range main.Edges {
+			if e.From == SourceNodeID(ev) {
+				out = append(out, ev)
+				break
+			}
+		}
+	}
+	return out
+}
+
+func subCount(s Set) int {
+	n := len(s.Blueprints)
+	if _, ok := s.Blueprints[MainKey]; ok {
+		n--
+	}
+	return n
+}
+
+// writeCommit runs inside the transaction and uses only tx (F6: SQLite has
+// one connection, so reaching for s.o.DB here would deadlock).
+func (s *Service) writeCommit(ctx context.Context, tx *gorm.DB, groupID, by int64, c *candidate, message string) (int64, error) {
+	ok, err := store.ClaimHead(tx, groupID, c.head)
+	if err != nil {
+		return 0, err
+	}
+	if !ok {
+		return 0, errHeadChanged
+	}
+	if err := s.checkSubLimit(ctx, tx, groupID, c); err != nil {
+		return 0, err
+	}
+	now := s.now()
+	items := make([]store.BlueprintCommitItem, 0, len(c.set.Blueprints))
+	for _, k := range c.set.Keys() {
+		b := c.set.Blueprints[k]
+		row, err := s.ensureRow(ctx, tx, groupID, by, k, c.descs[k], now)
+		if err != nil {
+			return 0, err
+		}
+		vid := b.VersionID
+		if vid == nil {
+			if vid, err = s.writeVersion(ctx, tx, groupID, by, row.ID, b.Graph, now); err != nil {
+				return 0, err
+			}
+		}
+		it := store.BlueprintCommitItem{BlueprintID: row.ID, VersionID: *vid, Name: b.Name}
+		if b.Folder != "" {
+			f := b.Folder
+			it.FolderKey = &f
+		}
+		items = append(items, it)
+	}
+	folders, err := encodeFolders(c.set.Folders)
+	if err != nil {
+		return 0, err
+	}
+	main := c.set.Blueprints[MainKey].Graph
+	wired, err := json.Marshal(wiredEvents(main))
+	if err != nil {
+		return 0, err
+	}
+	commit := &store.BlueprintCommit{
+		GroupID: groupID, ParentID: c.head, Kind: store.CommitKindNormal, CommittedBy: by, Message: message,
+		CreatedAt: now, Folders: folders, WiredEvents: string(wired),
+	}
+	if err := store.InsertCommit(ctx, tx, commit, items); err != nil {
+		return 0, err
+	}
+	if ok, err := store.AdvanceHead(tx, groupID, c.head, commit.ID); err != nil {
+		return 0, err
+	} else if !ok {
+		return 0, fmt.Errorf("group %d: head moved after it was claimed", groupID)
+	}
+	if c.head != nil {
+		if err := store.MarkSuperseded(ctx, tx, groupID, *c.head, now); err != nil {
+			return 0, err
+		}
+	}
+	ids := make([]string, 0, len(main.Nodes))
+	for _, n := range main.Nodes {
+		ids = append(ids, n.ID)
+	}
+	if _, err := store.DeleteBypassesNotIn(ctx, tx, groupID, ids); err != nil {
+		return 0, err
+	}
+	return commit.ID, nil
+}
+
+// checkSubLimit re-reads the limit inside the transaction; only a commit that
+// adds sub blueprints is held to it, so lowering the limit never blocks edits.
+func (s *Service) checkSubLimit(ctx context.Context, tx *gorm.DB, groupID int64, c *candidate) error {
+	n := subCount(c.set)
+	before := 0
+	if c.base != nil {
+		before = subCount(c.base.set)
+	}
+	if n <= before {
+		return nil
+	}
+	grp, err := store.GetGroup(ctx, tx, groupID)
+	if err != nil {
+		return err
+	}
+	limit, _, err := effectiveLimit(ctx, tx, grp)
+	if err != nil {
+		return err
+	}
+	if n > limit {
+		return &OpError{Reason: ReasonLimitReached, Msg: fmt.Sprintf("sub blueprint limit is %d", limit)}
+	}
+	return nil
+}
+
+func (s *Service) ensureRow(ctx context.Context, tx *gorm.DB, groupID, by int64, key, description string, now time.Time) (*store.Blueprint, error) {
+	if key == MainKey {
+		return store.EnsureMainBlueprint(ctx, tx, groupID, by, description)
+	}
+	b, err := store.GetBlueprintByKey(ctx, tx, groupID, key)
+	if !errors.Is(err, store.ErrNotFound) {
+		return b, err
+	}
+	b = &store.Blueprint{GroupID: groupID, Key: key, Description: description, NextVersion: 1, CreatedBy: by, CreatedAt: now, UpdatedAt: now}
+	if err := store.InsertBlueprint(ctx, tx, b); err != nil {
+		return nil, err
+	}
+	return b, nil
+}
+
+func (s *Service) writeVersion(ctx context.Context, tx *gorm.DB, groupID, by, blueprintID int64, g Graph, now time.Time) (*int64, error) {
+	doc, err := encodeGraph(g)
+	if err != nil {
+		return nil, err
+	}
+	n, err := store.TakeNextVersion(ctx, tx, groupID, blueprintID)
+	if err != nil {
+		return nil, err
+	}
+	v := &store.BlueprintVersion{BlueprintID: blueprintID, GroupID: groupID, Version: n, Graph: doc, SavedBy: by, SavedAt: now}
+	if err := store.InsertVersion(ctx, tx, v); err != nil {
+		return nil, err
+	}
+	return &v.ID, nil
+}
