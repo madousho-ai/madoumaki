@@ -22,10 +22,7 @@ const (
 	MaxDescription = 200
 )
 
-const (
-	defaultDebugDuration = 24 * time.Hour
-	defaultGCGrace       = time.Hour
-)
+const defaultDebugDuration = 24 * time.Hour
 
 type LLMUpstreams interface {
 	nodes.Checker
@@ -38,8 +35,9 @@ type Options struct {
 	Grants        *grants.Service
 	Clock         func() time.Time
 	DebugDuration time.Duration
-	GCGrace       time.Duration
-	Log           *slog.Logger
+	// ClearTraces drops a sub blueprint's temporary execution logs once GC removed it; nil skips that.
+	ClearTraces func(ctx context.Context, blueprintID int64) error
+	Log         *slog.Logger
 }
 
 type Service struct {
@@ -55,9 +53,6 @@ func New(o Options) *Service {
 	}
 	if o.DebugDuration == 0 {
 		o.DebugDuration = defaultDebugDuration
-	}
-	if o.GCGrace == 0 {
-		o.GCGrace = defaultGCGrace
 	}
 	return &Service{o: o}
 }

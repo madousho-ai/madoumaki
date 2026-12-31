@@ -264,4 +264,111 @@ describe('useWorkspaceCheck', () => {
     expect(check.failed.value).toBe(false)
     stop()
   })
+
+  // ---- T102（US4）：限流退避、失败和结构错误分开、基础已清理 ----
+
+  function refused(status: number, reason: string, retryAfter?: string) {
+    const headers: Record<string, string> = { 'X-Madoumaki-Reason': reason }
+    if (retryAfter !== undefined) headers['Retry-After'] = retryAfter
+    return { data: undefined, error: { status }, response: new Response(null, { status, headers }) }
+  }
+
+  describe('429 rate_limited (T102)', () => {
+    // 时间线：t=800 第一次检查被拒（Retry-After 3）→ 期间的改动照常 800 毫秒后也不发 → t=3800 才发，带最新的工作区
+    it('waits the Retry-After seconds before checking again, then sends the latest workspace once', async () => {
+      api.checkBlueprintSet.mockResolvedValueOnce(refused(429, 'rate_limited', '3'))
+      const { ws, check, stop } = await setup()
+      await settle()
+      expect(api.checkBlueprintSet).toHaveBeenCalledTimes(1)
+      ws.setGraph('main', graph('a'))
+      await vi.advanceTimersByTimeAsync(2999)
+      expect(api.checkBlueprintSet).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(api.checkBlueprintSet).toHaveBeenCalledTimes(2)
+      expect(sentGraph(1)).toEqual(graph('a'))
+      await vi.advanceTimersByTimeAsync(CHECK_DELAY * 5)
+      expect(api.checkBlueprintSet).toHaveBeenCalledTimes(2)
+      expect(check.failed.value).toBe(false)
+      stop()
+    })
+
+    it('sends the refused workspace again after the wait even when nothing changed', async () => {
+      api.checkBlueprintSet.mockResolvedValueOnce(refused(429, 'rate_limited', '2'))
+      const { ws, stop } = await setup()
+      ws.setGraph('main', graph('a'))
+      await settle()
+      await vi.advanceTimersByTimeAsync(1999)
+      expect(api.checkBlueprintSet).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(api.checkBlueprintSet).toHaveBeenCalledTimes(2)
+      expect(sentGraph(1)).toEqual(graph('a'))
+      expect(sentGraph(0)).toEqual(graph('a'))
+      stop()
+    })
+
+    it('goes back to checking 800 ms after a change once the wait is over', async () => {
+      api.checkBlueprintSet.mockResolvedValueOnce(refused(429, 'rate_limited', '1'))
+      const { ws, stop } = await setup()
+      await settle()
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(api.checkBlueprintSet).toHaveBeenCalledTimes(2)
+      ws.setGraph('main', graph('b'))
+      await vi.advanceTimersByTimeAsync(CHECK_DELAY - 1)
+      expect(api.checkBlueprintSet).toHaveBeenCalledTimes(2)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(api.checkBlueprintSet).toHaveBeenCalledTimes(3)
+      expect(sentGraph(2)).toEqual(graph('b'))
+      stop()
+    })
+
+    it('keeps the last result while waiting, without calling it a failure', async () => {
+      const { ws, check, stop } = await setup()
+      api.checkBlueprintSet.mockResolvedValueOnce(reply(result({ errors: [{ location: 'nodes/c1/config/expr', code: 'expr_syntax', from: 0, to: 2 }] })))
+      await settle()
+      api.checkBlueprintSet.mockResolvedValueOnce(refused(429, 'rate_limited', '5'))
+      ws.setGraph('main', graph('false'))
+      await settle()
+      expect(check.failed.value).toBe(false)
+      expect(check.of('main').errors.map((e) => e.code)).toEqual(['expr_syntax'])
+      stop()
+    })
+  })
+
+  describe('a failed check is not a structure error (T102)', () => {
+    it.each([
+      ['a network error', () => Promise.reject(new TypeError('network'))],
+      ['a 500', () => Promise.resolve(refused(500, 'internal'))],
+      ['a 503', () => Promise.resolve(refused(503, 'unavailable'))],
+    ])('says the check failed on %s, with no structure error made up', async (_, answer) => {
+      api.checkBlueprintSet.mockImplementationOnce(answer)
+      const { check, stop } = await setup()
+      await settle()
+      expect(check.failed.value).toBe(true)
+      expect(check.hasErrors.value).toBe(false)
+      expect(check.result.value).toBeNull()
+      stop()
+    })
+
+    it('reports structure errors as a result, not as a failure', async () => {
+      api.checkBlueprintSet.mockResolvedValue(reply(result({ errors: [{ location: 'nodes/c1/config/expr', code: 'expr_syntax', from: 0, to: 2 }] })))
+      const { check, stop } = await setup()
+      await settle()
+      expect(check.failed.value).toBe(false)
+      expect(check.hasErrors.value).toBe(true)
+      stop()
+    })
+  })
+
+  describe('410 base_gone (T102)', () => {
+    it('puts the workspace into base gone and stops checking, without calling it a failure', async () => {
+      api.checkBlueprintSet.mockResolvedValueOnce(refused(410, 'base_gone'))
+      const { ws, check, stop } = await setup()
+      await settle()
+      expect(ws.status).toBe('base_gone')
+      expect(check.failed.value).toBe(false)
+      await vi.advanceTimersByTimeAsync(CHECK_DELAY * 10)
+      expect(api.checkBlueprintSet).toHaveBeenCalledTimes(1)
+      stop()
+    })
+  })
 })

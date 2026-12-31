@@ -60,6 +60,13 @@ describe('branchLabel', () => {
     expect(branchLabel({ name: '', expr: '' })).toBe('')
     expect(branchLabel(undefined)).toBe('')
   })
+
+  // 只有空白的名字 / 条件当作没填：名字空白时用条件，条件也空白时给空串，调用方回落到分支 ID
+  it('treats a name or a condition of only whitespace as not filled in', () => {
+    expect(branchLabel({ name: '  \t', expr: 'evt.message.text == "/help"' })).toBe('evt.message.text == "/help"')
+    expect(branchLabel({ name: ' ', expr: ' \n ' })).toBe('')
+    expect(branchLabel({ name: '', expr: '   ' })).toBe('')
+  })
 })
 
 describe('quickItems and quickDefaults', () => {

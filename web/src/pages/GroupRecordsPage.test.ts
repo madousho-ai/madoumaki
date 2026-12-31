@@ -3,9 +3,10 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { defineComponent, h, ref } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
+import { NButton } from 'naive-ui'
 import { i18n } from '../i18n'
 import { groupKey } from '../composables/useGroup'
-import type { ExecutionRecordItem, GroupBody } from '../api/gen/types.gen'
+import type { BlueprintItem, BlueprintList, ExecutionRecordItem, GroupBody } from '../api/gen/types.gen'
 import GroupRecordsPage from './GroupRecordsPage.vue'
 
 const api = vi.hoisted(() => ({ listExecutionRecords: vi.fn(), listBlueprints: vi.fn(), getGroupRetention: vi.fn(), deleteExecutionRecords: vi.fn() }))
@@ -131,6 +132,20 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
+function bp(id: number, key: string, name: string): BlueprintItem {
+  return { id, key, name, is_main: key === 'main', folder: null, description: '', debug_until: null, signature: { event: key === 'main' ? '' : 'message', inputs: [] }, version: 1 }
+}
+
+function blueprintList(blueprints: BlueprintItem[]): BlueprintList {
+  return { blueprint_count: blueprints.length, blueprint_limit: 10, blueprint_limit_custom: false, blueprints, bypasses: [], folder_limit: 20, folders: [], main_disabled: false }
+}
+
+const VIEW_BP = 'group.blueprints.view'
+
+function bpOptions(wrapper: ReturnType<typeof mount>) {
+  return wrapper.get('[data-testid="filter-blueprint-select"]').findAll('option').map((o) => [o.attributes('value'), o.text()])
+}
+
 const DELETE = 'group.records.delete'
 const EXPORT = 'group.records.export'
 const EXPORTED = 'Packages already exported still contain these execution records until they expire.'
@@ -153,9 +168,7 @@ describe('GroupRecordsPage', () => {
     for (const fn of [dialog.error, toast.success, toast.info, toast.error]) fn.mockReset()
     dialog.error.mockReturnValue({})
     api.listExecutionRecords.mockResolvedValue(page([item(1002), item(1001, { event: 'member_join', labels: null, edited: true, summary: { excerpt: 'Bob', subject: { name: 'Bob', username: null }, answers: null, link: null } })]))
-    api.listBlueprints.mockResolvedValue(
-      res({ folders: [{ id: 7, name: '默认', enabled: true, is_default: true, blueprints: [{ id: 5, name: 'ad-check' }, { id: 9, name: 'welcome' }] }] }),
-    )
+    api.listBlueprints.mockResolvedValue(res(blueprintList([bp(11, 'kwel001', 'Welcome'), bp(7, 'main', 'Main'), bp(9, 'k3f9a2', 'Ad check')])))
   })
 
   it('lists records newest first with their summary', async () => {
@@ -414,10 +427,22 @@ describe('GroupRecordsPage', () => {
     expect(wrapper.findAll('[data-testid^="label-1003-"]').map((l) => l.text())).toEqual(['广告', 'Ab', 'ab'])
   })
 
-  it('offers no blueprint filter and loads no blueprints, even with group.blueprints.view', async () => {
-    const { wrapper } = await mountPage(['group.blueprints.view'])
+  it('offers no blueprint filter and loads no blueprints without group.blueprints.view', async () => {
+    const { wrapper } = await mountPage()
     expect(api.listBlueprints).not.toHaveBeenCalled()
     expect(wrapper.find('[data-testid="filter-blueprint"]').exists()).toBe(false)
+  })
+
+  it('offers the sub blueprints of the group by name to filter by with group.blueprints.view, not the main blueprint', async () => {
+    const { wrapper } = await mountPage([VIEW_BP])
+    expect(api.listBlueprints).toHaveBeenCalledWith({ path: { group_id: 12 } })
+    expect(bpOptions(wrapper)).toEqual([
+      ['0', i18n.global.t('records.anyBlueprint')],
+      ['9', 'Ad check'],
+      ['11', 'Welcome'],
+    ])
+    expect(wrapper.get('[data-testid="filter-blueprint-through"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-testid="filter-blueprint-recorded"]').attributes('disabled')).toBeDefined()
   })
 
   it('explains an empty list', async () => {
@@ -703,6 +728,132 @@ describe('GroupRecordsPage', () => {
         }
         wrapper.unmount()
       }
+    })
+  })
+
+  describe('filtering by sub blueprint', () => {
+    const t = (key: string, named?: Record<string, unknown>) => (named ? i18n.global.t(key, named) : i18n.global.t(key))
+    type W = Awaited<ReturnType<typeof mountPage>>['wrapper']
+    const pressed = (w: W) => ['through', 'recorded'].filter((m) => w.get(`[data-testid="filter-blueprint-${m}"]`).attributes('aria-pressed') === 'true')
+    const select = (w: W) => w.get('[data-testid="filter-blueprint-select"]').element as HTMLSelectElement
+
+    it('filters by records that ran through the sub blueprint or recorded in it, keeping it in the address and the request', async () => {
+      const { wrapper, router } = await mountPage([VIEW_BP], '/groups/12/records?page=3')
+      await wrapper.get('[data-testid="filter-blueprint-select"]').setValue('9')
+      await flushPromises()
+      expect(lastQuery()).toEqual({ page: 1, limit: 50, through_blueprint: 9 })
+      expect(router.currentRoute.value.query).toEqual({ through_blueprint: '9' })
+      expect(pressed(wrapper)).toEqual(['through'])
+
+      await wrapper.get('[data-testid="filter-blueprint-recorded"]').trigger('click')
+      await flushPromises()
+      expect(lastQuery()).toEqual({ page: 1, limit: 50, recorded_in_blueprint: 9 })
+      expect(router.currentRoute.value.query).toEqual({ recorded_in_blueprint: '9' })
+      expect(pressed(wrapper)).toEqual(['recorded'])
+
+      await wrapper.get('[data-testid="filter-blueprint-select"]').setValue('11')
+      await flushPromises()
+      expect(lastQuery()).toEqual({ page: 1, limit: 50, recorded_in_blueprint: 11 })
+
+      await wrapper.get('[data-testid="filter-blueprint-through"]').trigger('click')
+      await flushPromises()
+      expect(lastQuery()).toEqual({ page: 1, limit: 50, through_blueprint: 11 })
+      expect(router.currentRoute.value.query).toEqual({ through_blueprint: '11' })
+
+      await wrapper.get('[data-testid="filter-blueprint-select"]').setValue('0')
+      await flushPromises()
+      expect(lastQuery()).toEqual({ page: 1, limit: 50 })
+      expect(router.currentRoute.value.query).toEqual({})
+      expect(wrapper.get('[data-testid="filter-blueprint-through"]').attributes('disabled')).toBeDefined()
+    })
+
+    it('reads the sub blueprint filter from the address and clears it with the other filters', async () => {
+      const { wrapper, router } = await mountPage([VIEW_BP], '/groups/12/records?recorded_in_blueprint=11&event=message')
+      expect(lastQuery()).toEqual({ page: 1, limit: 50, event: 'message', recorded_in_blueprint: 11 })
+      expect(select(wrapper).value).toBe('11')
+      expect(pressed(wrapper)).toEqual(['recorded'])
+      await wrapper.get('[data-testid="clear-filters"]').trigger('click')
+      await flushPromises()
+      expect(lastQuery()).toEqual({ page: 1, limit: 50 })
+      expect(router.currentRoute.value.query).toEqual({})
+    })
+
+    it('shows a sub blueprint in the address by its ID when it is not in the list', async () => {
+      const { wrapper } = await mountPage([VIEW_BP], '/groups/12/records?through_blueprint=99')
+      expect(bpOptions(wrapper).at(-1)).toEqual(['99', t('records.blueprintId', { id: 99 })])
+      expect(select(wrapper).value).toBe('99')
+    })
+
+    it('keeps a filter from the address for someone who cannot see blueprints, showing it by ID', async () => {
+      const { wrapper } = await mountPage([], '/groups/12/records?through_blueprint=9')
+      expect(api.listBlueprints).not.toHaveBeenCalled()
+      expect(lastQuery()).toEqual({ page: 1, limit: 50, through_blueprint: 9 })
+      expect(bpOptions(wrapper)).toEqual([
+        ['0', t('records.anyBlueprint')],
+        ['9', t('records.blueprintId', { id: 9 })],
+      ])
+      expect(select(wrapper).value).toBe('9')
+    })
+
+    it('names the sub blueprint a record failed in', async () => {
+      api.listExecutionRecords.mockResolvedValue(page([item(1002, { summary: { ...item(1002).summary, failed: { blueprint: 'k3f9a2', node: '金钱', category: 'upstream', reason: 'invalid_key' } } })]))
+      const { wrapper } = await mountPage([VIEW_BP])
+      expect(wrapper.get('[data-testid="failed-1002"]').attributes('title')).toContain(t('trace.inBlueprint', { blueprint: 'Ad check', node: '金钱' }))
+    })
+
+    it('can delete by filter and export without a sub blueprint filter', async () => {
+      const { wrapper } = await mountPage([VIEW_BP, DELETE, EXPORT], '/groups/12/records?event=message', true)
+      expect(wrapper.get('[data-testid="delete-filtered"]').attributes('disabled')).toBeUndefined()
+      expect(wrapper.get('[data-testid="records-export"]').attributes('disabled')).toBeUndefined()
+      expect(wrapper.find('[data-testid="records-blueprint-note"]').exists()).toBe(false)
+    })
+
+    it.each(['through_blueprint', 'recorded_in_blueprint'])('turns off delete by filter and export while filtering by %s, since they would ignore it', async (param) => {
+      const { wrapper } = await mountPage([VIEW_BP, DELETE, EXPORT], `/groups/12/records?event=message&${param}=9`, true)
+      const del = wrapper.get('[data-testid="delete-filtered"]')
+      const exp = wrapper.get('[data-testid="records-export"]')
+      expect(del.attributes('disabled')).toBeDefined()
+      expect(del.attributes('title')).toBe(t('records.blueprintFilterNoDelete'))
+      expect(exp.attributes('disabled')).toBeDefined()
+      expect(exp.attributes('title')).toBe(t('records.blueprintFilterNoExport'))
+      expect(wrapper.get('[data-testid="records-blueprint-note"]').text()).toBe(t('records.blueprintFilterNote'))
+
+      const calls = api.listExecutionRecords.mock.calls.length
+      del.element.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      exp.element.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      // 绕过按钮的 disabled 直接调它的点击处理，锁住处理函数自己的那道拦截
+      const button = wrapper.findAllComponents(NButton).find((b) => b.attributes('data-testid') === 'delete-filtered')!
+      void (button.props('onClick') as () => Promise<void>)()
+      await flushPromises()
+      expect(api.listExecutionRecords).toHaveBeenCalledTimes(calls)
+      expect(dialog.error).not.toHaveBeenCalled()
+      expect(api.deleteExecutionRecords).not.toHaveBeenCalled()
+      expect(wrapper.getComponent(DialogStub).props('show')).toBe(false)
+    })
+
+    it('still deletes ticked records by ID while filtering by sub blueprint', async () => {
+      api.deleteExecutionRecords.mockResolvedValue(deleted(1))
+      const { wrapper } = await mountPage([VIEW_BP, DELETE], '/groups/12/records?through_blueprint=9')
+      await wrapper.get('[data-testid="select-1002"]').setValue(true)
+      const sel = wrapper.get('[data-testid="delete-selected"]')
+      expect(sel.attributes('disabled')).toBeUndefined()
+      await sel.trigger('click')
+      dialog.error.mock.calls[0][0].onPositiveClick()
+      await flushPromises()
+      expect(api.deleteExecutionRecords).toHaveBeenCalledTimes(1)
+      expect(api.deleteExecutionRecords).toHaveBeenCalledWith({ path: { group_id: 12 }, body: { ids: [1002] } })
+      expect(lastQuery()).toEqual({ page: 1, limit: 50, through_blueprint: 9 })
+    })
+
+    it('does not open the export dialog from the address while filtering by sub blueprint', async () => {
+      const { wrapper, router } = await mountPage([EXPORT, VIEW_BP], '/groups/12/records?through_blueprint=9&export=1', true)
+      expect(wrapper.getComponent(DialogStub).props('show')).toBe(false)
+      expect(router.currentRoute.value.query).toEqual({ through_blueprint: '9' })
+    })
+
+    it('has no note when the user can neither delete nor export', async () => {
+      const { wrapper } = await mountPage([VIEW_BP], '/groups/12/records?through_blueprint=9', true)
+      expect(wrapper.find('[data-testid="records-blueprint-note"]').exists()).toBe(false)
     })
   })
 })

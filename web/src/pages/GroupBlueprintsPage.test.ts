@@ -5,7 +5,7 @@ import { defineComponent, h, ref } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { i18n } from '../i18n'
 import { groupKey } from '../composables/useGroup'
-import type { BlueprintList, GroupBody } from '../api/gen/types.gen'
+import type { BlueprintIssues, BlueprintList, GroupBody } from '../api/gen/types.gen'
 import { useWorkspaceStore } from '../blueprint/workspace'
 import GroupBlueprintsPage from './GroupBlueprintsPage.vue'
 
@@ -24,6 +24,22 @@ const EditorStub = defineComponent({
   props: { blueprintKey: { type: String, default: undefined } },
   setup(props) {
     return () => h('div', { 'data-testid': 'editor', 'data-key': props.blueprintKey })
+  },
+})
+
+let invalidIssues: Record<string, BlueprintIssues> = {}
+
+// 提交历史抽屉在 HistoryPanel.test.ts 里测；这里只看页面什么时候挂它、怎么接它的 invalid
+const HistoryStub = defineComponent({
+  name: 'HistoryPanel',
+  props: { show: Boolean, groupId: { type: Number, required: true }, canManage: Boolean },
+  emits: ['update:show', 'invalid'],
+  setup(props, { emit }) {
+    return () =>
+      h('div', { 'data-testid': 'history-panel', 'data-show': String(props.show), 'data-group': String(props.groupId), 'data-manage': String(props.canManage) }, [
+        h('button', { 'data-testid': 'history-close', onClick: () => { emit('update:show', false) } }),
+        h('button', { 'data-testid': 'history-invalid', onClick: () => { emit('invalid', invalidIssues) } }),
+      ])
   },
 })
 
@@ -92,7 +108,7 @@ async function mountPage(actions: string[], { view = true, path = '/groups/12/bl
   const wrapper = mount(GroupBlueprintsPage, {
     global: {
       plugins: [i18n, router],
-      stubs: { BlueprintEditorPage: EditorStub },
+      stubs: { BlueprintEditorPage: EditorStub, HistoryPanel: HistoryStub },
       provide: { [groupKey as symbol]: { group: ref(group(actions, view)), setGroup: vi.fn(), reload: vi.fn() } },
     },
   })
@@ -321,6 +337,93 @@ describe('GroupBlueprintsPage', () => {
       expect(wrapper.find('[data-testid="folder-tree"]').exists()).toBe(true)
       expect(wrapper.find('[data-testid="tree-new"]').exists()).toBe(false)
       expect(wrapper.find('[data-testid="tree-delete-k3f9a2"]').exists()).toBe(false)
+    })
+  })
+
+  describe('workspace bar and history (US4)', () => {
+    const HEAD = { id: 31, changed: ['main'], committed_by: { telegram_id: 111, display_name: 'Alice' }, created_at: '2026-12-19T09:00:00Z' }
+
+    function ready(status: 'ready' | 'base_gone' = 'ready') {
+      const ws = useWorkspaceStore()
+      ws.committed = { main: { name: 'main', folder: null, graph: { schema: 4, nodes: [], edges: [] } }, k3f9a2: { name: 'Ad check', folder: null, graph: { schema: 4, nodes: [], edges: [] } } }
+      ws.head = HEAD
+      ws.base = 31
+      ws.status = status
+      return ws
+    }
+
+    const errors = (n: number): BlueprintIssues => ({ errors: Array.from({ length: n }, (_, i) => ({ code: 'ref_unknown', location: `nodes/c${String(i)}` })), warnings: [], node_events: {}, scope: {} })
+
+    it('shows the workspace bar once the workspace of this group is ready, also when its base is gone', async () => {
+      const { wrapper } = await mountPage(['group.blueprints.manage'])
+      expect(wrapper.find('[data-testid="workspace-bar"]').exists()).toBe(false)
+      const ws = ready()
+      await flushPromises()
+      expect(wrapper.find('[data-testid="workspace-bar"]').exists()).toBe(true)
+      ws.status = 'base_gone'
+      await flushPromises()
+      expect(wrapper.find('[data-testid="workspace-bar"]').exists()).toBe(true)
+      ws.groupId = 13
+      await flushPromises()
+      expect(wrapper.find('[data-testid="workspace-bar"]').exists()).toBe(false)
+    })
+
+    it('mounts the history only once it is asked for, open, for this group', async () => {
+      const { wrapper } = await mountPage(['group.blueprints.manage'])
+      ready()
+      await flushPromises()
+      expect(wrapper.find('[data-testid="history-panel"]').exists()).toBe(false)
+      await wrapper.get('[data-testid="open-history"]').trigger('click')
+      const panel = wrapper.get('[data-testid="history-panel"]')
+      expect([panel.attributes('data-show'), panel.attributes('data-group'), panel.attributes('data-manage')]).toEqual(['true', '12', 'true'])
+    })
+
+    it('keeps the history mounted but closed after it closes', async () => {
+      const { wrapper } = await mountPage(['group.blueprints.manage'])
+      ready()
+      await flushPromises()
+      await wrapper.get('[data-testid="open-history"]').trigger('click')
+      await wrapper.get('[data-testid="history-close"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.get('[data-testid="history-panel"]').attributes('data-show')).toBe('false')
+    })
+
+    it('hands a read-only user a read-only history and bar', async () => {
+      const { wrapper } = await mountPage([])
+      const ws = ready()
+      ws.blueprints = { k3f9a2: { name: 'Ad check 2', folder: null, graph: { schema: 4, nodes: [], edges: [] } } }
+      await flushPromises()
+      expect(wrapper.find('[data-testid="workspace-discard"]').exists()).toBe(false)
+      await wrapper.get('[data-testid="open-history"]').trigger('click')
+      expect(wrapper.get('[data-testid="history-panel"]').attributes('data-manage')).toBe('false')
+    })
+
+    async function restoredInvalid(path: string, issues: Record<string, BlueprintIssues>) {
+      const { wrapper, router } = await mountPage(['group.blueprints.manage'], { path })
+      ready()
+      await flushPromises()
+      await wrapper.get('[data-testid="open-history"]').trigger('click')
+      invalidIssues = issues
+      await wrapper.get('[data-testid="history-invalid"]').trigger('click')
+      await flushPromises()
+      return router.currentRoute.value.fullPath
+    }
+
+    it('opens the main blueprint first when going back fails the check there too', async () => {
+      expect(await restoredInvalid('/groups/12/blueprints/k3f9a2', { k3f9a2: errors(2), main: errors(1) })).toBe('/groups/12/blueprints')
+    })
+
+    it('opens the first sub blueprint with errors when the main blueprint has none', async () => {
+      expect(await restoredInvalid('/groups/12/blueprints', { main: errors(0), kfresh1: { ...errors(0), warnings: [{ code: 'no_key', location: 'nodes/a' }] }, k3f9a2: errors(1) })).toBe(
+        '/groups/12/blueprints/k3f9a2',
+      )
+    })
+
+    it.each([
+      ['the shown blueprint is the one to open', { k3f9a2: errors(1) }],
+      ['no blueprint has errors', { main: errors(0) }],
+    ])('stays where it is when %s', async (_, issues) => {
+      expect(await restoredInvalid('/groups/12/blueprints/k3f9a2', issues)).toBe('/groups/12/blueprints/k3f9a2')
     })
   })
 })

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useId, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRouter } from 'vue-router'
 import AppIcon from '../components/AppIcon.vue'
@@ -38,6 +38,22 @@ const deletedList = computed(() =>
 )
 
 const changed = computed(() => new Set(ws.changedKeys))
+
+// 调试模式按蓝图开，到点自动关；每分钟重算一次，标记跟着消失
+const now = ref(Date.now())
+let tick: ReturnType<typeof setInterval> | undefined
+onMounted(() => (tick = setInterval(() => (now.value = Date.now()), 60_000)))
+onBeforeUnmount(() => {
+  clearInterval(tick)
+})
+const debugging = computed(() => {
+  const on = new Set<string>()
+  for (const b of ws.list?.blueprints ?? []) {
+    const until = b.debug_until ? Date.parse(b.debug_until) : NaN
+    if (until > now.value) on.add(b.key)
+  }
+  return on
+})
 const errorsOf = (k: string) => ws.checks[k]?.errors?.length ?? 0
 const eventOf = (k: string) => startEvent((ws.view[k] as WorkspaceBlueprint | undefined)?.graph)
 const linkTo = (k: string) => (k === MAIN_KEY ? `/groups/${props.groupId}/blueprints` : `/groups/${props.groupId}/blueprints/${k}`)
@@ -187,7 +203,7 @@ function restore(key: string) {
             <span class="ft-text">
               <span class="ft-name">{{ t('blueprintEditor.mainName') }}</span>
               <span
-                v-if="changed.has(MAIN_KEY) || errorsOf(MAIN_KEY) || ws.list?.main_disabled"
+                v-if="changed.has(MAIN_KEY) || errorsOf(MAIN_KEY) || ws.list?.main_disabled || debugging.has(MAIN_KEY)"
                 class="ft-marks"
               >
                 <span
@@ -205,6 +221,11 @@ function restore(key: string) {
                   class="badge compact tone-warning"
                   data-testid="tree-mark-uncommitted-main"
                 >{{ t('blueprintTree.uncommitted') }}</span>
+                <span
+                  v-if="debugging.has(MAIN_KEY)"
+                  class="badge compact tone-accent"
+                  data-testid="tree-mark-debug-main"
+                >{{ t('blueprintTree.debugging') }}</span>
               </span>
             </span>
           </RouterLink>
@@ -286,6 +307,11 @@ function restore(key: string) {
                     class="badge compact tone-warning"
                     :data-testid="`tree-mark-uncommitted-${b.key}`"
                   >{{ t('blueprintTree.uncommitted') }}</span>
+                  <span
+                    v-if="debugging.has(b.key)"
+                    class="badge compact tone-accent"
+                    :data-testid="`tree-mark-debug-${b.key}`"
+                  >{{ t('blueprintTree.debugging') }}</span>
                 </span>
               </span>
             </RouterLink>

@@ -454,7 +454,7 @@ func TestC4_RenamingASubBlueprintReusesItsVersion(t *testing.T) {
 	c1 := f.mustCommit(t, f.Owner, bp.Body(nil).WithMain(main).WithSub(sub), "").Commit.ID
 	mainID := bp.MainID(t, f, gid)
 	subID := bp.BlueprintID(t, f, gid, "adchk")
-	vMain, vSub := versionOf(t, f, gid, mainID), versionOf(t, f, gid, subID)
+	vMain, vSub := f.VersionOf(t, gid, mainID, 1), f.VersionOf(t, gid, subID, 1)
 	versions := f.VersionRows(t, gid)
 	testutil.Eq(t, "version rows after the first commit", len(versions), 2)
 

@@ -13,6 +13,9 @@ type RecordFilter struct {
 	Labels []string
 	Since  *time.Time
 	Until  *time.Time
+	// Sub blueprint IDs, matched against execution_record_blueprints; 0 is no filter.
+	ThroughBlueprint    int64
+	RecordedInBlueprint int64
 }
 
 type RecordListItem struct {
@@ -83,6 +86,12 @@ func filterRecords(db *gorm.DB, groupID int64, f RecordFilter) *gorm.DB {
 	}
 	if f.Until != nil {
 		q = q.Where("r.created_at <= ?", *f.Until)
+	}
+	if f.ThroughBlueprint != 0 {
+		q = q.Where("EXISTS (SELECT 1 FROM execution_record_blueprints b WHERE b.record_id = r.id AND b.blueprint_id = ?)", f.ThroughBlueprint)
+	}
+	if f.RecordedInBlueprint != 0 {
+		q = q.Where("EXISTS (SELECT 1 FROM execution_record_blueprints b WHERE b.record_id = r.id AND b.blueprint_id = ? AND b.recorded_here = ?)", f.RecordedInBlueprint, true)
 	}
 	return q
 }

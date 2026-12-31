@@ -12,6 +12,7 @@ import (
 	"github.com/madousho-ai/madoumaki/internal/authz"
 	"github.com/madousho-ai/madoumaki/internal/blueprint"
 	"github.com/madousho-ai/madoumaki/internal/condexpr"
+	"github.com/madousho-ai/madoumaki/internal/kv"
 	"github.com/madousho-ai/madoumaki/internal/nodes"
 	"github.com/madousho-ai/madoumaki/internal/records"
 )
@@ -147,6 +148,17 @@ func (w WorkspaceBody) toBlueprint() blueprint.WorkspaceBody {
 	return out
 }
 
+func workspaceBody(w *blueprint.WorkspaceBody) *WorkspaceBody {
+	if w == nil {
+		return nil
+	}
+	out := &WorkspaceBody{Base: w.Base, Deleted: w.Deleted, Folders: w.Folders, Blueprints: make(map[string]WorkspaceBlueprintBody, len(w.Blueprints))}
+	for k, b := range w.Blueprints {
+		out.Blueprints[k] = WorkspaceBlueprintBody{Name: b.Name, Folder: folderPtr(b.Folder), Graph: b.Graph}
+	}
+	return out
+}
+
 type CheckBlueprintSetInput struct {
 	GroupID int64 `path:"group_id"`
 	Body    WorkspaceBody
@@ -221,11 +233,13 @@ type BlueprintTrace struct {
 }
 
 type BlueprintGCPreview struct {
-	Versions int `json:"versions"`
+	Commits  int `json:"commits" doc:"Commits that are not the head, were superseded over 7 days ago and no execution record points at"`
+	Versions int `json:"versions" doc:"Blueprint versions only those commits use, plus versions no commit uses"`
 }
 
 type BlueprintGCRun struct {
-	Deleted int `json:"deleted"`
+	Commits  int `json:"commits"`
+	Versions int `json:"versions"`
 }
 
 type BlueprintTracesOutput struct{ Body BlueprintTraceList }
@@ -568,7 +582,19 @@ func callerID(ctx context.Context) int64 {
 	return c.TelegramID
 }
 
-func RegisterBlueprints(api huma.API, svc *blueprint.Service, recs *records.Service) {
+// RateLimiter is kv.Store's fixed window; nil lets every check through.
+type RateLimiter interface {
+	AllowKey(ctx context.Context, key string, limit int, window time.Duration) (bool, time.Duration, error)
+}
+
+// research R13: the editor sends one check at a time, so only a misbehaving client reaches this.
+const (
+	checkRateLimit  = 10
+	checkRateWindow = 5 * time.Second
+	reasonRateLimit = "rate_limited"
+)
+
+func RegisterBlueprints(api huma.API, svc *blueprint.Service, recs *records.Service, limiter RateLimiter) {
 	errs := []int{http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity, http.StatusServiceUnavailable}
 	op := func(id, method, path, summary string, status int, action string) huma.Operation {
 		return Action(huma.Operation{
@@ -644,11 +670,19 @@ func RegisterBlueprints(api huma.API, svc *blueprint.Service, recs *records.Serv
 		})
 
 	check := op("checkBlueprintSet", http.MethodPost, "/api/groups/{group_id}/blueprint-check", "Check a workspace without committing it", 0, authz.ActionGroupBlueprintsManage)
-	check.Errors = append(slices.Clone(check.Errors), http.StatusGone, http.StatusRequestEntityTooLarge)
+	check.Errors = append(slices.Clone(check.Errors), http.StatusGone, http.StatusRequestEntityTooLarge, http.StatusTooManyRequests)
 	check.MaxBodyBytes = workspaceMaxBody
 	huma.Register(api, check,
 		func(ctx context.Context, in *CheckBlueprintSetInput) (*BlueprintCheckOutput, error) {
-			v, err := svc.Check(ctx, grantedGroupID(ctx, in.GroupID), in.Body.toBlueprint())
+			gid := grantedGroupID(ctx, in.GroupID)
+			if limiter != nil {
+				// A Valkey error lets the check through: checking costs nothing, and refusing would stop editing.
+				ok, retry, err := limiter.AllowKey(ctx, kv.CheckRateKey(gid, callerID(ctx)), checkRateLimit, checkRateWindow)
+				if err == nil && !ok {
+					return nil, tooMany("too many checks", retry, http.Header{"X-Madoumaki-Reason": {reasonRateLimit}})
+				}
+			}
+			v, err := svc.Check(ctx, gid, in.Body.toBlueprint())
 			if err != nil {
 				return nil, mapErr(err)
 			}
@@ -697,24 +731,24 @@ func RegisterBlueprints(api huma.API, svc *blueprint.Service, recs *records.Serv
 	const gc = "/api/groups/{group_id}/blueprint-gc"
 
 	gcOp := func(id, method, summary string) huma.Operation {
-		return notImplementable(op(id, method, gc, summary, 0, authz.ActionGroupBlueprintsGC))
+		return op(id, method, gc, summary, 0, authz.ActionGroupBlueprintsGC)
 	}
 
-	huma.Register(api, gcOp("previewBlueprintGC", http.MethodGet, "Count the group's old blueprint versions that can be deleted"),
+	huma.Register(api, gcOp("previewBlueprintGC", http.MethodGet, "Count the group's old commits, and the versions only they use, that can be deleted"),
 		func(ctx context.Context, in *GroupPathInput) (*BlueprintGCPreviewOutput, error) {
 			n, err := svc.PreviewGC(ctx, grantedGroupID(ctx, in.GroupID))
 			if err != nil {
 				return nil, mapErr(err)
 			}
-			return &BlueprintGCPreviewOutput{Body: BlueprintGCPreview{Versions: n}}, nil
+			return &BlueprintGCPreviewOutput{Body: BlueprintGCPreview{Commits: n.Commits, Versions: n.Versions}}, nil
 		})
 
-	huma.Register(api, gcOp("runBlueprintGC", http.MethodPost, "Delete the group's old blueprint versions"),
+	huma.Register(api, gcOp("runBlueprintGC", http.MethodPost, "Delete the group's old commits, the versions no commit uses and the sub blueprints no commit names"),
 		func(ctx context.Context, in *GroupPathInput) (*BlueprintGCRunOutput, error) {
 			n, err := svc.RunGC(ctx, grantedGroupID(ctx, in.GroupID))
 			if err != nil {
 				return nil, mapErr(err)
 			}
-			return &BlueprintGCRunOutput{Body: BlueprintGCRun{Deleted: n}}, nil
+			return &BlueprintGCRunOutput{Body: BlueprintGCRun{Commits: n.Commits, Versions: n.Versions}}, nil
 		})
 }

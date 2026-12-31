@@ -2,9 +2,11 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { BlueprintEvent, BlueprintOptions } from '../api/gen/types.gen'
+import AppIcon from '../components/AppIcon.vue'
 import ExprInput from './ExprInput.vue'
 import { completeRef, isRefPath, refScope, type Scope } from './expr/complete'
 import type { Issue } from './issues'
+import { useIssueText } from './text'
 
 const props = defineProps<{
   modelValue: string
@@ -36,6 +38,9 @@ const vars = computed(() => props.events?.find((e) => e.event === props.event)?.
 const completions = computed(() => refScope(vars.value, props.scope))
 const completer = (text: string, pos: number) => completeRef(text, pos, { vars: vars.value ?? [], scope: props.scope, want: props.type, groups: props.typeGroups })
 const malformed = computed(() => draft.value !== '' && !isRefPath(draft.value))
+const issueText = useIssueText()
+// 输入框只能在字符区间上标提示；没有区间的（例如 maybe_nil：引用整个可能是空）写在下面，页面的通用列表就不再重复列
+const loose = computed(() => (props.warnings ?? []).filter((w) => w.from === undefined || w.to === undefined))
 
 function onInput(v: string) {
   draft.value = v
@@ -68,10 +73,29 @@ function onInput(v: string) {
     >
       {{ t('blueprintEditor.ref.malformed') }}
     </p>
+    <ul
+      v-if="loose.length"
+      class="bp-warnings bp-ref-warnings"
+      :data-testid="testid ? `${testid}-warnings` : 'ref-warnings'"
+    >
+      <li
+        v-for="(w, i) in loose"
+        :key="i"
+        :data-issue-path="w.path"
+      >
+        <AppIcon
+          name="warn"
+          :size="12"
+        />{{ issueText.warning(w) }}
+      </li>
+    </ul>
   </div>
 </template>
 
 <style scoped>
+.bp-ref-warnings {
+  margin-top: 4px;
+}
 .bp-ref-malformed {
   margin: 4px 0 0;
   font-size: 12px;

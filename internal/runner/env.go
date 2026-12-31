@@ -51,9 +51,8 @@ type execState struct {
 	bypasses map[string]int64
 	loadSub  subLoader
 	subs     map[string]*subGraph
-	// Sub blueprint failures a call node's failed output caught; each gets its own temporary execution log
-	// if the execution then ends normally.
-	caught   []caughtFailure
+	// Every sub blueprint frame entered, for the temporary execution logs written per sub blueprint at the end.
+	entered  []subFrame
 	log      *slog.Logger
 	admins   []nodes.Admin
 	adminsOK bool
@@ -116,11 +115,16 @@ type subGraph struct {
 	sig    nodes.Signature
 	start  *blueprint.GraphNode
 	enrich nodes.Enrich
+	// debug: the sub blueprint's debug mode was on when the execution first reached it.
+	debug bool
 }
 
-type caughtFailure struct {
-	bp    records.FrameBlueprint
-	frame *records.Frame
+// subFrame is one call of a sub blueprint, in the order the execution entered them. caught: its failure
+// was caught by the call node's failed output.
+type subFrame struct {
+	sg     *subGraph
+	frame  *records.Frame
+	caught bool
 }
 
 // subLoader reads a sub blueprint by key: from the execution's commit, or from the workspace in a dry run.
@@ -199,6 +203,8 @@ func (f *frame) Call(ctx context.Context, req nodes.CallRequest) (nodes.CallResu
 	child := f.newFrame(sg.bp, sg.graph, false, sg.enrich, rec)
 	child.plain, child.inputs = sg.sig.Inputs, in
 	f.call = &records.Call{Frame: rec}
+	f.entered = append(f.entered, subFrame{sg: sg, frame: rec})
+	entered := len(f.entered) - 1
 	end := f.r.walk(ctx, child, sg.start, f.log)
 	var res nodes.CallResult
 	switch end {
@@ -206,9 +212,7 @@ func (f *frame) Call(ctx context.Context, req nodes.CallRequest) (nodes.CallResu
 		res.End = nodes.CallStopped
 	case frameFailed:
 		res.End = nodes.CallFailed
-		if f.wired(f.node.ID, nodes.PortFailed) {
-			f.caught = append(f.caught, caughtFailure{bp: sg.bp, frame: rec})
-		}
+		f.entered[entered].caught = f.wired(f.node.ID, nodes.PortFailed)
 	case frameAborted:
 		f.call.End = records.CallAborted
 		return nodes.CallResult{}, &abortError{cause: lastError(rec)}
@@ -304,23 +308,23 @@ func (f *frame) startEnrichment(src nodes.Enrich) {
 	}
 }
 
-func (s *execState) startImageStorage(g *blueprint.Graph) {
+// startImageStorage is what an execution keeps with no record node walked; each record node walked replaces it
+// with its own setting (recordImageStorage), so the last one walked decides.
+func (s *execState) startImageStorage() {
+	s.tr.ImageStore = &records.ImageStorage{Wanted: records.ImageStorageMetadata, Actual: records.ImageStorageMetadata}
+}
+
+func (s *execState) recordImageStorage(n *blueprint.GraphNode) {
 	is := &records.ImageStorage{Wanted: records.ImageStorageMetadata, Actual: records.ImageStorageMetadata}
-	for _, n := range g.Nodes {
-		if n.Kind != nodes.KindRecordSink {
-			continue
+	k, _ := nodes.Get(nodes.KindRecordSink)
+	c, errs := k.ParseConfig(n.Config)
+	if rc, ok := c.(*nodes.RecordSinkConfig); ok && len(errs) == 0 && rc.ImageStorage == nodes.ImageStorageStored {
+		is.Wanted = records.ImageStorageStored
+		if s.grants.ImageStorage {
+			is.Actual = records.ImageStorageStored
+		} else {
+			is.Downgraded = true
 		}
-		k, _ := nodes.Get(nodes.KindRecordSink)
-		c, errs := k.ParseConfig(n.Config)
-		if rc, ok := c.(*nodes.RecordSinkConfig); ok && len(errs) == 0 && rc.ImageStorage == nodes.ImageStorageStored {
-			is.Wanted = records.ImageStorageStored
-			if s.grants.ImageStorage {
-				is.Actual = records.ImageStorageStored
-			} else {
-				is.Downgraded = true
-			}
-		}
-		break
 	}
 	s.tr.ImageStore = is
 }

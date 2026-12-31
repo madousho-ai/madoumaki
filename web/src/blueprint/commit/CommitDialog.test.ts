@@ -13,6 +13,7 @@ import type {
   Graph,
 } from '../../api/gen/types.gen'
 import { STATIC } from '../../mock/static'
+import { placeholders } from '../../testing/i18n'
 import { useWorkspaceStore } from '../workspace'
 import CommitDialog from './CommitDialog.vue'
 
@@ -31,6 +32,15 @@ const Show = defineComponent({
 })
 
 const t = (key: string, named: Record<string, unknown> = {}) => i18n.global.t(key, named)
+
+placeholders({
+  'blueprintCommit.whereNode': ['name'],
+  'blueprintCommit.whereEdge': ['name', 'port'],
+  'blueprintCommit.whereSep': [],
+  'blueprintCommit.rateLimited': [],
+  'blueprintCommit.refusal.tooMany': [],
+  'blueprintCommit.refusal.tooManyNodes': ['name', 'n'],
+})
 
 // 用户 7 在群 12 的工作区（data-model §3 的键）
 const HEAD_KEY = 'rg.ws.7.12'
@@ -89,6 +99,8 @@ function issues(errors: BlueprintProblem[]): BlueprintIssues {
 
 const problem = (n: number): BlueprintProblem => ({ code: 'ref_unknown', location: `nodes/c${n}/inputs/x`, param: `evt.p${n}` })
 const problemText = (n: number) => t('graphError.ref_unknown', { param: `evt.p${n}` })
+// 图里没有 c<n> 这个节点：位置退回写节点 ID
+const problemLine = (n: number) => `${t('blueprintCommit.whereNode', { name: `c${String(n)}` })}${t('blueprintCommit.whereSep')}${problemText(n)}`
 
 let pinia: Pinia
 
@@ -357,14 +369,15 @@ describe('CommitDialog', () => {
     it('shows five issues of a blueprint and folds the rest into a count', async () => {
       const { w } = await rejectedDialog()
       expect(w.findAll('[data-testid="commit-problem-spam"] .cd-lines li').map((li) => li.text())).toEqual([
-        problemText(1),
-        problemText(2),
-        problemText(3),
-        problemText(4),
-        problemText(5),
+        problemLine(1),
+        problemLine(2),
+        problemLine(3),
+        problemLine(4),
+        problemLine(5),
         t('blueprintCommit.more', { n: 1 }),
       ])
-      expect(w.findAll('[data-testid="commit-problem-main"] .cd-lines li').map((li) => li.text())).toEqual([7, 8, 9, 10, 11].map(problemText))
+      expect(w.findAll('[data-testid="commit-problem-main"] .cd-lines li').map((li) => li.text())).toEqual([7, 8, 9, 10, 11].map(problemLine))
+      expect(w.findAll('[data-testid^="commit-issue-spam-"][data-testid$="-open"]').map((b) => b.attributes('data-testid'))).toEqual([0, 1, 2, 3, 4].map((n) => `commit-issue-spam-${String(n)}-open`))
     })
 
     it('opens the blueprint from its show button and closes the dialog', async () => {
@@ -381,6 +394,66 @@ describe('CommitDialog', () => {
       expect(w.find('[data-testid="commit-error"]').exists()).toBe(false)
       expect(w.findAll('[data-testid^="commit-problem-"]').map((li) => li.attributes('data-testid'))).toEqual(['commit-problem-spam'])
       expect(w.get('[data-testid="commit-problems"] .cd-warn').text()).toBe(t('blueprintCommit.checkErrors', { n: 1 }))
+    })
+
+    describe('locating each problem', () => {
+      const located = {
+        status: 422,
+        issues: {
+          spam: issues([
+            { code: 'ref_unknown', location: 'nodes/l1/inputs/x', param: 'evt.a' },
+            { code: 'ref_unknown', location: 'edges/l1/out', param: 'evt.b' },
+            { code: 'limit', location: 'graph' },
+          ]),
+          main: issues([{ code: 'ref_unknown', location: 'nodes/message/config/enrich/images', param: 'evt.c' }]),
+        },
+      }
+
+      async function locatedDialog() {
+        await workspace()
+        api.commitBlueprints.mockResolvedValue(fail(422, 'graph_invalid', located))
+        const w = mountDialog()
+        await submit(w)
+        return w
+      }
+
+      it('starts each problem with the node or line it is on, by the name in the workspace', async () => {
+        const w = await locatedDialog()
+        expect(w.get('[data-testid="commit-issue-spam-0-open"]').text()).toBe(t('blueprintCommit.whereNode', { name: '标记' }))
+        expect(w.get('[data-testid="commit-issue-spam-1-open"]').text()).toBe(t('blueprintCommit.whereEdge', { name: '标记', port: t('blueprintNode.execOut') }))
+        expect(w.get('[data-testid="commit-issue-main-0-open"]').text()).toBe(t('blueprintCommit.whereNode', { name: '消息源' }))
+        expect(w.get('[data-testid="commit-issue-spam-1"]').text()).toBe(
+          `${t('blueprintCommit.whereEdge', { name: '标记', port: t('blueprintNode.execOut') })}${t('blueprintCommit.whereSep')}${t('graphError.ref_unknown', { param: 'evt.b' })}`,
+        )
+      })
+
+      it('names the node as the workspace has it now, not as it was committed', async () => {
+        const ws = await workspace()
+        ws.setGraph('spam', { ...SPAM_EDITED, nodes: [{ ...SPAM_EDITED.nodes![0], name: '新标记' }] })
+        api.commitBlueprints.mockResolvedValue(fail(422, 'graph_invalid', located))
+        const w = mountDialog()
+        await submit(w)
+        expect(w.get('[data-testid="commit-issue-spam-0-open"]').text()).toBe(t('blueprintCommit.whereNode', { name: '新标记' }))
+      })
+
+      it('has no locate button for a problem about the whole blueprint', async () => {
+        const w = await locatedDialog()
+        expect(w.find('[data-testid="commit-issue-spam-2-open"]').exists()).toBe(false)
+        expect(w.get('[data-testid="commit-issue-spam-2"]').text()).toBe(t('graphError.limit'))
+      })
+
+      it('emits open with the blueprint key and the location of the problem, and closes', async () => {
+        const w = await locatedDialog()
+        await w.get('[data-testid="commit-issue-spam-1-open"]').trigger('click')
+        expect(w.emitted('open')).toStrictEqual([['spam', 'edges/l1/out']])
+        expect(w.emitted('update:show')).toEqual([[false]])
+      })
+
+      it('emits open with the key alone from the show button of the blueprint', async () => {
+        const w = await locatedDialog()
+        await w.get('[data-testid="commit-open-main"]').trigger('click')
+        expect(w.emitted('open')).toStrictEqual([['main']])
+      })
     })
 
     async function overLimit() {
@@ -414,7 +487,7 @@ describe('CommitDialog', () => {
     it.each([
       ['409 conflict', 409, 'conflict', 'blueprintCommit.conflict'],
       ['409 head_moved', 409, 'head_moved', 'blueprintCommit.headMoved'],
-      ['410 base_gone', 410, 'base_gone', 'blueprintCommit.baseGone'],
+      ['429', 429, 'rate_limited', 'blueprintCommit.rateLimited'],
       ['403', 403, null, 'blueprintCommit.forbidden'],
       ['404', 404, null, 'blueprintCommit.failed'],
       ['422 invalid_input', 422, 'invalid_input', 'blueprintCommit.invalidInput'],
@@ -457,9 +530,79 @@ describe('CommitDialog', () => {
       expect(w.find('[data-testid="commit-error"]').exists()).toBe(true)
       await submit(w)
       expect(w.find('[data-testid="commit-error"]').exists()).toBe(false)
-      pending.resolve(fail(410, 'base_gone'))
+      pending.resolve(fail(413, null))
       await flushPromises()
-      expect(w.get('[data-testid="commit-error"]').text()).toBe(t('blueprintCommit.baseGone'))
+      expect(w.get('[data-testid="commit-error"]').text()).toBe(t('blueprintCommit.tooLarge'))
+    })
+  })
+
+  // 基础提交被清理了：工作区接不上任何提交，对话框关掉，编辑器换成「基础已清理」（只能下载或丢弃）
+  describe('410 base_gone', () => {
+    it('closes the dialog and puts the workspace into base_gone, keeping the changes in memory and in the browser', async () => {
+      const ws = await workspace()
+      const storedBefore = { head: localStorage.getItem(HEAD_KEY), spam: localStorage.getItem(`${HEAD_KEY}.spam`), main: localStorage.getItem(`${HEAD_KEY}.main`) }
+      api.commitBlueprints.mockResolvedValue(fail(410, 'base_gone'))
+      const w = mountDialog()
+      await w.get('[data-testid="commit-message"]').setValue('留着')
+      await submit(w)
+      expect(w.emitted('update:show')).toEqual([[false]])
+      expect(ws.status).toBe('base_gone')
+      expect(ws.base).toBe(42)
+      expect(ws.changedKeys).toEqual(['spam', 'main', 'hello'])
+      expect(ws.view.spam.graph).toEqual(SPAM_EDITED)
+      expect(ws.view.main.graph).toEqual(MAIN_EDITED)
+      expect({ head: localStorage.getItem(HEAD_KEY), spam: localStorage.getItem(`${HEAD_KEY}.spam`), main: localStorage.getItem(`${HEAD_KEY}.main`) }).toEqual(storedBefore)
+      expect(JSON.parse(storedBefore.main!)).toEqual({ name: '', folder: null, graph: MAIN_EDITED })
+      expect(w.emitted('committed')).toBeUndefined()
+      expect(w.emitted('invalid')).toBeUndefined()
+      expect(toast.success).not.toHaveBeenCalled()
+      expect(toast.info).not.toHaveBeenCalled()
+      expect(api.getBlueprintCommit).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('422 invalid_input: the workspace is too large to check', () => {
+    it.each([
+      ['too many changed blueprints', [{ location: 'body.blueprints', message: 'too_many' }], () => t('blueprintCommit.refusal.tooMany')],
+      [
+        'too many nodes in one blueprint',
+        [{ location: 'body.blueprints.spam.graph.nodes', message: 'too_many_nodes' }],
+        () => t('blueprintCommit.refusal.tooManyNodes', { name: 'ad-check', n: STATIC.blueprint_options.limits.nodes }),
+      ],
+      [
+        'too many nodes in the main blueprint, written with slashes',
+        [{ location: 'body/blueprints/main/graph/nodes', message: 'too_many_nodes' }],
+        () => t('blueprintCommit.refusal.tooManyNodes', { name: t('blueprintEditor.mainName'), n: STATIC.blueprint_options.limits.nodes }),
+      ],
+      ['a field it does not know', [{ location: 'body.message', message: 'too_long' }], () => t('blueprintCommit.invalidInput')],
+    ])('says so for %s, with no list of structural errors', async (_, errors, want) => {
+      const ws = await workspace()
+      api.commitBlueprints.mockResolvedValue(fail(422, 'invalid_input', { status: 422, errors }))
+      const w = mountDialog()
+      await submit(w)
+      expect(w.get('[data-testid="commit-error"]').text()).toBe(want())
+      expect(w.find('[data-testid="commit-problems"]').exists()).toBe(false)
+      expect(w.emitted('invalid')).toBeUndefined()
+      expect(w.emitted('update:show')).toBeUndefined()
+      expect(ws.status).toBe('ready')
+    })
+
+    it('names every refusal, one after the other', async () => {
+      await workspace()
+      api.commitBlueprints.mockResolvedValue(
+        fail(422, 'invalid_input', {
+          status: 422,
+          errors: [
+            { location: 'body.blueprints', message: 'too_many' },
+            { location: 'body.blueprints.spam.graph.nodes', message: 'too_many_nodes' },
+          ],
+        }),
+      )
+      const w = mountDialog()
+      await submit(w)
+      expect(w.get('[data-testid="commit-error"]').text()).toBe(
+        `${t('blueprintCommit.refusal.tooMany')} ${t('blueprintCommit.refusal.tooManyNodes', { name: 'ad-check', n: STATIC.blueprint_options.limits.nodes })}`,
+      )
     })
   })
 

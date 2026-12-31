@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { enableAutoUnmount, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, h } from 'vue'
 import { i18n } from '../i18n'
 import type { Graph, Step, Trace } from '../api/gen/types.gen'
 import DryRunDrawer from './DryRunDrawer.vue'
-import { emptyGraph, sourceStep, v4Trace } from '../testing/trace.fixture'
+import { emptyGraph, nestedTrace, sourceStep, SUB_BLUEPRINT, SUB_GRAPH, v4Trace, type TraceOver } from '../testing/trace.fixture'
 
 const Drawer = defineComponent({
   name: 'NDrawer',
@@ -76,5 +76,47 @@ describe('DryRunDrawer', () => {
     await w.get('[data-testid="trace-show-failed"]').trigger('click')
     expect(w.emitted('locate')).toEqual([['del']])
     expect(w.get('[data-testid="step-1"]').classes()).toContain('focused')
+  })
+})
+
+describe('DryRunDrawer with sub blueprint calls', () => {
+  beforeEach(() => {
+    i18n.global.locale.value = 'en'
+    Element.prototype.scrollIntoView = () => {}
+  })
+
+  const GRAPHS = { [SUB_BLUEPRINT.key]: SUB_GRAPH }
+  const dry = (over: TraceOver = {}) => nestedTrace({ task: 'dry', trigger: 'dry_run', dry_run: true, workspace: true, ...over })
+
+  function mountNested(tr: Trace, graphs?: Record<string, Graph>) {
+    return mount(DryRunDrawer, {
+      props: { show: true, trace: tr, graph: GRAPH, ...(graphs ? { graphs } : {}) },
+      global: { plugins: [i18n], stubs: { NDrawer: Drawer, Drawer, NDrawerContent: Content, DrawerContent: Content } },
+    })
+  }
+
+  it('names the inputs of a call from the graphs of the workspace', () => {
+    expect(mountNested(dry(), GRAPHS).get('[data-testid="inputs-1-i_target"] .tv-input-name').text()).toBe('target')
+    expect(mountNested(dry()).get('[data-testid="inputs-1-i_target"] .tv-input-name').text()).toBe('i_target')
+  })
+
+  it('leaves the canvas alone for a step inside a sub blueprint, and locates a step of the main blueprint', async () => {
+    const w = mountNested(dry(), GRAPHS)
+    await w.get('[data-testid="call-1-toggle"]').trigger('click')
+    await w.get('[data-testid="step-1.1"] .tv-step-title').trigger('click')
+    expect(w.emitted('locate')).toBeUndefined()
+    expect(w.get('[data-testid="step-1.1"]').classes()).toContain('focused')
+    await w.get('[data-testid="step-4"] .tv-step-title').trigger('click')
+    expect(w.emitted('locate')).toEqual([['a1']])
+  })
+
+  it('opens the call down to a failed step inside a sub blueprint without locating it on the canvas', async () => {
+    const [src, c1, , c3] = nestedTrace().main.steps!
+    const w = mountNested(dry({ outcome: 'failed', steps: [src, c1, c3] }), GRAPHS)
+    await w.get('[data-testid="trace-show-failed"]').trigger('click')
+    await flushPromises()
+    expect(w.emitted('locate')).toBeUndefined()
+    expect(w.get('[data-testid="call-2-toggle"]').attributes('aria-expanded')).toBe('true')
+    expect(w.get('[data-testid="step-2.2"]').classes()).toContain('focused')
   })
 })

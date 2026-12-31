@@ -6,6 +6,8 @@ import type { BlueprintTraceSummary, ExecutionRecordItem } from '../api/gen/type
 import type { FieldError } from '../api/result'
 import DryRunDialog from './DryRunDialog.vue'
 import type { EventKind } from './config'
+import type { StartInput } from './sub'
+import { STATIC } from '../mock/static'
 
 const api = vi.hoisted(() => ({ listExecutionRecords: vi.fn(), listBlueprintTraces: vi.fn() }))
 vi.mock('../api/gen/sdk.gen', () => api)
@@ -378,5 +380,156 @@ describe('DryRunDialog', () => {
     expect(w.find('.dr-check').exists()).toBe(false)
     expect(w.get('[data-testid="form-forwarded"]').element.closest('label')!.classList).toContain('rg-toggle')
     expect(w.findAll('fieldset.rg-fieldset').length).toBeGreaterThan(0)
+  })
+})
+
+describe('DryRunDialog on a sub blueprint', () => {
+  beforeEach(() => {
+    i18n.global.locale.value = 'en'
+    api.listExecutionRecords.mockReset()
+    api.listBlueprintTraces.mockReset()
+    api.listExecutionRecords.mockResolvedValue(res({ items: [record(77)], total: 1 }))
+    api.listBlueprintTraces.mockResolvedValue(res({ items: [traceItem('t-msg', 'message')], total: 1 }))
+  })
+
+  const t = (key: string) => i18n.global.t(key)
+  const VARS = STATIC.blueprint_options.events.find((e) => e.event === 'message')!.vars
+  const INPUTS: StartInput[] = [
+    { id: 'i_target', name: 'target', type: 'message', required: true },
+    { id: 'i_who', name: 'who', type: 'participant', required: false },
+    { id: 'i_word', name: 'word', type: 'text', required: false },
+    { id: 'i_max', name: 'max', type: 'number', required: true },
+    { id: 'i_strict', name: 'strict', type: 'bool', required: false },
+  ]
+
+  function mountSub(over: { plainInputs?: StartInput[] | null; blueprintId?: number; fieldErrors?: FieldError[] } = {}) {
+    return mount(DryRunDialog, {
+      props: {
+        show: true,
+        groupId: 12,
+        blueprintId: over.blueprintId ?? 9,
+        event: 'message',
+        running: false,
+        error: null,
+        fieldErrors: over.fieldErrors ?? [],
+        plainInputs: 'plainInputs' in over ? over.plainInputs : INPUTS,
+        vars: VARS,
+        typeGroups: STATIC.blueprint_options.type_groups,
+        blueprintName: '广告检测',
+      },
+      global: { plugins: [i18n], stubs: { NModal: Show, Modal: Show } },
+    })
+  }
+
+  type W = ReturnType<typeof mountSub>
+  const field = (w: W, id: string, kind: 'ref' | 'const') => w.get(`[data-testid="dry-run-input-${id}-${kind}"]`)
+  const options = (w: W, id: string, kind: 'ref' | 'const') => field(w, id, kind).findAll('option').map((o) => o.attributes('value'))
+  async function pickRecord(w: W) {
+    await flushPromises()
+    await w.get('[data-testid="dry-run-record-77"]').trigger('click')
+  }
+
+  it('asks for the plain inputs the start node declares, picking messages and participants from the sample event', async () => {
+    const w = mountSub()
+    await flushPromises()
+    expect(w.get('[data-testid="dry-run-sub"]').text()).toBe('广告检测')
+    expect(w.findAll('[data-testid="dry-run-inputs"] label').map((l) => l.attributes('data-testid'))).toEqual(INPUTS.map((i) => `dry-run-input-${i.id}`))
+    expect(options(w, 'i_target', 'ref')).toEqual(['', 'evt.message', 'evt.reply_message'])
+    expect(options(w, 'i_who', 'ref')).toEqual(['', 'evt.sender', 'evt.reply_sender'])
+    expect(options(w, 'i_strict', 'const')).toEqual(['', 'true', 'false'])
+    expect(field(w, 'i_word', 'const').element.tagName).toBe('INPUT')
+    expect(field(w, 'i_max', 'const').element.tagName).toBe('INPUT')
+    expect(w.find('[data-testid="dry-run-input-i_word-ref"]').exists()).toBe(false)
+    expect(w.find('[data-testid="dry-run-input-i_target-const"]').exists()).toBe(false)
+  })
+
+  it('runs with the inputs by ID, references for messages and participants and constants for the rest, leaving out optional ones not filled', async () => {
+    const w = mountSub()
+    await pickRecord(w)
+    await field(w, 'i_target', 'ref').setValue('evt.reply_message')
+    await field(w, 'i_max', 'const').setValue(' 5 ')
+    await field(w, 'i_strict', 'const').setValue('false')
+    await w.get('[data-testid="dry-run-submit"]').trigger('click')
+    expect(w.emitted('run')).toStrictEqual([[{ record_id: 77 }, [], undefined, { i_target: { ref: 'evt.reply_message' }, i_max: { const: 5 }, i_strict: { const: false } }]])
+
+    await field(w, 'i_who', 'ref').setValue('evt.sender')
+    await field(w, 'i_word', 'const').setValue(' 多 字 ')
+    await field(w, 'i_strict', 'const').setValue('true')
+    await w.get('[data-testid="dry-run-submit"]').trigger('click')
+    expect(w.emitted('run')![1][3]).toStrictEqual({ i_target: { ref: 'evt.reply_message' }, i_who: { ref: 'evt.sender' }, i_word: { const: ' 多 字 ' }, i_max: { const: 5 }, i_strict: { const: true } })
+  })
+
+  it('does not run while a required input is empty, and says so under it', async () => {
+    const w = mountSub()
+    await pickRecord(w)
+    await field(w, 'i_max', 'const').setValue('5')
+    await w.get('[data-testid="dry-run-submit"]').trigger('click')
+    expect(w.emitted('run')).toBeUndefined()
+    expect(w.get('[data-testid="dry-run-input-i_target-error"]').text()).toBe(t('blueprintEditor.dryRun.field.required'))
+    expect(field(w, 'i_target', 'ref').attributes('aria-invalid')).toBe('true')
+    expect(w.find('[data-testid="dry-run-input-i_who-error"]').exists()).toBe(false)
+  })
+
+  it('does not run with a number input that is not a number', async () => {
+    const w = mountSub()
+    await pickRecord(w)
+    await field(w, 'i_target', 'ref').setValue('evt.message')
+    await field(w, 'i_max', 'const').setValue('five')
+    await w.get('[data-testid="dry-run-submit"]').trigger('click')
+    expect(w.emitted('run')).toBeUndefined()
+    expect(w.get('[data-testid="dry-run-input-i_max-error"]').text()).toBe(t('blueprintEditor.dryRun.field.invalid'))
+  })
+
+  it('checks the inputs on the filled in sample too', async () => {
+    const w = mountSub()
+    await flushPromises()
+    await w.get('[data-testid="dry-run-tab-form"]').trigger('click')
+    await w.get('[data-testid="form-sender-name"]').setValue('张三')
+    await w.get('[data-testid="dry-run-submit"]').trigger('click')
+    expect(w.emitted('run')).toBeUndefined()
+    expect(w.get('[data-testid="dry-run-input-i_target-error"]').text()).toBe(t('blueprintEditor.dryRun.field.required'))
+
+    await field(w, 'i_target', 'ref').setValue('evt.message')
+    await field(w, 'i_max', 'const').setValue('0')
+    await w.get('[data-testid="dry-run-submit"]').trigger('click')
+    expect(w.emitted('run')).toStrictEqual([
+      [{ form: { event: 'message', message: { text: '' }, sender: { name: '张三' } } }, [], undefined, { i_target: { ref: 'evt.message' }, i_max: { const: 0 } }],
+    ])
+  })
+
+  it('puts what the server refused about an input under that input, staying on the list it picked from', async () => {
+    const w = mountSub()
+    await flushPromises()
+    await w.setProps({ fieldErrors: [{ location: 'body.inputs/i_target', message: 'ref_unknown' }] })
+    await flushPromises()
+    expect(w.get('[data-testid="dry-run-input-i_target-error"]').text()).toBe(t('blueprintEditor.dryRun.field.ref_unknown'))
+    expect(w.find('[data-testid="dry-run-input-i_max-error"]').exists()).toBe(false)
+    expect(w.get('[data-testid="dry-run-tab-records"]').attributes('aria-selected')).toBe('true')
+  })
+
+  it('says the sub blueprint has no plain inputs and runs without any', async () => {
+    const w = mountSub({ plainInputs: null })
+    await pickRecord(w)
+    expect(w.get('[data-testid="dry-run-inputs"]').text()).toContain(t('blueprintEditor.dryRun.inputs.none'))
+    await w.get('[data-testid="dry-run-submit"]').trigger('click')
+    expect(w.emitted('run')).toStrictEqual([[{ record_id: 77 }, [], undefined, {}]])
+  })
+
+  it('offers no temporary traces for a sub blueprint that was never committed', async () => {
+    const w = mountSub({ blueprintId: 0 })
+    await flushPromises()
+    expect(w.findAll('[role="tab"]').map((b) => b.attributes('data-tab'))).toEqual(['records', 'form'])
+    expect(api.listBlueprintTraces).not.toHaveBeenCalled()
+  })
+
+  it('has no input form on the main blueprint and runs without inputs', async () => {
+    const w = mountDialog('message')
+    await flushPromises()
+    expect(w.find('[data-testid="dry-run-inputs"]').exists()).toBe(false)
+    expect(w.find('[data-testid="dry-run-sub"]').exists()).toBe(false)
+    await w.get('[data-testid="dry-run-record-77"]').trigger('click')
+    await w.get('[data-testid="dry-run-submit"]').trigger('click')
+    expect(w.emitted('run')![0]).toHaveLength(3)
+    expect(w.emitted('run')![0]).toStrictEqual([{ record_id: 77 }, [], undefined])
   })
 })

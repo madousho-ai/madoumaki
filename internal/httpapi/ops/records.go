@@ -46,6 +46,8 @@ type ListExecutionRecordsInput struct {
 	Label           []string  `query:"label,explode" maxItems:"10" doc:"Only records with any of these labels"`
 	Since           time.Time `query:"since" doc:"Only records created at or after this time"`
 	Until           time.Time `query:"until" doc:"Only records created at or before this time"`
+	Through         int64     `query:"through_blueprint" minimum:"1" doc:"Only records whose execution entered this sub blueprint (blueprint ID)"`
+	RecordedIn      int64     `query:"recorded_in_blueprint" minimum:"1" doc:"Only records whose execution passed a record node in this sub blueprint (blueprint ID)"`
 	PageNumberInput           //nolint:embeddedstructfieldcheck // field order sets the OpenAPI parameter order
 }
 
@@ -97,6 +99,7 @@ func recordFilter(in *ListExecutionRecordsInput) store.RecordFilter {
 	var f store.RecordFilter
 	f.Event = in.Event
 	f.Labels = in.Label
+	f.ThroughBlueprint, f.RecordedInBlueprint = in.Through, in.RecordedIn
 	if !in.Since.IsZero() {
 		f.Since = &in.Since
 	}

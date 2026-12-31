@@ -17,6 +17,9 @@ import { newBlueprintKey, newMainGraph, storageKey, useWorkspaceStore, type Work
 
 const api = vi.hoisted(() => ({ listBlueprints: vi.fn(), getBlueprintCommit: vi.fn(), getBlueprintOptions: vi.fn() }))
 vi.mock('../api/gen/sdk.gen', () => api)
+// H15 的下载走 download.ts 的 saveJson；替掉它，只看交给它的内容
+const download = vi.hoisted(() => ({ saveJson: vi.fn() }))
+vi.mock('./download', async (orig) => ({ ...(await orig<typeof import('./download')>()), saveJson: download.saveJson }))
 
 // 结构版本是唯一允许不手写的期望值（tasks.md 约定）
 const SCHEMA = STATIC.blueprint_options.schema_version
@@ -179,6 +182,7 @@ function nodeInputs(ws: Ws, key: string, id: string): unknown {
 beforeEach(() => {
   setActivePinia(createPinia())
   localStorage.clear()
+  download.saveJson.mockReset()
   api.listBlueprints.mockReset()
   api.getBlueprintCommit.mockReset()
   api.getBlueprintCommit.mockImplementation(({ path }: { path: { commit_id: number } }) =>
@@ -786,5 +790,239 @@ describe('H16: call node inputs follow the start node in the workspace (T083)', 
     const table = portTable(STATIC.blueprint_options)
     expect(portNames(kindPorts(table, 'start'))).toEqual({ inputs: [], outputs: ['out'] })
     expect(portNames(kindPorts(table, 'call_blueprint'))).toEqual({ inputs: ['in'], outputs: ['out', 'failed'] })
+  })
+})
+
+// ---- T102（US4）：持久化、标签页同步、基础已清理、按蓝图分开的撤销记录 ----
+
+// 另一个标签页写同一份 localStorage，再把浏览器会发给本页的 storage 事件交给 store
+async function otherTab(ws: Ws, key: string, value: unknown) {
+  const oldValue = localStorage.getItem(key)
+  if (value === null) localStorage.removeItem(key)
+  else localStorage.setItem(key, JSON.stringify(value))
+  await ws.onStorage({ key, oldValue, newValue: localStorage.getItem(key) })
+}
+
+const AD_V2 = { name: '广告检测 v2', folder: 'f1', graph: AD_GRAPH }
+const HEAD41 = { v: 1, base: 41, folders: null, deleted: [], conflicts: [] }
+
+describe('H15: the browser storage is full (T102)', () => {
+  it('keeps the changes in memory, says so, and still hands the whole workspace to the download', async () => {
+    const ws = await loaded()
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError')
+    })
+    ws.setBlueprint('k3f9a2', { name: '广告检测 v2' })
+    ws.remove('k77xq1')
+    expect(ws.persistFailed).toBe(true)
+    expect(ws.changedKeys).toEqual(['k3f9a2', 'k77xq1'])
+    ws.downloadChanges()
+    expect(download.saveJson).toHaveBeenCalledTimes(1)
+    expect(download.saveJson.mock.calls[0][1]).toEqual({ base: 41, blueprints: { 'k3f9a2': AD_V2 }, deleted: ['k77xq1'], folders: { f1: '反垃圾' } })
+  })
+
+  it('stays marked while every write keeps failing', async () => {
+    const ws = await loaded()
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError')
+    })
+    ws.setBlueprint('k3f9a2', { name: '广告检测 v2' })
+    ws.setBlueprint('k3f9a2', { name: '广告检测 v3' })
+    ws.setFolders({ f1: '反垃圾', f2: '欢迎' })
+    expect(ws.persistFailed).toBe(true)
+    expect(ws.view.k3f9a2.name).toBe('广告检测 v3')
+  })
+})
+
+describe('SC-009: changes come back after a reload (T102)', () => {
+  it('brings back a never committed sub blueprint, a deletion, a description and a bundle source', async () => {
+    const first = await loaded()
+    const key = first.createSub('欢迎词', 'f1')
+    first.setBlueprint(key, { description: '新人进群时打招呼', bundle: { id: 'bdl1', key: 'kwel001' } })
+    first.remove('k77xq1')
+    const want = first.view[key]
+    setActivePinia(createPinia())
+    const ws = await loaded()
+    expect(ws.base).toBe(41)
+    expect(ws.view[key]).toEqual(want)
+    expect(ws.view[key]).toEqual({ ...want, name: '欢迎词', folder: 'f1', description: '新人进群时打招呼', bundle: { id: 'bdl1', key: 'kwel001' } })
+    expect(ws.deleted).toEqual(['k77xq1'])
+    expect(Object.keys(ws.view).sort()).toEqual([key, 'k3f9a2', 'main'].sort())
+    expect(ws.changedKeys.sort()).toEqual([key, 'k77xq1'].sort())
+  })
+
+  it('brings back changes of a group that never committed', async () => {
+    const first = await loaded(list(undefined))
+    first.setBlueprint('main', { name: '主蓝图2' })
+    setActivePinia(createPinia())
+    const ws = await loaded(list(undefined))
+    expect(ws.base).toBeNull()
+    expect(ws.view.main.name).toBe('主蓝图2')
+    expect(ws.changedKeys).toEqual(['main'])
+  })
+})
+
+describe('storage events from another tab (T102)', () => {
+  it('takes in a change of a blueprint this tab has not changed, without a notice', async () => {
+    const ws = await loaded()
+    await otherTab(ws, HEAD_KEY, HEAD41)
+    await otherTab(ws, `${HEAD_KEY}.k3f9a2`, AD_V2)
+    expect(ws.view.k3f9a2).toEqual(AD_V2)
+    expect(ws.changedKeys).toEqual(['k3f9a2'])
+    expect(ws.overwritten).toEqual([])
+  })
+
+  it('lets the later write win when both tabs changed the same blueprint, and says which one', async () => {
+    const ws = await loaded()
+    ws.setBlueprint('k3f9a2', { name: '这一页改的' })
+    await otherTab(ws, `${HEAD_KEY}.k3f9a2`, { ...AD_V2, name: '另一页改的' })
+    expect(ws.view.k3f9a2.name).toBe('另一页改的')
+    expect(ws.overwritten).toEqual(['k3f9a2'])
+    // 不能把本页的旧值写回去，否则另一页又被盖掉
+    expect((stored()[`${HEAD_KEY}.k3f9a2`] as WorkspaceBlueprint).name).toBe('另一页改的')
+  })
+
+  it('keeps a sub blueprint another tab created when this tab saves next', async () => {
+    const ws = await loaded()
+    const made = { name: '另一页新建的', folder: null, graph: REPLY_GRAPH }
+    await otherTab(ws, HEAD_KEY, HEAD41)
+    await otherTab(ws, `${HEAD_KEY}.kzzzzzzz`, made)
+    expect(ws.view.kzzzzzzz).toEqual(made)
+    ws.setBlueprint('main', { name: '主蓝图2' })
+    expect(stored()[`${HEAD_KEY}.kzzzzzzz`]).toEqual(made)
+    expect(Object.keys(stored()).sort()).toEqual([HEAD_KEY, `${HEAD_KEY}.kzzzzzzz`, `${HEAD_KEY}.main`])
+  })
+
+  it('takes in a deletion and a folder change made in another tab', async () => {
+    const ws = await loaded()
+    await otherTab(ws, HEAD_KEY, { v: 1, base: 41, folders: { f1: '反垃圾', f2: '欢迎' }, deleted: ['k77xq1'], conflicts: [] })
+    expect(ws.deleted).toEqual(['k77xq1'])
+    expect(Object.keys(ws.view)).toEqual(['main', 'k3f9a2'])
+    expect(ws.folders).toEqual({ f1: '反垃圾', f2: '欢迎' })
+  })
+
+  it('drops the change another tab discarded and says this tab lost it', async () => {
+    store({ [HEAD_KEY]: HEAD41, [`${HEAD_KEY}.k3f9a2`]: AD_V2 })
+    const ws = await loaded()
+    await otherTab(ws, `${HEAD_KEY}.k3f9a2`, null)
+    await otherTab(ws, HEAD_KEY, null)
+    expect(ws.view.k3f9a2).toEqual({ name: '广告检测', folder: 'f1', graph: AD_GRAPH })
+    expect(ws.dirty).toBe(false)
+    expect(ws.overwritten).toEqual(['k3f9a2'])
+  })
+
+  it('loads the new base again when another tab moved the workspace to another commit', async () => {
+    const ws = await loaded()
+    const changed = { name: '广告检测3', folder: 'f2', graph: AD_GRAPH }
+    localStorage.setItem(`${HEAD_KEY}.k3f9a2`, JSON.stringify(changed))
+    await otherTab(ws, HEAD_KEY, { v: 1, base: 42, folders: null, deleted: [], conflicts: [] })
+    expect(api.getBlueprintCommit).toHaveBeenLastCalledWith({ path: { group_id: 12, commit_id: 42 } })
+    expect(ws.base).toBe(42)
+    expect(ws.committed.k3f9a2).toEqual({ name: '广告检测2', folder: 'f2', graph: AD_GRAPH })
+    expect(Object.keys(ws.view)).toEqual(['main', 'k3f9a2'])
+    expect(ws.view.k3f9a2).toEqual(changed)
+    expect(ws.status).toBe('ready')
+  })
+
+  it('reloads from the server when another tab cleared the workspace, so a commit made there shows up', async () => {
+    store({ [HEAD_KEY]: HEAD41, [`${HEAD_KEY}.k3f9a2`]: AD_V2 })
+    const ws = await loaded()
+    serveList(list(REF42))
+    localStorage.removeItem(`${HEAD_KEY}.k3f9a2`)
+    await otherTab(ws, HEAD_KEY, null)
+    expect(ws.base).toBe(42)
+    expect(ws.head).toEqual(REF42)
+    expect(ws.dirty).toBe(false)
+    expect(ws.view.k3f9a2).toEqual({ name: '广告检测2', folder: 'f2', graph: AD_GRAPH })
+  })
+
+  it('ignores keys of other users, other groups and other settings', async () => {
+    const ws = await loaded()
+    api.listBlueprints.mockClear()
+    api.getBlueprintCommit.mockClear()
+    await otherTab(ws, 'rg.ws.8.12.k3f9a2', AD_V2)
+    await otherTab(ws, 'rg.ws.7.123', { v: 1, base: 9, folders: null, deleted: ['k3f9a2'], conflicts: [] })
+    await otherTab(ws, 'rg.ws.7.123.k3f9a2', AD_V2)
+    await otherTab(ws, 'rg.locale', 'en')
+    expect(ws.dirty).toBe(false)
+    expect(ws.view.k3f9a2.name).toBe('广告检测')
+    expect(ws.overwritten).toEqual([])
+    expect(api.listBlueprints).not.toHaveBeenCalled()
+    expect(api.getBlueprintCommit).not.toHaveBeenCalled()
+  })
+})
+
+describe('410 base_gone: the base commit was cleaned up (T102)', () => {
+  const STORED = {
+    [HEAD_KEY]: { v: 1, base: 39, folders: null, deleted: ['k77xq1'], conflicts: [] },
+    [`${HEAD_KEY}.k3f9a2`]: AD_V2,
+  }
+
+  it.each([404, 410])('keeps the stored changes for download when the stored base answers %i', async (status) => {
+    store(STORED)
+    api.getBlueprintCommit.mockImplementation(({ path }: { path: { commit_id: number } }) =>
+      Promise.resolve(path.commit_id === 39 ? failure(status) : reply(structuredClone(COMMITS[path.commit_id]))),
+    )
+    const ws = await loaded()
+    expect(ws.status).toBe('base_gone')
+    expect(ws.base).toBe(39)
+    expect(ws.blueprints).toEqual({ k3f9a2: AD_V2 })
+    expect(ws.deleted).toEqual(['k77xq1'])
+    expect(stored()).toEqual(STORED)
+    ws.downloadChanges()
+    expect(download.saveJson.mock.calls.at(-1)![1]).toEqual({ base: 39, blueprints: { k3f9a2: AD_V2 }, deleted: ['k77xq1'], folders: {} })
+  })
+
+  it('can only be left by dropping the changes onto the server head', async () => {
+    store(STORED)
+    const ws = await loaded()
+    expect(ws.status).toBe('base_gone')
+    await ws.adoptCommit()
+    expect(ws.status).toBe('ready')
+    expect(ws.base).toBe(41)
+    expect(ws.dirty).toBe(false)
+    expect(stored()).toEqual({})
+  })
+})
+
+describe('undo history by blueprint (T102)', () => {
+  it('keeps a separate history per blueprint, the same one each time it is asked for', async () => {
+    const ws = await loaded()
+    ws.history('main').reset('m0')
+    ws.history('main').record('m1', null)
+    ws.history('k3f9a2').reset('a0')
+    expect(ws.history('main')).toBe(ws.history('main'))
+    expect(ws.history('k3f9a2').canUndo).toBe(false)
+    expect(ws.history('main').canUndo).toBe(true)
+    expect(ws.history('main').undo()).toBe('m0')
+  })
+
+  it('clears every history when the base moves', async () => {
+    const ws = await loaded()
+    ws.history('main').reset('m0')
+    ws.history('main').record('m1', null)
+    ws.history('k3f9a2').reset('a0')
+    ws.history('k3f9a2').record('a1', null)
+    await ws.adoptCommit(REF42)
+    expect([ws.history('main').canUndo, ws.history('k3f9a2').canUndo]).toEqual([false, false])
+    expect([ws.history('main').present, ws.history('k3f9a2').present]).toEqual(['', ''])
+  })
+
+  it('keeps the histories through changes that leave the base alone', async () => {
+    const ws = await loaded()
+    ws.history('main').reset('m0')
+    ws.history('main').record('m1', null)
+    ws.setBlueprint('k3f9a2', { name: '广告检测 v2' })
+    ws.discard('k3f9a2')
+    expect(ws.history('main').undo()).toBe('m0')
+  })
+
+  it('starts empty for another group', async () => {
+    const ws = await loaded()
+    ws.history('main').reset('m0')
+    ws.history('main').record('m1', null)
+    serveList(list(undefined))
+    await ws.load(13, USER)
+    expect(ws.history('main').canUndo).toBe(false)
   })
 })

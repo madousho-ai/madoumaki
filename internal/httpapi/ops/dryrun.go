@@ -9,6 +9,7 @@ import (
 
 	"github.com/madousho-ai/madoumaki/internal/authz"
 	"github.com/madousho-ai/madoumaki/internal/dryrun"
+	"github.com/madousho-ai/madoumaki/internal/nodes"
 	"github.com/madousho-ai/madoumaki/internal/records"
 )
 
@@ -72,10 +73,11 @@ type DryRunInput struct {
 	Body    struct {
 		WorkspaceBody
 
-		Target string       `json:"target" doc:"Key of the blueprint to run; only main for now"`
-		Sample DryRunSample `json:"sample" minProperties:"1" maxProperties:"1" doc:"Exactly one of record_id, trace_id, form"`
-		Images [][]byte     `json:"images,omitempty" maxItems:"4" doc:"Base64 images, each at most 4 MiB decoded; only with a hand-filled message"`
-		RunAt  *int64       `json:"run_at,omitempty" minimum:"1" doc:"Unix seconds for run.at; defaults to the sample's original start time, or now for a hand-filled sample"`
+		Target string                 `json:"target" doc:"Key of the blueprint to run: main walks the whole path, a sub blueprint runs alone from its start node"`
+		Inputs map[string]nodes.Input `json:"inputs,omitempty" doc:"Only with a sub blueprint target: its plain inputs by ID, as on a call node; a message or participant is {ref} to an evt property, text, number and bool are {const}"`
+		Sample DryRunSample           `json:"sample" minProperties:"1" maxProperties:"1" doc:"Exactly one of record_id, trace_id, form"`
+		Images [][]byte               `json:"images,omitempty" maxItems:"4" doc:"Base64 images, each at most 4 MiB decoded; only with a hand-filled message"`
+		RunAt  *int64                 `json:"run_at,omitempty" minimum:"1" doc:"Unix seconds for run.at; defaults to the sample's original start time, or now for a hand-filled sample"`
 	}
 }
 
@@ -100,7 +102,7 @@ func RegisterDryRun(api huma.API, svc *dryrun.Service) {
 			ctx, cancel := context.WithTimeout(ctx, dryRunTimeout)
 			defer cancel()
 			tr, err := svc.Run(ctx, grantedGroupID(ctx, in.GroupID), dryrun.Request{
-				Workspace: in.Body.toBlueprint(), Target: in.Body.Target, Sample: dryRunSample(in.Body.Sample, in.Body.RunAt),
+				Workspace: in.Body.toBlueprint(), Target: in.Body.Target, Inputs: in.Body.Inputs, Sample: dryRunSample(in.Body.Sample, in.Body.RunAt),
 			}, in.Body.Images)
 			if err != nil {
 				return nil, mapErr(err)

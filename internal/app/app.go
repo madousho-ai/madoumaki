@@ -311,7 +311,7 @@ func Run(ctx context.Context, cfg *config.Config, roles []string, opts ...Option
 	}
 	tune(o.TuneLLMUpstreams, &copts)
 	chs := llmupstreams.New(copts)
-	bopts := blueprint.Options{DB: db, LLMUpstreams: chs, Grants: grs, Log: log}
+	bopts := blueprint.Options{DB: db, LLMUpstreams: chs, Grants: grs, ClearTraces: recs.ClearTraces, Log: log}
 	tune(o.TuneBlueprint, &bopts)
 	bps := blueprint.New(bopts)
 	usage.u = bps
@@ -323,9 +323,6 @@ func Run(ctx context.Context, cfg *config.Config, roles []string, opts ...Option
 	retopts := retention.Options{DB: db, KV: kv.NewStore(rdb), Log: log, AfterLeft: cfg.Groups.RetentionAfterLeft, GroupKV: gkv,
 		GC: func(ctx context.Context, groupID int64) error {
 			_, err := bps.RunGC(ctx, groupID)
-			if errors.Is(err, blueprint.ErrNotImplemented) {
-				return nil
-			}
 			return err
 		},
 		DayBefore: func(now time.Time, days int) time.Time {

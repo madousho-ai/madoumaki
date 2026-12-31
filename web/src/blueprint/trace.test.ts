@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import type { Graph, Step } from '../api/gen/types.gen'
+import type { Graph, InputGot, Step, StepError, StepInput } from '../api/gen/types.gen'
 import { OPTIONS } from '../testing/ports.fixture'
-import { sourceStep, v4Trace } from '../testing/trace.fixture'
+import { callStep, MAIN_BLUEPRINT, sourceStep, startStep, step, SUB_BLUEPRINT, subFrame, v4Trace } from '../testing/trace.fixture'
 import { portNames, portTable } from './ports'
-import { portLabel, switchView, tracePorts } from './trace'
+import { caughtCall, childFrame, failedAt, failedStep, filledShown, findFrame, gotShown, MAIN_FRAME, portLabel, switchView, traceFrames, tracePorts, walkTrace } from './trace'
 
 const table = portTable(OPTIONS)
 
@@ -119,5 +119,188 @@ describe('tracePorts', () => {
     const ports = tracePorts(table, g, v4Trace({ steps: [sourceStep(), switchStep({ port: 'bran', branch: 'bran' })] }))
     expect(ports.get('sw')!.outputs.map((p) => p.name)).toEqual(['b1', 'b2', 'else', 'bold', 'bran'])
     expect(ports.get('sw2')!.outputs.map((p) => p.name)).toEqual(['b9', 'else'])
+  })
+})
+
+const ERR: StepError = { category: 'upstream', reason: 'invalid_key' }
+const OTHER_SUB = { id: 11, key: 'kwel001', name: '欢迎', version: 2 }
+
+function nestedSteps(): Step[] {
+  return [
+    sourceStep(),
+    callStep('c1', { end: 'returned', frame: subFrame([startStep(), step('x1', 'condition', { port: 'yes' }), step('x2', 'add_labels')]) }),
+    step('a1', 'add_labels'),
+    callStep('c2', { end: 'returned', frame: { blueprint: { ...OTHER_SUB }, steps: [startStep(), step('y1', 'record_sink')] } }),
+  ]
+}
+
+describe('walkTrace', () => {
+  it('visits a call step, then every step of the frame it called, then the rest of the outer frame, like records.Walk', () => {
+    const seen: string[] = []
+    walkTrace(v4Trace({ steps: nestedSteps() }), (f, s, i) => seen.push(`${f.id}:${f.frame.blueprint.key}:${s.node_id}@${i}`))
+    expect(seen).toEqual([
+      'main:main:message@0',
+      'main:main:c1@1',
+      'main/1:k3f9a2:start@0',
+      'main/1:k3f9a2:x1@1',
+      'main/1:k3f9a2:x2@2',
+      'main:main:a1@2',
+      'main:main:c2@3',
+      'main/3:kwel001:start@0',
+      'main/3:kwel001:y1@1',
+    ])
+  })
+
+  it('does not go into a call step that has no frame', () => {
+    const seen: string[] = []
+    walkTrace(v4Trace({ steps: [sourceStep(), callStep('c1', { end: 'bypassed' }), step('a1', 'add_labels')] }), (f, s) => seen.push(`${f.id}:${s.node_id}`))
+    expect(seen).toEqual(['main:message', 'main:c1', 'main:a1'])
+  })
+
+  it('visits nothing when the main frame has no steps', () => {
+    const seen: string[] = []
+    walkTrace(v4Trace({ main: { steps: null } }), (_f, s) => seen.push(s.node_id))
+    expect(seen).toEqual([])
+  })
+})
+
+describe('frames', () => {
+  it('names the main frame main and a called frame by the frame it was called from and the index of the call step', () => {
+    expect(MAIN_FRAME).toBe('main')
+    expect(childFrame('main', 2)).toBe('main/2')
+    expect(childFrame('main/2', 0)).toBe('main/2/0')
+  })
+
+  it('lists the main frame first, then each called frame in walk order, with the step that called it and its depth', () => {
+    const t = v4Trace({ steps: nestedSteps() })
+    const frames = traceFrames(t)
+    expect(frames.map((f) => [f.id, f.frame.blueprint.key, f.depth, f.call && [f.call.frame, f.call.index, f.call.step.node_id]])).toEqual([
+      ['main', 'main', 0, null],
+      ['main/1', 'k3f9a2', 1, ['main', 1, 'c1']],
+      ['main/3', 'kwel001', 1, ['main', 3, 'c2']],
+    ])
+  })
+
+  it('keeps the outer frame ID in front of a frame called from inside a sub blueprint', () => {
+    const inner = subFrame([startStep(), callStep('cc', { end: 'returned', frame: { blueprint: { ...OTHER_SUB }, steps: [startStep()] } })])
+    const t = v4Trace({ steps: [sourceStep(), step('a1', 'add_labels'), callStep('c1', { end: 'returned', frame: inner })] })
+    expect(traceFrames(t).map((f) => f.id)).toEqual(['main', 'main/2', 'main/2/1'])
+    expect(findFrame(t, 'main/2/1')?.frame.blueprint.key).toBe('kwel001')
+    expect(findFrame(t, 'main/2/1')?.call?.frame).toBe('main/2')
+  })
+
+  it('finds a frame by its ID and nothing for a step that called no frame or an index that does not exist', () => {
+    const t = v4Trace({ steps: nestedSteps() })
+    expect(findFrame(t, 'main')?.frame).toBe(t.main)
+    expect(findFrame(t, 'main/3')?.frame.blueprint.key).toBe('kwel001')
+    expect(findFrame(t, 'main/2')).toBeNull()
+    expect(findFrame(t, 'main/9')).toBeNull()
+    expect(findFrame(t, '')).toBeNull()
+  })
+})
+
+describe('caughtCall', () => {
+  const caught = [callStep('c1', { end: 'failed', frame: subFrame([startStep()]) }, { port: 'failed' }), step('a1', 'add_labels')]
+
+  it('is a call step on the failed output with more steps after it in its frame', () => {
+    expect(caughtCall(caught, 0)).toBe(true)
+  })
+
+  it('is not caught when the failed output was the last step, the call took out, or the step is not a call', () => {
+    expect(caughtCall([caught[0]], 0)).toBe(false)
+    expect(caughtCall([callStep('c1', { end: 'returned' }), step('a1', 'add_labels')], 0)).toBe(false)
+    expect(caughtCall([step('q1', 'condition', { port: 'failed' }), step('a1', 'add_labels')], 0)).toBe(false)
+    expect(caughtCall(caught, 1)).toBe(false)
+    expect(caughtCall(caught, 5)).toBe(false)
+  })
+})
+
+describe('failedAt', () => {
+  const failing = (id: string, over: Partial<Step> = {}) => step(id, 'decision', { name: id.toUpperCase(), status: 'failed', port: null, error: ERR, ...over })
+
+  it('is null when nothing failed', () => {
+    expect(failedAt(v4Trace({ steps: nestedSteps() }))).toBeNull()
+    expect(failedStep(v4Trace({ steps: nestedSteps() }))).toBeUndefined()
+  })
+
+  it('names a failed step of the main blueprint in the main frame', () => {
+    const k1 = failing('k1')
+    expect(failedAt(v4Trace({ steps: [sourceStep(), k1] }))).toEqual({ frame: 'main', blueprint: MAIN_BLUEPRINT, step: k1 })
+  })
+
+  it('does not count a failure the failed output of the call caught', () => {
+    const t = v4Trace({
+      steps: [sourceStep(), callStep('c1', { end: 'failed', frame: subFrame([startStep(), failing('k9')]) }, { port: 'failed' }), step('a1', 'add_labels')],
+    })
+    expect(failedAt(t)).toBeNull()
+  })
+
+  it('names the failed step inside the sub blueprint when the failed output was not connected', () => {
+    const k9 = failing('k9')
+    const t = v4Trace({ outcome: 'failed', steps: [sourceStep(), callStep('c1', { end: 'failed', frame: subFrame([startStep(), k9]) }, { port: 'failed' })] })
+    expect(failedAt(t)).toEqual({ frame: 'main/1', blueprint: SUB_BLUEPRINT, step: k9 })
+  })
+
+  it('names the innermost step on an abort, not the call step that failed with it', () => {
+    const k9 = failing('k9', { error: { category: 'timeout', reason: 'deadline' } })
+    const call = callStep('c1', { end: 'aborted', frame: subFrame([startStep(), k9]) }, { status: 'failed', port: null, error: { category: 'timeout', reason: 'deadline' } })
+    expect(failedAt(v4Trace({ outcome: 'aborted', steps: [sourceStep(), call] }))).toEqual({ frame: 'main/1', blueprint: SUB_BLUEPRINT, step: k9 })
+  })
+
+  it('takes the last failed step of a frame', () => {
+    const k1 = failing('k1')
+    const k2 = failing('k2')
+    expect(failedAt(v4Trace({ steps: [sourceStep(), k1, k2] }))?.step).toBe(k2)
+  })
+
+  it('takes a later uncaught failure over an earlier caught one', () => {
+    const k8 = failing('k8')
+    const t = v4Trace({
+      steps: [
+        sourceStep(),
+        callStep('c1', { end: 'failed', frame: subFrame([startStep(), failing('k9')]) }, { port: 'failed' }),
+        step('a1', 'add_labels'),
+        callStep('c3', { end: 'failed', frame: { blueprint: { ...OTHER_SUB }, steps: [startStep(), k8] } }, { port: 'failed' }),
+      ],
+    })
+    expect(failedAt(t)).toEqual({ frame: 'main/3', blueprint: OTHER_SUB, step: k8 })
+  })
+
+  it('names the call step itself when it failed before entering a frame', () => {
+    const call = callStep('c1', { end: 'failed' }, { status: 'failed', port: null, error: { category: 'nil_input', reason: 'evt.reply_message' } })
+    expect(failedAt(v4Trace({ steps: [sourceStep(), call] }))).toEqual({ frame: 'main', blueprint: MAIN_BLUEPRINT, step: call })
+  })
+
+  it('does not count a failed step without an error', () => {
+    expect(failedAt(v4Trace({ steps: [sourceStep(), failing('k1', { error: undefined })] }))).toBeNull()
+  })
+})
+
+describe('gotShown', () => {
+  it.each([
+    [null, { kind: 'none', text: '' }],
+    [{}, { kind: 'none', text: '' }],
+    [{ nil: true }, { kind: 'nil', text: '' }],
+    [{ nil: true, snapshot: 'reply_message' }, { kind: 'nilAt', text: 'reply_message' }],
+    [{ snapshot: 'message' }, { kind: 'snapshot', text: 'message' }],
+    [{ value: 3 }, { kind: 'value', text: '3' }],
+    [{ value: 'a b' }, { kind: 'value', text: '"a b"' }],
+    [{ value: false }, { kind: 'value', text: 'false' }],
+    [{ value: '' }, { kind: 'value', text: '""' }],
+  ] as [InputGot | null, ReturnType<typeof gotShown>][])('shows %j as %j', (got, want) => {
+    expect(gotShown(got)).toEqual(want)
+  })
+})
+
+describe('filledShown', () => {
+  it.each([
+    [{ ref: 'evt.reply_message' }, { kind: 'ref', text: 'evt.reply_message' }],
+    [{ const: 0 }, { kind: 'const', text: '0' }],
+    [{ const: false }, { kind: 'const', text: 'false' }],
+    [{ const: '' }, { kind: 'const', text: '""' }],
+    [{ const: '多 字' }, { kind: 'const', text: '"多 字"' }],
+    [{}, { kind: 'none', text: '' }],
+  ] as [Pick<StepInput, 'ref' | 'const'>, ReturnType<typeof filledShown>][])('shows %j as %j', (input, want) => {
+    expect(filledShown(input)).toEqual(want)
   })
 })

@@ -3,7 +3,6 @@ package ops
 import (
 	"context"
 	"net/http"
-	"slices"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -25,15 +24,17 @@ type BlueprintSettings struct {
 }
 
 type AllBlueprintGCPreview struct {
-	Groups   int `json:"groups"`
+	Groups   int `json:"groups" doc:"Groups with something to delete"`
+	Commits  int `json:"commits"`
 	Versions int `json:"versions"`
 }
 
 type GroupGCResult struct {
-	GroupID int64   `json:"group_id"`
-	Title   string  `json:"title"`
-	Deleted int     `json:"deleted"`
-	Error   *string `json:"error" nullable:"true" enum:"internal"`
+	GroupID  int64   `json:"group_id"`
+	Title    string  `json:"title"`
+	Commits  int     `json:"commits"`
+	Versions int     `json:"versions"`
+	Error    *string `json:"error" nullable:"true" enum:"internal"`
 }
 
 type AllBlueprintGCRun struct {
@@ -74,13 +75,6 @@ func groupLimits(l blueprint.GroupLimits) GroupLimitsBody {
 		Blueprints:        GroupLimit{Count: l.Blueprints.Count, Limit: l.Blueprints.Limit, Custom: l.Blueprints.Custom},
 		GroupLLMUpstreams: GroupLimit{Count: l.LLMUpstreams.Count, Limit: l.LLMUpstreams.Limit, Custom: l.LLMUpstreams.Custom},
 	}
-}
-
-// notImplementable documents the 501 of an operation whose service still
-// returns blueprint.ErrNotImplemented.
-func notImplementable(o huma.Operation) huma.Operation {
-	o.Errors = append(slices.Clone(o.Errors), http.StatusNotImplemented)
-	return o
 }
 
 func RegisterRootBlueprints(api huma.API, bps *blueprint.Service, grp *groups.Service, bot BotStatus) {
@@ -126,16 +120,16 @@ func RegisterRootBlueprints(api huma.API, bps *blueprint.Service, grp *groups.Se
 			return &BlueprintSettingsOutput{Body: in.Body}, nil
 		})
 
-	huma.Register(api, notImplementable(op("previewAllBlueprintGC", http.MethodGet, "/api/root/blueprint-gc", "Count old blueprint versions that can be deleted in every group", authz.ActionInstanceBlueprints)),
+	huma.Register(api, op("previewAllBlueprintGC", http.MethodGet, "/api/root/blueprint-gc", "Count old commits and versions that can be deleted in every group", authz.ActionInstanceBlueprints),
 		func(ctx context.Context, _ *struct{}) (*AllBlueprintGCPreviewOutput, error) {
-			g, v, err := bps.PreviewAllGC(ctx)
+			g, c, err := bps.PreviewAllGC(ctx)
 			if err != nil {
 				return nil, mapErr(err)
 			}
-			return &AllBlueprintGCPreviewOutput{Body: AllBlueprintGCPreview{Groups: g, Versions: v}}, nil
+			return &AllBlueprintGCPreviewOutput{Body: AllBlueprintGCPreview{Groups: g, Commits: c.Commits, Versions: c.Versions}}, nil
 		})
 
-	huma.Register(api, notImplementable(op("runAllBlueprintGC", http.MethodPost, "/api/root/blueprint-gc", "Delete old blueprint versions in every group", authz.ActionInstanceBlueprints)),
+	huma.Register(api, op("runAllBlueprintGC", http.MethodPost, "/api/root/blueprint-gc", "Delete old commits and what only they use in every group", authz.ActionInstanceBlueprints),
 		func(ctx context.Context, _ *struct{}) (*AllBlueprintGCRunOutput, error) {
 			rs, err := bps.RunAllGC(ctx)
 			if err != nil {
@@ -143,7 +137,7 @@ func RegisterRootBlueprints(api huma.API, bps *blueprint.Service, grp *groups.Se
 			}
 			out := &AllBlueprintGCRunOutput{Body: AllBlueprintGCRun{Results: make([]GroupGCResult, len(rs))}}
 			for i, r := range rs {
-				out.Body.Results[i] = GroupGCResult{GroupID: r.GroupID, Title: r.Title, Deleted: r.Deleted, Error: r.Error}
+				out.Body.Results[i] = GroupGCResult{GroupID: r.GroupID, Title: r.Title, Commits: r.Commits, Versions: r.Versions, Error: r.Error}
 			}
 			return out, nil
 		})

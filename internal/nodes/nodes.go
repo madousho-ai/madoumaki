@@ -282,6 +282,9 @@ type StepOutput struct {
 	Switch    *SwitchOutput
 
 	RecordSubject string
+	// The subject was filled but read nil (evt.reply_message with no reply): the node keeps the earlier
+	// subject instead of failing (contracts/execution.md §2.2).
+	RecordSubjectMissing bool
 }
 
 type ActionTrace struct {

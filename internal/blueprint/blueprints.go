@@ -95,7 +95,14 @@ func changedKeys(ctx context.Context, db *gorm.DB, groupID int64, lc *loadedComm
 	out := []string{}
 	for k, b := range lc.set.Blueprints {
 		pb, ok := parent[k]
-		if !ok || *pb.VersionID != *b.VersionID || pb.Name != b.Name || pb.Folder != b.Folder {
+		same := false
+		if ok {
+			var err error
+			if same, err = sameBlueprint(pb, b); err != nil {
+				return nil, err
+			}
+		}
+		if !same {
 			out = append(out, k)
 		}
 	}

@@ -2,7 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { NModal } from 'naive-ui'
-import type { ActionStep, Answer, Graph, ImageEntry, SentImage, Step, Trace } from '../api/gen/types.gen'
+import type { ActionStep, Answer, Frame, Graph, ImageEntry, SentImage, Step, Trace } from '../api/gen/types.gen'
 import AppIcon from '../components/AppIcon.vue'
 import { dateTime, dateTimeSeconds } from '../format'
 import { duration } from './config'
@@ -10,11 +10,23 @@ import { CATEGORY, ICON } from './context'
 import TraceReads from './TraceReads.vue'
 import TraceAttempts from './TraceAttempts.vue'
 import type { NodeKind } from './flow'
-import { answerRows, exprParts, formatMs, kvErrorField, kvFields, kvLine, kvOp, LABELS_PER_RECORD, percent, planned, portLabel, switchView, useTraceText } from './trace'
+import { answerRows, CALL_END_TONE, caughtCall, childFrame, exprParts, filledShown, findFrame, formatMs, gotShown, kvErrorField, kvFields, kvLine, kvOp, LABELS_PER_RECORD, MAIN_FRAME, percent, planned, portLabel, switchView, useTraceText } from './trace'
+import { usePortText } from './text'
+import { INPUT_ROOT } from './expr/complete'
+import { startInputs } from './workspace'
 import { SWITCH_ELSE } from './macro'
 
-const props = defineProps<{ trace: Trace; graph: Graph | null | undefined; selected: string | null }>()
-const emit = defineEmits<{ select: [nodeId: string, reveal: boolean] }>()
+// 一个实例列一个帧的步骤；调用步骤里嵌一个自己列子蓝图那一帧。graph 是主蓝图帧的图，graphs 按蓝图键给其它帧的图
+const props = defineProps<{
+  trace: Trace
+  graph: Graph | null | undefined
+  graphs?: Record<string, Graph | null | undefined>
+  selected: string | null
+  selectedFrame?: string
+  frame?: string
+}>()
+// 主蓝图帧的步骤不带 frame
+const emit = defineEmits<{ select: [nodeId: string, reveal: boolean, frame?: string]; openFrame: [frame: string] }>()
 
 const i18n = useI18n()
 
@@ -22,6 +34,20 @@ const { t } = i18n
 
 const te = (key: string) => i18n.te(key)
 const text = useTraceText()
+const portText = usePortText()
+
+const frameId = computed(() => props.frame ?? MAIN_FRAME)
+const isRoot = computed(() => frameId.value === MAIN_FRAME)
+const frameData = computed<Frame>(() => (isRoot.value ? props.trace.main : (findFrame(props.trace, frameId.value)?.frame ?? { blueprint: props.trace.main.blueprint, steps: [] })))
+const fgraph = computed(() => (isRoot.value ? props.graph : props.graphs?.[frameData.value.blueprint.key]))
+// 嵌套帧的 testid 带上帧的路径：主蓝图第 3 步进去的第 1 步是 step-2.0
+const p = computed(() => (isRoot.value ? '' : `${frameId.value.split('/').slice(1).join('.')}.`))
+const isSelected = (s: Step) => props.selected === s.node_id && (props.selectedFrame ?? MAIN_FRAME) === frameId.value
+
+function pickStep(id: string, reveal: boolean) {
+  if (isRoot.value) emit('select', id, reveal)
+  else emit('select', id, reveal, frameId.value)
+}
 
 const ACTION_TONE: Record<string, string> = { ok: 'tone-good', failed: 'tone-red', undelivered: 'tone-warning', rate_limited: 'tone-warning', dry_run: 'tone-dry' }
 
@@ -39,7 +65,7 @@ function actionText(a: ActionStep) {
 
 function templateOf(id: string, field = 'text'): string {
   // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion -- vue-tsc needs this assertion
-  const cfg = props.graph?.nodes?.find((n) => n.id === id)?.config as Record<string, unknown> | undefined
+  const cfg = fgraph.value?.nodes?.find((n) => n.id === id)?.config as Record<string, unknown> | undefined
   const v = cfg?.[field]
   return typeof v === 'string' ? v : ''
 }
@@ -53,29 +79,39 @@ function durationText(seconds: number) {
   return t(`blueprintEditor.action.duration.${d.unit}`, { n: d.n })
 }
 
-// 子蓝图节点的调用先显示成一步，不展开它的帧（T132）
-const steps = computed<Step[]>(() => props.trace.main.steps ?? [])
+const steps = computed<Step[]>(() => frameData.value.steps ?? [])
 const total = computed(() => Math.max(1, props.trace.duration_ms, ...steps.value.map((s) => s.duration_ms)))
-const switchViews = computed(() => steps.value.map((s) => switchView(s, props.graph)))
+const switchViews = computed(() => steps.value.map((s) => switchView(s, fgraph.value)))
 
 function quickName(k: string) {
   return te(`blueprintTerms.quick.${k}`) ? t(`blueprintTerms.quick.${k}`) : k
 }
 
 function portShown(s: Step) {
-  return s.kind === 'switch' && s.port === SWITCH_ELSE ? t('trace.switch.else') : portLabel(s, props.graph)
+  return s.kind === 'switch' && s.port === SWITCH_ELSE ? t('trace.switch.else') : portLabel(s, fgraph.value)
 }
 
 const open = ref(new Set<string>())
 const stepEls: Record<string, HTMLElement | null> = {}
 
+// 子蓝图那一块默认折叠
+const callsOpen = ref(new Set<number>())
+const children: Record<number, { show: (id: string, frame?: string) => void } | null> = {}
+
 watch(
   () => props.trace.task,
   () => {
     open.value = new Set(steps.value.filter((s) => s.decision !== undefined || s.status === 'failed').map((s) => s.node_id))
+    callsOpen.value = new Set()
   },
   { immediate: true },
 )
+
+function toggleCall(i: number) {
+  const next = new Set(callsOpen.value)
+  if (!next.delete(i)) next.add(i)
+  callsOpen.value = next
+}
 
 function toggle(id: string) {
   const next = new Set(open.value)
@@ -84,7 +120,15 @@ function toggle(id: string) {
   open.value = next
 }
 
-function show(id: string) {
+function show(id: string, frame: string = frameId.value) {
+  if (frame !== frameId.value) {
+    const rest = frame.startsWith(`${frameId.value}/`) ? frame.slice(frameId.value.length + 1) : ''
+    const i = Number(rest.split('/')[0])
+    if (!rest || !Number.isInteger(i)) return
+    callsOpen.value = new Set(callsOpen.value).add(i)
+    void nextTick(() => children[i]?.show(id, frame))
+    return
+  }
   const next = new Set(open.value)
   next.add(id)
   open.value = next
@@ -96,7 +140,7 @@ defineExpose({ show })
 type DeclaredQuestion = { name: string; instructions?: string; options?: { name: string; description?: string }[] | null }
 
 function declaredQuestions(nodeId: string): DeclaredQuestion[] {
-  const node = props.graph?.nodes?.find((n) => n.id === nodeId)
+  const node = fgraph.value?.nodes?.find((n) => n.id === nodeId)
   return (node?.config as { questions?: DeclaredQuestion[] } | undefined)?.questions ?? []
 }
 
@@ -201,6 +245,39 @@ function sentImages(s: Step): SentImage[] {
   return s.decision?.images?.sent ?? []
 }
 
+// 调用节点的输入按普通输入 ID 记，名字从子蓝图开始节点里取；其它节点按端口名
+function inputName(s: Step, key: string): string {
+  if (s.call) {
+    const callee = s.call.frame?.blueprint.key ?? calleeKey(s)
+    const declared = startInputs(callee ? props.graphs?.[callee] ?? undefined : undefined)
+    return declared?.find((x) => x.id === key)?.name || key
+  }
+  return portText.name(key)
+}
+
+function calleeKey(s: Step): string | undefined {
+  const cfg = fgraph.value?.nodes?.find((n) => n.id === s.node_id)?.config as { blueprint?: string } | undefined
+  return cfg?.blueprint
+}
+
+function inputRows(s: Step) {
+  return Object.entries(s.inputs ?? {}).map(([key, v]) => ({ key, name: inputName(s, key), filled: filledShown(v), got: gotShown(v.got) }))
+}
+
+function frameInputRows(f: Frame) {
+  return Object.entries(f.inputs ?? {}).map(([name, got]) => ({ name, got: gotShown(got) }))
+}
+
+function callNote(s: Step, i: number): string {
+  const end = s.call?.end ?? ''
+  if (end === 'failed') return caughtCall(steps.value, i) ? t('trace.call.note.caught') : t('trace.call.note.failed')
+  return te(`trace.call.note.${end}`) ? t(`trace.call.note.${end}`) : ''
+}
+
+function frameLabel(f: Frame): string {
+  return f.blueprint.version ? t('trace.call.version', { n: f.blueprint.version }) : t('trace.call.workspace')
+}
+
 const hasResponse = (s: Step) => s.decision?.response !== null && s.decision?.response !== undefined
 const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
 </script>
@@ -208,9 +285,13 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
 <template>
   <section
     class="tv-steps"
-    :aria-label="t('trace.steps')"
+    :class="{ nested: !isRoot }"
+    :aria-label="isRoot ? t('trace.steps') : t('trace.call.stepsOf', { name: frameData.blueprint.name })"
   >
-    <h3 class="tv-h">
+    <h3
+      v-if="isRoot"
+      class="tv-h"
+    >
       {{ t('trace.steps') }} <span class="mono muted">{{ steps.length }}</span>
     </h3>
     <p
@@ -222,11 +303,11 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
     <ol class="tv-step-list">
       <li
         v-for="(s, i) in steps"
-        :key="`${s.node_id}-${i}`"
+        :key="`${s.node_id}-${p}${i}`"
         :ref="(el) => (stepEls[s.node_id] = el as HTMLElement | null)"
         class="tv-step"
-        :class="[`cat-${CATEGORY[s.kind as NodeKind] ?? 'action'}`, { failed: s.status === 'failed', focused: selected === s.node_id }]"
-        :data-testid="`step-${i}`"
+        :class="[`cat-${CATEGORY[s.kind as NodeKind] ?? 'action'}`, { failed: s.status === 'failed', focused: isSelected(s), bypassed: s.call?.end === 'bypassed' }]"
+        :data-testid="`step-${p}${i}`"
       >
         <div class="tv-step-head">
           <span
@@ -237,9 +318,9 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
             type="button"
             class="tv-step-title"
             :aria-expanded="s.decision ? open.has(s.node_id) : undefined"
-            @click="s.decision ? toggle(s.node_id) : emit('select', s.node_id, true)"
-            @focus="emit('select', s.node_id, true)"
-            @mouseenter="emit('select', s.node_id, false)"
+            @click="s.decision ? toggle(s.node_id) : pickStep(s.node_id, true)"
+            @focus="pickStep(s.node_id, true)"
+            @mouseenter="pickStep(s.node_id, false)"
           >
             <AppIcon
               :name="ICON[s.kind as NodeKind] ?? 'blueprint'"
@@ -250,9 +331,21 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
           </button>
           <span class="tv-step-time mono">{{ formatMs(s.duration_ms) }}</span>
           <span
+            v-if="s.call?.end === 'bypassed'"
+            class="badge compact tone-warning"
+            :title="t('trace.call.note.bypassed')"
+            :data-testid="`step-${p}${i}-bypassed`"
+          >{{ text.callEnd('bypassed') }}</span>
+          <span
+            v-if="s.record?.subject_missing"
+            class="badge compact tone-warning"
+            :title="t('trace.record.subjectMissingHint')"
+            :data-testid="`step-${p}${i}-subject-missing`"
+          >{{ t('trace.record.subjectMissing') }}</span>
+          <span
             v-if="planned(s)"
             class="badge compact tone-dry"
-            :data-testid="`step-${i}-dry`"
+            :data-testid="`step-${p}${i}-dry`"
           >{{ t('trace.dryRun.badge') }}</span>
           <span
             v-else
@@ -282,43 +375,201 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
           >
             <strong>{{ text.category(s.error.category) }}</strong><template v-if="s.error.category === 'quota'"><template v-if="s.decision?.quota_reset_at"> · <span
               :title="dateTimeSeconds(s.decision.quota_reset_at)"
-              :data-testid="`step-${i}-quota-reset`"
+              :data-testid="`step-${p}${i}-quota-reset`"
             >{{ t('trace.quotaReset', { time: dateTime(s.decision.quota_reset_at) }) }}</span></template></template><template v-else-if="!(s.error.category === 'expression' && (s.condition?.error || s.action?.error || s.kv?.error || s.evals?.some((e) => e.error)))"> · {{ text.reason(s.error) }}</template>
             <code class="mono">{{ s.error.reason }}</code>
           </span>
         </p>
 
+        <p
+          v-if="s.record?.subject_missing"
+          class="tv-subject-missing tone-warning"
+          role="note"
+          :data-testid="`record-${p}${i}-subject-missing`"
+        >
+          <AppIcon
+            name="warn"
+            :size="12"
+          /><span>{{ t('trace.record.subjectMissingHint') }}</span>
+        </p>
+
+        <div
+          v-if="inputRows(s).length"
+          class="tv-inputs"
+          :data-testid="`inputs-${p}${i}`"
+        >
+          <span class="tv-cond-label">{{ t('trace.inputs.title') }}</span>
+          <ul>
+            <li
+              v-for="r in inputRows(s)"
+              :key="r.key"
+              :data-testid="`inputs-${p}${i}-${r.key}`"
+            >
+              <span class="tv-input-name">{{ r.name }}</span>
+              <code
+                v-if="r.filled.kind === 'ref'"
+                class="mono tv-input-filled"
+                :data-testid="`inputs-${p}${i}-${r.key}-filled`"
+              >{{ r.filled.text }}</code>
+              <span
+                v-else-if="r.filled.kind === 'const'"
+                class="tv-input-filled"
+                :data-testid="`inputs-${p}${i}-${r.key}-filled`"
+              ><span class="tv-input-tag">{{ t('trace.inputs.const') }}</span><code class="mono">{{ r.filled.text }}</code></span>
+              <span
+                class="tv-read-sep"
+                aria-hidden="true"
+              />
+              <span
+                class="tv-input-got"
+                :class="r.got.kind"
+                :data-testid="`inputs-${p}${i}-${r.key}-got`"
+              ><code
+                v-if="r.got.kind === 'value'"
+                class="mono"
+              >{{ r.got.text }}</code><template v-else>{{ t(`trace.inputs.got.${r.got.kind}`, { path: r.got.text }) }}</template></span>
+            </li>
+          </ul>
+        </div>
+
+        <div
+          v-if="s.call"
+          class="tv-call"
+          :class="`end-${s.call.end}`"
+          :data-testid="`call-${p}${i}`"
+        >
+          <div class="tv-cond-head">
+            <span class="tv-cond-label">{{ t('trace.call.title') }}</span>
+            <span
+              class="badge compact"
+              :class="CALL_END_TONE[s.call.end]"
+              :data-testid="`call-${p}${i}-end`"
+            >{{ text.callEnd(s.call.end) }}</span>
+          </div>
+          <p
+            v-if="callNote(s, i)"
+            class="tv-call-note"
+            :data-testid="`call-${p}${i}-note`"
+          >
+            {{ callNote(s, i) }}
+          </p>
+          <div
+            v-if="s.call.frame"
+            class="tv-frame"
+            :class="{ open: callsOpen.has(i) }"
+          >
+            <div class="tv-frame-head">
+              <button
+                type="button"
+                class="tv-frame-toggle"
+                :aria-expanded="callsOpen.has(i)"
+                :data-testid="`call-${p}${i}-toggle`"
+                @click="toggleCall(i)"
+              >
+                <AppIcon
+                  name="chevron"
+                  :size="11"
+                  class="tv-frame-chevron"
+                />
+                <AppIcon
+                  name="blueprint"
+                  :size="13"
+                />
+                <span class="tv-frame-name">{{ s.call.frame.blueprint.name || s.call.frame.blueprint.key }}</span>
+                <span class="mono muted tv-frame-version">{{ frameLabel(s.call.frame) }}</span>
+                <span class="mono muted">{{ t('trace.call.stepCount', { n: (s.call.frame.steps ?? []).length }) }}</span>
+              </button>
+              <button
+                type="button"
+                class="tv-frame-canvas"
+                :title="t('trace.call.onCanvasHint')"
+                :data-testid="`call-${p}${i}-canvas`"
+                @click="emit('openFrame', childFrame(frameId, i))"
+              >
+                <AppIcon
+                  name="eye"
+                  :size="12"
+                />{{ t('trace.call.onCanvas') }}
+              </button>
+            </div>
+            <div
+              v-if="callsOpen.has(i)"
+              class="tv-frame-body"
+              :data-testid="`frame-${p}${i}`"
+            >
+              <div
+                v-if="frameInputRows(s.call.frame).length"
+                class="tv-inputs"
+                :data-testid="`frame-${p}${i}-inputs`"
+              >
+                <span class="tv-cond-label">{{ t('trace.call.frameInputs') }}</span>
+                <ul>
+                  <li
+                    v-for="r in frameInputRows(s.call.frame)"
+                    :key="r.name"
+                    :data-testid="`frame-${p}${i}-input-${r.name}`"
+                  >
+                    <code class="mono tv-input-filled">{{ `${INPUT_ROOT}.${r.name}` }}</code>
+                    <span
+                      class="tv-read-sep"
+                      aria-hidden="true"
+                    />
+                    <span
+                      class="tv-input-got"
+                      :class="r.got.kind"
+                    ><code
+                      v-if="r.got.kind === 'value'"
+                      class="mono"
+                    >{{ r.got.text }}</code><template v-else>{{ t(`trace.inputs.got.${r.got.kind}`, { path: r.got.text }) }}</template></span>
+                  </li>
+                </ul>
+              </div>
+              <TraceSteps
+                :ref="(el) => (children[i] = el as unknown as { show: (id: string, frame?: string) => void } | null)"
+                :trace="trace"
+                :graph="graph"
+                :graphs="graphs"
+                :frame="childFrame(frameId, i)"
+                :selected="selected"
+                :selected-frame="selectedFrame"
+                @select="(id, reveal, f) => emit('select', id, reveal, f ?? childFrame(frameId, i))"
+                @open-frame="(f) => emit('openFrame', f)"
+              />
+            </div>
+          </div>
+        </div>
+
         <div
           v-if="s.condition"
           class="tv-condition"
-          :data-testid="`condition-${i}`"
+          :data-testid="`condition-${p}${i}`"
         >
           <div class="tv-cond-head">
             <span class="tv-cond-label">{{ t('trace.condition.expr') }}</span>
             <span
               class="tv-branch"
               :class="s.condition.result === null ? 'none' : s.condition.result ? 'yes' : 'no'"
-              :data-testid="`condition-${i}-result`"
+              :data-testid="`condition-${p}${i}-result`"
             >
               {{ s.condition.result === null ? t('trace.condition.none') : s.condition.result ? t('trace.condition.yes') : t('trace.condition.no') }}
             </span>
           </div>
           <code
             class="tv-expr mono"
-            :data-testid="`condition-${i}-expr`"
+            :data-testid="`condition-${p}${i}-expr`"
           ><template
             v-for="(part, j) in exprParts(s.condition.expr, s.condition.error)"
             :key="j"
           ><mark
             v-if="part.mark"
             class="tv-expr-mark"
-            :data-testid="`condition-${i}-mark`"
+            :data-testid="`condition-${p}${i}-mark`"
           >{{ part.text }}</mark><template v-else>{{ part.text }}</template></template></code>
           <p
             v-if="s.condition.error"
             class="tv-cond-error"
             role="note"
-            :data-testid="`condition-${i}-error`"
+            :data-testid="`condition-${p}${i}-error`"
           >
             <AppIcon
               name="warn"
@@ -329,21 +580,21 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
           </p>
           <TraceReads
             :reads="s.condition.reads"
-            :step="i"
+            :step="`${p}${i}`"
           />
         </div>
 
         <div
           v-if="s.kind === 'quick_condition' && s.result"
           class="tv-condition"
-          :data-testid="`quick-${i}`"
+          :data-testid="`quick-${p}${i}`"
         >
           <div class="tv-cond-head">
             <span class="tv-cond-label">{{ t('trace.quick.title') }}</span>
             <span
               class="tv-branch"
               :class="s.result"
-              :data-testid="`quick-${i}-result`"
+              :data-testid="`quick-${p}${i}-result`"
             >{{ s.result === 'yes' ? t('trace.condition.yes') : t('trace.condition.no') }}</span>
           </div>
           <div
@@ -357,7 +608,7 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
                 :key="k"
                 class="tv-lbl tv-unmet"
                 :title="k"
-                :data-testid="`quick-${i}-unmet-${k}`"
+                :data-testid="`quick-${p}${i}-unmet-${k}`"
               >
                 {{ quickName(k) }}
               </li>
@@ -366,7 +617,7 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
           <p
             v-else
             class="muted tv-note"
-            :data-testid="`quick-${i}-all-met`"
+            :data-testid="`quick-${p}${i}-all-met`"
           >
             {{ t('trace.quick.allMet') }}
           </p>
@@ -375,7 +626,7 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
         <div
           v-if="switchViews[i]"
           class="tv-condition"
-          :data-testid="`switch-${i}`"
+          :data-testid="`switch-${p}${i}`"
         >
           <div class="tv-cond-head">
             <span class="tv-cond-label">{{ t('trace.switch.taken') }}</span>
@@ -384,12 +635,12 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
               class="tv-branch"
               :class="s.branch === SWITCH_ELSE ? 'no' : 'yes'"
               :title="s.branch"
-              :data-testid="`switch-${i}-taken`"
+              :data-testid="`switch-${p}${i}-taken`"
             >{{ s.branch === SWITCH_ELSE ? t('trace.switch.else') : switchViews[i]!.takenLabel }}</span>
             <span
               v-else
               class="tv-branch none"
-              :data-testid="`switch-${i}-taken`"
+              :data-testid="`switch-${p}${i}-taken`"
             >{{ t('trace.switch.failed') }}</span>
           </div>
           <ol class="tv-evals">
@@ -398,7 +649,7 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
               :key="e.branch"
               class="tv-eval"
               :class="{ hit: e.branch === s.branch, failed: !!e.error }"
-              :data-testid="`switch-${i}-eval-${e.branch}`"
+              :data-testid="`switch-${p}${i}-eval-${e.branch}`"
             >
               <div class="tv-cond-head">
                 <span class="tv-eval-name">
@@ -407,13 +658,13 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
                 <span
                   class="tv-eval-value mono"
                   :class="e.error ? 'error' : e.value === null ? 'none' : e.value ? 'yes' : 'no'"
-                  :data-testid="`switch-${i}-eval-${e.branch}-value`"
+                  :data-testid="`switch-${p}${i}-eval-${e.branch}-value`"
                 >{{ e.error ? t('trace.switch.error') : e.value === null ? t('trace.condition.none') : String(e.value) }}</span>
               </div>
               <code
                 v-if="e.expr"
                 class="tv-expr mono"
-                :data-testid="`switch-${i}-eval-${e.branch}-expr`"
+                :data-testid="`switch-${p}${i}-eval-${e.branch}-expr`"
               ><template
                 v-for="(part, k) in exprParts(e.expr, e.error)"
                 :key="k"
@@ -425,7 +676,7 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
                 v-if="e.error"
                 class="tv-cond-error"
                 role="note"
-                :data-testid="`switch-${i}-eval-${e.branch}-error`"
+                :data-testid="`switch-${p}${i}-eval-${e.branch}-error`"
               >
                 <AppIcon
                   name="warn"
@@ -436,14 +687,14 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
               </p>
               <TraceReads
                 :reads="e.reads"
-                :step="`${i}-${e.branch}`"
+                :step="`${p}${i}-${e.branch}`"
               />
             </li>
           </ol>
           <p
             v-if="s.branch === SWITCH_ELSE"
             class="muted tv-note"
-            :data-testid="`switch-${i}-else-note`"
+            :data-testid="`switch-${p}${i}-else-note`"
           >
             {{ switchViews[i]!.evals.length ? t('trace.switch.noneMatched') : t('trace.switch.noBranches') }}
           </p>
@@ -452,7 +703,7 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
         <div
           v-if="s.labels"
           class="tv-condition tv-step-labels"
-          :data-testid="`labels-${i}`"
+          :data-testid="`labels-${p}${i}`"
         >
           <div class="tv-lbl-row">
             <span class="tv-cond-label">{{ t('trace.labelsAdded') }}</span>
@@ -464,7 +715,7 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
                 v-for="(l, j) in s.labels.added"
                 :key="j"
                 class="tv-lbl"
-                :data-testid="`labels-${i}-added-${j}`"
+                :data-testid="`labels-${p}${i}-added-${j}`"
               >
                 {{ l }}
               </li>
@@ -472,13 +723,13 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
             <span
               v-else
               class="muted tv-note"
-              :data-testid="`labels-${i}-none`"
+              :data-testid="`labels-${p}${i}-none`"
             >{{ t('trace.labelsNoneAdded') }}</span>
           </div>
           <div
             v-if="s.labels.dropped?.length"
             class="tv-lbl-row"
-            :data-testid="`labels-${i}-dropped`"
+            :data-testid="`labels-${p}${i}-dropped`"
           >
             <p
               class="tv-img-warn tone-warning"
@@ -494,7 +745,7 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
                 v-for="(l, j) in s.labels.dropped"
                 :key="j"
                 class="tv-lbl dropped"
-                :data-testid="`labels-${i}-dropped-${j}`"
+                :data-testid="`labels-${p}${i}-dropped-${j}`"
               >
                 {{ l }}
               </li>
@@ -506,29 +757,29 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
           v-if="s.action"
           class="tv-action"
           :class="{ 'is-dry': s.action.result === 'dry_run' }"
-          :data-testid="`action-${i}`"
+          :data-testid="`action-${p}${i}`"
         >
           <span
             v-if="s.action.result === 'dry_run'"
             class="tv-cond-label"
-            :data-testid="`action-${i}-would`"
+            :data-testid="`action-${p}${i}-would`"
           >{{ t('trace.dryRun.wouldDo') }}</span>
           <div class="tv-cond-head">
             <span
               class="tv-action-did"
-              :data-testid="`action-${i}-did`"
+              :data-testid="`action-${p}${i}-did`"
             >{{ actionText(s.action) }}</span>
             <span
               v-if="s.action.result"
               class="badge compact"
               :class="ACTION_TONE[s.action.result]"
-              :data-testid="`action-${i}-result`"
+              :data-testid="`action-${p}${i}-result`"
             >{{ resultText(s.action.result) }}</span>
           </div>
           <dl class="tv-kv">
             <div v-if="s.action.target">
               <dt>{{ t('trace.action.target') }}</dt>
-              <dd :data-testid="`action-${i}-target`">
+              <dd :data-testid="`action-${p}${i}-target`">
                 {{ s.action.target.name }} <code class="mono">{{ s.action.target.id }}</code>
               </dd>
             </div>
@@ -536,7 +787,7 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
               <dt>{{ t('trace.action.message') }}</dt>
               <dd
                 class="mono"
-                :data-testid="`action-${i}-message`"
+                :data-testid="`action-${p}${i}-message`"
               >
                 {{ s.action.message_id }}
               </dd>
@@ -549,14 +800,14 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
               <dt>{{ t('trace.action.replyTo') }}</dt>
               <dd
                 class="mono"
-                :data-testid="`action-${i}-reply`"
+                :data-testid="`action-${p}${i}-reply`"
               >
                 {{ s.action.reply_to }}
               </dd>
             </div>
             <div v-if="s.action.delete_after">
               <dt>{{ t('trace.action.deleteAfter') }}</dt>
-              <dd :data-testid="`action-${i}-delete-after`">
+              <dd :data-testid="`action-${p}${i}-delete-after`">
                 {{ t('trace.action.deleteAfterValue', { n: s.action.delete_after }) }}
               </dd>
             </div>
@@ -564,19 +815,19 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
           <template v-if="s.action.error">
             <code
               class="tv-expr mono"
-              :data-testid="`action-${i}-template`"
+              :data-testid="`action-${p}${i}-template`"
             ><template
               v-for="(part, j) in exprParts(templateOf(s.node_id), s.action.error)"
               :key="j"
             ><mark
               v-if="part.mark"
               class="tv-expr-mark"
-              :data-testid="`action-${i}-mark`"
+              :data-testid="`action-${p}${i}-mark`"
             >{{ part.text }}</mark><template v-else>{{ part.text }}</template></template></code>
             <p
               class="tv-cond-error"
               role="note"
-              :data-testid="`action-${i}-error`"
+              :data-testid="`action-${p}${i}-error`"
             >
               <AppIcon
                 name="warn"
@@ -592,12 +843,12 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
               <span
                 v-if="s.action.truncated"
                 class="badge compact tone-warning"
-                :data-testid="`action-${i}-truncated`"
+                :data-testid="`action-${p}${i}-truncated`"
               >{{ t('trace.action.truncated') }}</span>
             </div>
             <pre
               class="tv-expr tv-sent mono"
-              :data-testid="`action-${i}-text`"
+              :data-testid="`action-${p}${i}-text`"
             >{{ s.action.text }}</pre>
             <p
               v-if="s.action.text === ''"
@@ -608,7 +859,7 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
             <div
               v-if="s.action.mentions?.length"
               class="tv-mentions"
-              :data-testid="`action-${i}-mentions`"
+              :data-testid="`action-${p}${i}-mentions`"
             >
               <span class="tv-cond-label">{{ t('trace.action.mentions') }}</span>
               <ul>
@@ -628,14 +879,14 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
             <div
               v-if="s.action.recipients"
               class="tv-recipients"
-              :data-testid="`action-${i}-recipients`"
+              :data-testid="`action-${p}${i}-recipients`"
             >
               <span class="tv-cond-label">{{ t('trace.action.recipients') }}</span>
               <ul>
                 <li
                   v-for="r in s.action.recipients"
                   :key="r.id"
-                  :data-testid="`action-${i}-recipient-${r.id}`"
+                  :data-testid="`action-${p}${i}-recipient-${r.id}`"
                 >
                   <span class="tv-recipient-name">{{ r.name }} <code class="mono muted">{{ r.id }}</code></span>
                   <span
@@ -653,14 +904,14 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
                   <pre
                     v-if="r.text && r.text !== s.action.text"
                     class="tv-expr tv-sent tv-recipient-text mono"
-                    :data-testid="`action-${i}-recipient-${r.id}-text`"
+                    :data-testid="`action-${p}${i}-recipient-${r.id}-text`"
                   >{{ r.text }}</pre>
                   <TraceAttempts
                     v-if="r.attempts?.length"
                     class="tv-recipient-attempts"
                     :attempts="r.attempts"
                     category="action"
-                    :data-testid="`action-${i}-recipient-${r.id}-attempts`"
+                    :data-testid="`action-${p}${i}-recipient-${r.id}-attempts`"
                   />
                 </li>
               </ul>
@@ -673,19 +924,19 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
             </div>
             <TraceReads
               :reads="s.action.reads"
-              :step="i"
+              :step="`${p}${i}`"
             />
           </template>
           <TraceAttempts
             v-if="s.action.attempts?.length"
             :attempts="s.action.attempts"
             category="action"
-            :data-testid="`action-${i}-attempts`"
+            :data-testid="`action-${p}${i}-attempts`"
           />
           <p
             v-if="s.action.reason && s.action.reason !== 'rate_limited'"
             class="tv-action-reason"
-            :data-testid="`action-${i}-reason`"
+            :data-testid="`action-${p}${i}-reason`"
           >
             <span>{{ text.reason({ category: 'action', reason: s.action.reason }) }}</span>
             <code class="mono">{{ s.action.reason }}</code>
@@ -693,7 +944,7 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
           <details
             v-if="s.action.raw"
             class="tv-action-raw"
-            :data-testid="`action-${i}-raw`"
+            :data-testid="`action-${p}${i}-raw`"
           >
             <summary>{{ t('trace.action.raw') }}</summary>
             <pre class="mono">{{ s.action.raw }}</pre>
@@ -704,12 +955,12 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
           v-if="s.kv"
           class="tv-action is-kv"
           :class="{ 'is-dry': s.kv.dry_run }"
-          :data-testid="`kv-${i}`"
+          :data-testid="`kv-${p}${i}`"
         >
           <span
             v-if="s.kv.dry_run"
             class="tv-cond-label"
-            :data-testid="`kv-${i}-would`"
+            :data-testid="`kv-${p}${i}-would`"
           >{{ t('trace.dryRun.wouldDo') }}</span>
           <div class="tv-cond-head">
             <span class="tv-cond-label">{{ t(s.kv.write ? 'trace.kv.write' : 'trace.kv.read') }}</span>
@@ -720,7 +971,7 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
             <span
               v-if="s.kv.result?.full"
               class="badge compact tone-warning"
-              :data-testid="`kv-${i}-full`"
+              :data-testid="`kv-${p}${i}-full`"
             ><AppIcon
               name="warn"
               :size="10"
@@ -730,17 +981,17 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
             <span
               v-if="kvOp(s.kv)"
               class="tv-kv-op-name"
-              :data-testid="`kv-${i}-op`"
+              :data-testid="`kv-${p}${i}-op`"
             >{{ t(`blueprintEditor.kv.ops.${kvOp(s.kv)}`) }}</span>
             <code
               class="tv-expr tv-kv-line mono"
-              :data-testid="`kv-${i}-command`"
+              :data-testid="`kv-${p}${i}-command`"
             >{{ kvLine(s.kv) }}</code>
           </div>
           <dl
             v-if="kvFields(s.kv.result).length"
             class="tv-kv tv-kv-result"
-            :data-testid="`kv-${i}-result`"
+            :data-testid="`kv-${p}${i}-result`"
           >
             <div
               v-for="f in kvFields(s.kv.result)"
@@ -757,26 +1008,26 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
           <p
             v-if="s.kv.waited_ms > 0"
             class="muted tv-note"
-            :data-testid="`kv-${i}-waited`"
+            :data-testid="`kv-${p}${i}-waited`"
           >
             {{ t('trace.kv.waited', { d: formatMs(s.kv.waited_ms) }) }}
           </p>
           <template v-if="s.kv.error">
             <code
               class="tv-expr mono"
-              :data-testid="`kv-${i}-template`"
+              :data-testid="`kv-${p}${i}-template`"
             ><template
               v-for="(part, j) in exprParts(templateOf(s.node_id, kvErrorField(s.kv.error)), s.kv.error)"
               :key="j"
             ><mark
               v-if="part.mark"
               class="tv-expr-mark"
-              :data-testid="`kv-${i}-mark`"
+              :data-testid="`kv-${p}${i}-mark`"
             >{{ part.text }}</mark><template v-else>{{ part.text }}</template></template></code>
             <p
               class="tv-cond-error"
               role="note"
-              :data-testid="`kv-${i}-error`"
+              :data-testid="`kv-${p}${i}-error`"
             >
               <AppIcon
                 name="warn"
@@ -791,7 +1042,7 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
         <div
           v-if="s.record?.would_record"
           class="tv-action is-dry"
-          :data-testid="`record-${i}`"
+          :data-testid="`record-${p}${i}`"
         >
           <span class="tv-cond-label">{{ t('trace.dryRun.wouldDo') }}</span>
           <div class="tv-cond-head">
@@ -804,7 +1055,7 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
           <dl class="tv-kv">
             <div class="wide">
               <dt>{{ t('trace.dryRun.labels') }}</dt>
-              <dd :data-testid="`record-${i}-labels`">
+              <dd :data-testid="`record-${p}${i}-labels`">
                 <ul
                   v-if="s.record.labels?.length"
                   class="tv-lbl-list"
@@ -825,12 +1076,12 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
             </div>
             <div class="wide">
               <dt>{{ t('trace.dryRun.storage') }}</dt>
-              <dd :data-testid="`record-${i}-storage`">
+              <dd :data-testid="`record-${p}${i}-storage`">
                 <span>{{ t(`trace.imageStorageTier.${s.record.image_storage}`) }}</span>
                 <span
                   v-if="s.record.downgraded"
                   class="badge compact tone-warning"
-                  :data-testid="`record-${i}-downgraded`"
+                  :data-testid="`record-${p}${i}-downgraded`"
                 ><AppIcon
                   name="warn"
                   :size="10"
@@ -843,7 +1094,7 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
         <div
           v-if="s.stop === 'would_stop'"
           class="tv-action is-dry"
-          :data-testid="`stop-${i}`"
+          :data-testid="`stop-${p}${i}`"
         >
           <span class="tv-cond-label">{{ t('trace.dryRun.wouldDo') }}</span>
           <div class="tv-cond-head">
@@ -858,7 +1109,7 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
         <div
           v-if="s.decision && open.has(s.node_id)"
           class="tv-decision"
-          :data-testid="`decision-${i}`"
+          :data-testid="`decision-${p}${i}`"
         >
           <dl class="tv-kv">
             <div>
@@ -893,7 +1144,7 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
             v-if="s.decision.attempts?.length"
             :attempts="s.decision.attempts"
             requests
-            :data-testid="`attempts-${i}`"
+            :data-testid="`attempts-${p}${i}`"
           />
 
           <div
@@ -904,8 +1155,8 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
               v-for="q in questionOrder(s.node_id, s.decision.answers)"
               :key="q"
               class="tv-answer"
-              :class="{ unfolded: unfolded.has(`${i}-${q}`) }"
-              :data-testid="`answer-${i}-${q}`"
+              :class="{ unfolded: unfolded.has(`${p}${i}-${q}`) }"
+              :data-testid="`answer-${p}${i}-${q}`"
             >
               <div class="tv-answer-head">
                 <span class="tv-q mono">{{ q }}</span>
@@ -935,11 +1186,11 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
                     v-if="hasLongText(s.node_id, q)"
                     type="button"
                     class="tv-unfold"
-                    :aria-expanded="unfolded.has(`${i}-${q}`)"
-                    :aria-label="unfolded.has(`${i}-${q}`) ? t('trace.foldAnswer') : t('trace.unfoldAnswer')"
-                    :title="unfolded.has(`${i}-${q}`) ? t('trace.foldAnswer') : t('trace.unfoldAnswer')"
-                    :data-testid="`answer-${i}-${q}-unfold`"
-                    @click="toggleAnswer(`${i}-${q}`)"
+                    :aria-expanded="unfolded.has(`${p}${i}-${q}`)"
+                    :aria-label="unfolded.has(`${p}${i}-${q}`) ? t('trace.foldAnswer') : t('trace.unfoldAnswer')"
+                    :title="unfolded.has(`${p}${i}-${q}`) ? t('trace.foldAnswer') : t('trace.unfoldAnswer')"
+                    :data-testid="`answer-${p}${i}-${q}-unfold`"
+                    @click="toggleAnswer(`${p}${i}-${q}`)"
                   >
                     <AppIcon
                       name="chevron"
@@ -957,7 +1208,7 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
                   :key="row.key"
                   :class="{ picked: row.picked }"
                   :aria-current="row.picked ? 'true' : undefined"
-                  :data-testid="`answer-${i}-${q}-${row.key}`"
+                  :data-testid="`answer-${p}${i}-${q}-${row.key}`"
                 >
                   <span
                     class="tv-meter"
@@ -1006,14 +1257,14 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
           <div
             v-if="s.decision.images"
             class="tv-sent-images"
-            :data-testid="`decision-${i}-images`"
+            :data-testid="`decision-${p}${i}-images`"
           >
             <span class="tv-cond-label">{{ t('trace.sentImages') }}</span>
             <p
               v-if="s.decision.images.reason"
               class="tv-img-warn tone-warning"
               role="note"
-              :data-testid="`decision-${i}-images-reason`"
+              :data-testid="`decision-${p}${i}-images-reason`"
             >
               <AppIcon
                 name="warn"
@@ -1027,14 +1278,14 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
               <li
                 v-for="x in sentImages(s)"
                 :key="x.ref"
-                :data-testid="`decision-${i}-image-${x.image}`"
+                :data-testid="`decision-${p}${i}-image-${x.image}`"
               >
                 <component
                   :is="zoomable(x) ? 'button' : 'div'"
                   class="tv-sent-chip"
                   :type="zoomable(x) ? 'button' : undefined"
                   :title="zoomable(x) ? t('trace.imageZoom') : undefined"
-                  :data-testid="zoomable(x) ? `decision-${i}-image-${x.image}-zoom` : undefined"
+                  :data-testid="zoomable(x) ? `decision-${p}${i}-image-${x.image}-zoom` : undefined"
                   @click="zoomable(x) && zoom(x)"
                 >
                   <img
@@ -1071,13 +1322,13 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
           <details
             v-if="hasResponse(s)"
             class="tv-fold"
-            :data-testid="`response-${i}`"
+            :data-testid="`response-${p}${i}`"
           >
             <summary>{{ t('trace.response') }}</summary>
             <p
               v-if="s.decision.response_truncated"
               class="tv-truncated"
-              :data-testid="`response-${i}-truncated`"
+              :data-testid="`response-${p}${i}-truncated`"
             >
               <AppIcon
                 name="warn"
@@ -1089,7 +1340,7 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
           <p
             v-else-if="s.status === 'failed'"
             class="muted tv-note"
-            :data-testid="`response-${i}-none`"
+            :data-testid="`response-${p}${i}-none`"
           >
             {{ t('trace.noResponse') }}
           </p>
@@ -1106,7 +1357,7 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
     </ol>
 
     <div
-      v-if="imagesShown"
+      v-if="isRoot && imagesShown"
       class="tv-images"
       data-testid="trace-images"
     >
@@ -2189,6 +2440,213 @@ button.tv-sent-chip:focus-visible {
 }
 @media (prefers-reduced-motion: reduce) {
   .tv-step {
+    transition: none;
+  }
+}
+
+.tv-step.bypassed {
+  --cat: var(--warning);
+}
+.tv-step.bypassed .tv-step-name {
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--warning) 60%, transparent);
+}
+.tv-subject-missing {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  color: var(--tone);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.tv-subject-missing > .icon {
+  flex: none;
+  margin-top: 2px;
+}
+.tv-inputs {
+  display: grid;
+  gap: 5px;
+}
+.tv-inputs ul {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tv-inputs li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12px;
+}
+.tv-input-name {
+  flex: none;
+  color: var(--ink);
+  font-weight: 600;
+}
+.tv-input-filled {
+  min-width: 0;
+  color: var(--soft);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.tv-input-tag {
+  margin-right: 4px;
+  padding: 0 4px;
+  border: 1px solid var(--edge);
+  border-radius: 3px;
+  color: var(--muted);
+  font-family: var(--sans);
+  font-size: 10px;
+}
+.tv-input-got {
+  flex: none;
+  max-width: 55%;
+  color: var(--ink);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.tv-input-got code {
+  font-size: 11px;
+}
+.tv-input-got.nil,
+.tv-input-got.nilAt,
+.tv-input-got.none {
+  color: var(--muted);
+  font-style: italic;
+  font-weight: 500;
+}
+.tv-input-got.nil,
+.tv-input-got.nilAt {
+  color: var(--red);
+}
+/* 调用一块：子蓝图的帧像夹进主蓝图里的一页，左边一条蓝图色的书脊，展开才列出里面的步骤 */
+.tv-call {
+  --call: var(--accent);
+  display: grid;
+  gap: 7px;
+  margin-top: 3px;
+  padding: 9px 11px 10px;
+  border: 1px solid color-mix(in srgb, var(--call) 24%, var(--edge));
+  border-radius: 6px;
+  background: var(--surface-2);
+}
+.tv-call.end-failed {
+  --call: var(--red);
+}
+.tv-call.end-bypassed,
+.tv-call.end-aborted {
+  --call: var(--warning);
+}
+.tv-call.end-bypassed {
+  border-style: dashed;
+}
+.tv-call-note {
+  margin: 0;
+  color: var(--soft);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.tv-frame {
+  display: grid;
+  gap: 0;
+  border: 1px solid var(--edge);
+  border-left: 3px solid color-mix(in srgb, var(--call) 55%, var(--edge));
+  border-radius: 5px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.tv-frame-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding-right: 6px;
+}
+.tv-frame-toggle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 0;
+  background: none;
+  color: var(--soft);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.tv-frame-toggle:hover {
+  color: var(--ink);
+}
+.tv-frame-toggle:focus-visible,
+.tv-frame-canvas:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.tv-frame-chevron {
+  flex: none;
+  transition: transform 0.16s;
+}
+.tv-frame.open .tv-frame-chevron {
+  transform: rotate(90deg);
+}
+.tv-frame-name {
+  overflow: hidden;
+  color: var(--ink);
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tv-frame-toggle .mono {
+  flex: none;
+  font-size: 10.5px;
+}
+.tv-frame-canvas {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px;
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  background: var(--surface-2);
+  color: var(--soft);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.tv-frame-canvas:hover {
+  border-color: var(--edge-strong);
+  color: var(--ink);
+}
+.tv-frame-body {
+  display: grid;
+  gap: 8px;
+  padding: 8px 8px 9px;
+  border-top: 1px solid var(--edge);
+  background: color-mix(in srgb, var(--call) 3%, var(--surface));
+}
+.tv-steps.nested .tv-step {
+  padding: 8px 10px 9px 36px;
+}
+.tv-steps.nested .tv-step::before {
+  left: 18px;
+}
+.tv-steps.nested .tv-step-no {
+  top: 8px;
+  left: 10px;
+  width: 18px;
+  height: 18px;
+  font-size: 9.5px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tv-frame-chevron {
     transition: none;
   }
 }

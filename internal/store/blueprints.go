@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -155,4 +156,81 @@ func ListVersions(ctx context.Context, db *gorm.DB, groupID, blueprintID int64, 
 	var vs []BlueprintVersion
 	err := q.Order("version DESC").Limit(limit).Find(&vs).Error
 	return vs, translate(err)
+}
+
+// gcCommitCond is data-model §5.2 for the commit alias t: not the head, superseded before the cutoff, and
+// no execution record pointing at it. The DELETE repeats it rather than taking IDs from an earlier SELECT,
+// so a record written in between keeps its commit; one written in the same instant fails the delete on
+// the foreign key and the next round retries.
+func gcCommitCond(t string) string {
+	return t + ".superseded_at IS NOT NULL AND " + t + ".superseded_at < ? AND " +
+		"NOT EXISTS (SELECT 1 FROM groups g WHERE g.id = " + t + ".group_id AND g.head_commit_id = " + t + ".id) AND " +
+		"NOT EXISTS (SELECT 1 FROM execution_records r WHERE r.commit_id = " + t + ".id)"
+}
+
+// unusedVersionCond holds for a version no commit uses once the GC-able commits are gone.
+const unusedVersionCond = "NOT EXISTS (SELECT 1 FROM blueprint_commit_items i JOIN blueprint_commits c ON c.id = i.commit_id " +
+	"WHERE i.version_id = blueprint_versions.id AND NOT ("
+
+func CountGCCommits(ctx context.Context, db *gorm.DB, groupID int64, before time.Time) (int64, error) {
+	var n int64
+	err := db.WithContext(ctx).Model(&BlueprintCommit{}).
+		Where("blueprint_commits.group_id = ? AND "+gcCommitCond("blueprint_commits"), groupID, before.UTC()).Count(&n).Error
+	return n, translate(err)
+}
+
+// CountGCVersions counts the versions a GC run would delete: those only GC-able commits use, and those
+// no commit uses at all.
+func CountGCVersions(ctx context.Context, db *gorm.DB, groupID int64, before time.Time) (int64, error) {
+	var n int64
+	err := db.WithContext(ctx).Model(&BlueprintVersion{}).
+		Where("blueprint_versions.group_id = ? AND "+unusedVersionCond+gcCommitCond("c")+"))", groupID, before.UTC()).Count(&n).Error
+	return n, translate(err)
+}
+
+func DeleteGCCommits(ctx context.Context, tx *gorm.DB, groupID int64, before time.Time) (int64, error) {
+	res := tx.WithContext(ctx).Where("blueprint_commits.group_id = ? AND "+gcCommitCond("blueprint_commits"), groupID, before.UTC()).
+		Delete(&BlueprintCommit{})
+	return res.RowsAffected, translate(res.Error)
+}
+
+func DeleteUnusedVersions(ctx context.Context, tx *gorm.DB, groupID int64) (int64, error) {
+	res := tx.WithContext(ctx).
+		Where("blueprint_versions.group_id = ? AND NOT EXISTS (SELECT 1 FROM blueprint_commit_items i WHERE i.version_id = blueprint_versions.id)", groupID).
+		Delete(&BlueprintVersion{})
+	return res.RowsAffected, translate(res.Error)
+}
+
+const unusedSubCond = "group_id = ? AND is_main IS NULL AND NOT EXISTS (SELECT 1 FROM blueprint_commit_items i WHERE i.blueprint_id = blueprints.id)"
+
+// DeleteUnusedSubBlueprints deletes the sub blueprint rows no commit names and returns their IDs, whose
+// temporary execution logs the caller clears.
+func DeleteUnusedSubBlueprints(ctx context.Context, tx *gorm.DB, groupID int64) ([]int64, error) {
+	var ids []int64
+	if err := tx.WithContext(ctx).Model(&Blueprint{}).Where(unusedSubCond, groupID).Order("id").Pluck("id", &ids).Error; err != nil {
+		return nil, translate(err)
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	res := tx.WithContext(ctx).Where("id IN ? AND "+unusedSubCond, ids, groupID).Delete(&Blueprint{})
+	if res.Error != nil {
+		return nil, translate(res.Error)
+	}
+	var kept []int64
+	if err := tx.WithContext(ctx).Model(&Blueprint{}).Where("id IN ?", ids).Pluck("id", &kept).Error; err != nil {
+		return nil, translate(err)
+	}
+	return slices.DeleteFunc(ids, func(id int64) bool { return slices.Contains(kept, id) }), nil
+}
+
+// ListGroupsWithGC lists the groups that have a GC-able commit or a version no commit uses.
+func ListGroupsWithGC(ctx context.Context, db *gorm.DB, before time.Time) ([]Group, error) {
+	var out []Group
+	err := db.WithContext(ctx).Model(&Group{}).Select("id, title").
+		Where("EXISTS (SELECT 1 FROM blueprint_commits t WHERE t.group_id = groups.id AND "+gcCommitCond("t")+") OR "+
+			"EXISTS (SELECT 1 FROM blueprint_versions WHERE blueprint_versions.group_id = groups.id AND NOT EXISTS "+
+			"(SELECT 1 FROM blueprint_commit_items i WHERE i.version_id = blueprint_versions.id))", before.UTC()).
+		Order("id").Find(&out).Error
+	return out, translate(err)
 }

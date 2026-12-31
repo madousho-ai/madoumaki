@@ -3,7 +3,6 @@ package nodes
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 
 	"github.com/madousho-ai/madoumaki/internal/condexpr"
@@ -70,9 +69,11 @@ func (recordSink) Run(_ context.Context, _ Env, _ Config, in map[string]Value) (
 	}
 	subject := material.SubjectEvent
 	switch ev := ev.(type) {
+	case nil:
+		return Result{Port: PortOut, Step: StepOutput{RecordSubjectMissing: true}}, nil
 	case MessageValue:
 		if ev.Message == nil {
-			return Result{}, errors.New("nodes: record subject message is nil")
+			return Result{Port: PortOut, Step: StepOutput{RecordSubjectMissing: true}}, nil
 		}
 		if !ev.Current {
 			subject = material.SubjectReply

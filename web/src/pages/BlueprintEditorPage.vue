@@ -5,7 +5,7 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { NButton, NDrawer, NDrawerContent, NSpin, useMessage } from 'naive-ui'
 import type { Connection } from '@xyflow/vue'
 import { clearBlueprintTraces, getBlueprintCommit, getBlueprintTrace, listBlueprintTraces, runBlueprintDryRun, updateBlueprint } from '../api/gen/sdk.gen'
-import type { BlueprintIssues, BlueprintProblem, BlueprintTraceSummary, BlueprintTurnedOff, DryRunSample, Graph, RootRef, Trace, UpdateBlueprintInputBody } from '../api/gen/types.gen'
+import type { BlueprintIssues, BlueprintProblem, BlueprintTraceSummary, BlueprintTurnedOff, DryRunSample, Graph, Input, RootRef, Trace, UpdateBlueprintInputBody } from '../api/gen/types.gen'
 import { HttpError, statusOf, unwrap, type FieldError } from '../api/result'
 import { useGroup } from '../composables/useGroup'
 import { useAuthStore } from '../stores/auth'
@@ -18,6 +18,7 @@ import TraceView from '../blueprint/TraceView.vue'
 import DryRunDialog from '../blueprint/DryRunDialog.vue'
 import DryRunDrawer from '../blueprint/DryRunDrawer.vue'
 import CommitDialog, { type Committed } from '../blueprint/commit/CommitDialog.vue'
+import { useRefusalText } from '../blueprint/commit/refusal'
 import SettingsDrawer from '../blueprint/SettingsDrawer.vue'
 import { formatMs, OUTCOME_TONE, RECORDED_TONE, useTraceText, walkedEdges } from '../blueprint/trace'
 import { defaultConfig, type AddLabelsConfig, type ConditionConfig, type DecisionConfig, type EventKind, type KVConfig, type RecordConfig, type SourceConfig } from '../blueprint/config'
@@ -43,13 +44,13 @@ import {
 } from '../blueprint/flow'
 import { EMPTY_PORTS, kindPorts, newRef, nodePorts, portLookup, portNames, portTable } from '../blueprint/ports'
 import { useWorkspaceCheck } from '../blueprint/check'
-import { changeKey, GraphHistory } from '../blueprint/history'
+import { changeKey } from '../blueprint/history'
 import { applySwitch } from '../composables/switchRevert'
 import { useConfirm } from '../composables/useConfirm'
 import { countIssues, issuesUnder, locate, type GraphIssues, type Issue } from '../blueprint/issues'
 import { useIssueText, usePortText } from '../blueprint/text'
 import { useUnsavedGuard } from '../blueprint/unsaved'
-import { MAIN_KEY, useWorkspaceStore, type WorkspaceBlueprint } from '../blueprint/workspace'
+import { MAIN_KEY, startInputs, useWorkspaceStore, type WorkspaceBlueprint } from '../blueprint/workspace'
 import ActionInspector from '../blueprint/inspector/ActionInspector.vue'
 import ConditionInspector from '../blueprint/inspector/ConditionInspector.vue'
 import DecisionInspector from '../blueprint/inspector/DecisionInspector.vue'
@@ -64,12 +65,14 @@ import QuickConditionInspector from '../blueprint/inspector/QuickConditionInspec
 import { quickDefaults, type QuickConfig, type SwitchConfig } from '../blueprint/macro'
 import StartInspector from '../blueprint/inspector/StartInspector.vue'
 import CallInspector from '../blueprint/inspector/CallInspector.vue'
-import { nextName, subList, type CallConfig, type StartConfig } from '../blueprint/sub'
+import { nextName, startEvent, subList, type CallConfig, type StartConfig } from '../blueprint/sub'
+import { eventVars } from '../blueprint/expr/complete'
 import '../blueprint/editor.css'
 
 type Notice = { tone: 'tone-red' | 'tone-warning' | 'tone-good'; text: string; issues?: string }
 type CanvasApi = InstanceType<typeof BlueprintCanvas>
-type OpenedTrace = { trace: Trace; graph: Graph | null }
+type GraphState = 'gone' | 'failed'
+type OpenedTrace = { trace: Trace; graph: Graph | null; graphs: Record<string, Graph>; graphState: GraphState | null }
 
 const props = defineProps<{ blueprintKey?: string }>()
 
@@ -91,6 +94,7 @@ const auth = useAuthStore()
 const ws = useWorkspaceStore()
 const issueText = useIssueText()
 const traceText = useTraceText()
+const refusalText = useRefusalText()
 
 const loadError = ref<number | null>(null)
 const nodes = ref<CanvasNode[]>([])
@@ -122,14 +126,15 @@ const dryRunOpen = ref(false)
 const dryRunning = ref(false)
 const dryRunError = ref<string | null>(null)
 const dryRunFields = ref<FieldError[]>([])
-const dryResult = shallowRef<{ trace: Trace; graph: Graph; key: string } | null>(null)
+const dryResult = shallowRef<{ trace: Trace; graph: Graph; graphs: Record<string, Graph>; key: string } | null>(null)
 const dryDrawerOpen = ref(false)
 const highlighted = ref<string | null>(null)
 const dryDialog = ref<InstanceType<typeof DryRunDialog> | null>(null)
 const commitOpen = ref(false)
 const shortcutsOpen = ref(false)
 const settingsDrawer = ref<InstanceType<typeof SettingsDrawer> | null>(null)
-const history = reactive(new GraphHistory())
+// 撤销记录按蓝图分开存在工作区里，换一张蓝图各自的记录还在；GraphHistory 本身不是响应式的，这里包一层
+const history = computed(() => reactive(ws.history(key.value)))
 let nextKey: string | null = null
 let refEdit: { id: string; nodes: CanvasNode[] } | null = null
 
@@ -156,8 +161,8 @@ const readonly = computed(() => !canManage.value)
 const schema = computed(() => entry.value?.graph.schema ?? 0)
 const graphString = computed(() => JSON.stringify(flowToGraph(nodes.value, edges.value, schema.value)))
 const uncommitted = computed(() => ws.changedKeys.includes(key.value))
-const canUndo = computed(() => canManage.value && history.canUndo)
-const canRedo = computed(() => canManage.value && history.canRedo)
+const canUndo = computed(() => canManage.value && history.value.canUndo)
+const canRedo = computed(() => canManage.value && history.value.canRedo)
 const table = computed(() => portTable(options.value))
 const ports = computed(() => portLookup(nodes.value, table.value))
 const description = computed(() => (blueprintId.value ? (item.value?.description ?? '') : (entry.value?.description ?? '')))
@@ -192,7 +197,10 @@ const debugLeft = computed(() => {
 
 const selectedNode = computed(() => nodes.value.find((n) => n.id === selection.value.node) ?? null)
 const selectedEvent = computed(() => (selectedNode.value ? nodeEvents.value[selectedNode.value.id] : undefined))
-const dryEvent = computed(() => (selectedEvent.value ?? 'message') as EventKind)
+// 子蓝图从开始节点单独试跑，样例的事件种类跟开始节点走
+const dryEvent = computed(() => ((isMain.value ? selectedEvent.value : startEvent(entry.value?.graph)) ?? 'message') as EventKind)
+const dryInputs = computed(() => (isMain.value ? undefined : (startInputs(entry.value?.graph) ?? [])))
+const dryVars = computed(() => eventVars(options.value, dryEvent.value))
 const selectedEdge = computed(() => edges.value.find((e) => e.id === selection.value.edge) ?? null)
 const selectedPorts = computed(() => portNames((selectedNode.value ? ports.value(selectedNode.value.id) : undefined) ?? EMPTY_PORTS))
 const selectedIssues = computed(() => (selectedNode.value ? errorMap.value.nodes.get(selectedNode.value.id) ?? [] : []))
@@ -203,6 +211,8 @@ const listedWarnings = computed(() =>
       !((selectedNode.value?.type === 'event_source' || selectedNode.value?.type === 'start') && w.code === 'grant_off') &&
       !(selectedNode.value?.type === 'decision' && w.code === 'images_not_allowed') &&
       !(selectedNode.value?.type === 'switch' && /^config\/branches\/\d+\/expr$/.test(w.path)) &&
+      // 数据输入上没有字符区间的提示由引用输入框自己列出
+      !(/^inputs\/[^/]+$/.test(w.path) && (w.from === undefined || w.to === undefined)) &&
       !(selectedNode.value?.type === 'add_labels' && w.code === 'labels_unrecorded') &&
       !(selectedNode.value?.type === 'record_sink' && w.path === 'config/image_storage' && (w.code === 'grant_off' || w.code === 'image_storage_inactive')),
   ),
@@ -337,8 +347,15 @@ function setDraft(graph: Graph) {
   selection.value = { node: null, edge: null }
   refEdit = null
   nextKey = null
-  history.reset(graphString.value)
+  // 回到一张编辑过的蓝图：图没变就接着用它的撤销记录；离开期间被别处改过（另一个标签页、清掉调用节点的输入），这次变化记成一步。
+  // 还没有任何撤销记录时照旧重置：打开时图会因节点表到位等原因再来一遍，不能算一步
+  const h = history.value
+  if (!h.canUndo && !h.canRedo) h.reset(graphString.value)
+  else h.record(graphString.value, null)
 }
+
+// 提交对话框里点了另一张蓝图上的问题：切过去，等那张图上了画布再定位
+let pendingReveal: { key: string; location?: string } | null = null
 
 watch(
   [key, () => entry.value?.graph] as const,
@@ -350,6 +367,11 @@ watch(
       tracesOpen.value = false
       descDraft.value = description.value
       setDraft(graph)
+      if (pendingReveal?.key === k) {
+        const { location } = pendingReveal
+        pendingReveal = null
+        void nextTick(() => onCommitOpen(k, location))
+      }
     } else if (normalized(graph) !== graphString.value) setDraft(graph)
   },
   { immediate: true },
@@ -357,14 +379,14 @@ watch(
 
 watch(
   () => ws.base,
-  () => { history.reset(graphString.value); },
+  () => { history.value.reset(graphString.value); },
 )
 
 watch(graphString, (next) => {
-  const prev = history.present
+  const prev = history.value.present
   const k = nextKey ?? (prev ? changeKey(JSON.parse(prev) as Graph, JSON.parse(next) as Graph) : null)
   nextKey = null
-  history.record(next, k)
+  history.value.record(next, k)
   const cur = entry.value
   if (readonly.value || !cur || normalized(cur.graph) === next) return
   // 撤销回提交时的样子要交回提交里的原图，工作区才认得出没改（画布转回来的图会多出空的 ref 等字段）
@@ -387,11 +409,11 @@ function applyHistory(state: string | null) {
 }
 
 function undo() {
-  if (canUndo.value) applyHistory(history.undo())
+  if (canUndo.value) applyHistory(history.value.undo())
 }
 
 function redo() {
-  if (canRedo.value) applyHistory(history.redo())
+  if (canRedo.value) applyHistory(history.value.redo())
 }
 
 function inTextField(target: EventTarget | null) {
@@ -435,6 +457,7 @@ async function load() {
     await ws.load(groupId.value, userId.value)
     if (gen !== generation) return
     check.reset()
+    if (ws.status === 'base_gone') return
     if (!(key.value in ws.view)) {
       loadError.value = 404
       return
@@ -457,6 +480,32 @@ async function load() {
 watch(key, (k) => {
   if (loaded.value) loadError.value = k in ws.view ? null : 404
 })
+
+const baseGone = computed(() => ws.status === 'base_gone' && ws.groupId === groupId.value)
+const leavingGone = ref(false)
+
+// 基础提交已被清理：改动没法再和任何提交对上，只能下载留底或丢掉
+async function leaveBaseGone() {
+  if (leavingGone.value) return
+  const ok = !ws.dirty || (await confirm({
+    tone: 'danger',
+    title: t('blueprintEditor.baseGone.discardTitle'),
+    content: t('blueprintEditor.baseGone.discardConfirm', { n: ws.changedKeys.length }),
+    positiveText: t('blueprintEditor.baseGone.discard'),
+    action: () => Promise.resolve(),
+  }))
+  if (!ok) return
+  leavingGone.value = true
+  try {
+    await ws.adoptCommit()
+    check.reset()
+    loadError.value = key.value in ws.view ? null : 404
+  } catch (err) {
+    notice.value = errorNotice(err, t('blueprintEditor.baseGone.failed'))
+  } finally {
+    leavingGone.value = false
+  }
+}
 
 function select(id: string | null) {
   nodes.value = nodes.value.map((n) => ({ ...n, selected: n.id === id }))
@@ -825,14 +874,16 @@ function openBlueprint(k: string) {
   void router.push(k === MAIN_KEY ? `/groups/${groupId.value}/blueprints` : `/groups/${groupId.value}/blueprints/${k}`)
 }
 
-async function onCommitOpen(k: string) {
+async function onCommitOpen(k: string, location?: string) {
   if (k !== key.value) {
+    pendingReveal = { key: k, location }
     openBlueprint(k)
     return
   }
   // 拒绝提交时服务器给的错误最准；检查重跑回来前先用它
-  const errors = refused.value[k]?.errors?.length ? refused.value[k].errors : checked.value.errors
-  if (!(await revealFirst(errors ?? []))) openIssues()
+  const all = refused.value[k]?.errors?.length ? refused.value[k].errors : checked.value.errors
+  const errors = location ? [...(all ?? []).filter((e) => e.location === location), { code: '', location }] : (all ?? [])
+  if (!(await revealFirst(errors))) openIssues()
 }
 
 async function patch(body: UpdateBlueprintInputBody): Promise<unknown> {
@@ -892,6 +943,7 @@ function dryRunErrorText(err: unknown): string {
   const reason = err instanceof HttpError ? err.reason : null
   const status = statusOf(err)
   if (reason === 'sample_not_found') return t('blueprintEditor.dryRun.error.notFound')
+  if (reason === 'sample_invalid' && !isMain.value) return t('blueprintEditor.dryRun.error.sampleEvent')
   if (reason === 'sample_invalid' || (status === 422 && reason === 'invalid_input')) return t('blueprintEditor.dryRun.error.invalid')
   if (status === 413) return t('blueprintEditor.dryRun.error.tooLarge')
   if (reason === 'dry_run_rate_limited' || status === 429) {
@@ -903,13 +955,14 @@ function dryRunErrorText(err: unknown): string {
   return t('blueprintEditor.dryRun.error.failed')
 }
 
-async function runDryRun(sample: DryRunSample, images: string[], runAt?: number) {
+async function runDryRun(sample: DryRunSample, images: string[], runAt?: number, inputs?: Record<string, Input>) {
   if (!entry.value || dryRunning.value) return
   const gen = ++dryRunGeneration
   const abort = new AbortController()
   dryAbort = abort
   const graph = flowToGraph(nodes.value, edges.value, schema.value)
   const body = ws.toBody()
+  const graphs = Object.fromEntries(Object.entries(ws.view).map(([k, b]) => [k, b.graph]))
   const sent = liveKey.value
   dryRunning.value = true
   dryRunError.value = null
@@ -918,7 +971,7 @@ async function runDryRun(sample: DryRunSample, images: string[], runAt?: number)
     const r = unwrap(
       await runBlueprintDryRun({
         path: { group_id: groupId.value },
-        body: { ...body, target: key.value, sample, ...(images.length ? { images } : {}), ...(runAt ? { run_at: runAt } : {}) },
+        body: { ...body, target: key.value, sample, ...(images.length ? { images } : {}), ...(runAt ? { run_at: runAt } : {}), ...(inputs && !isMain.value ? { inputs } : {}) },
         signal: abort.signal,
       }),
     )
@@ -927,7 +980,7 @@ async function runDryRun(sample: DryRunSample, images: string[], runAt?: number)
       notice.value = { tone: 'tone-warning', text: t('blueprintEditor.dryRun.stale') }
       return
     }
-    dryResult.value = { trace: r.trace, graph, key: sent }
+    dryResult.value = { trace: r.trace, graph, graphs, key: sent }
     highlighted.value = null
     dryRunOpen.value = false
     dryDrawerOpen.value = true
@@ -1063,22 +1116,22 @@ function turnTracesPage(n: number) {
   void loadTraces()
 }
 
-const commitGraphs = new Map<string, Graph | null>()
+// 只缓存取到的和确定已清理的（null）；取图失败不缓存，下次再打开还会重试
+const commitGraphs = new Map<number, Record<string, Graph> | null>()
 
-// 临时执行日志不带图：按它记下的提交去取当时的图；提交已被清理就没有图可画
-async function graphAt(trace: Trace): Promise<Graph | null> {
-  const bp = trace.main.blueprint.key
+// 临时执行日志不带图：按它记下的提交去取当时的整套图（子蓝图帧也要）；提交已被清理（404）就没有图可画，其它失败照常抛出
+async function graphsAt(trace: Trace): Promise<Record<string, Graph> | null> {
   if (trace.commit === null) return null
-  const k = `${trace.commit}:${bp}`
-  if (commitGraphs.has(k)) return commitGraphs.get(k) ?? null
+  const cached = commitGraphs.get(trace.commit)
+  if (cached !== undefined) return cached
   try {
     const c = unwrap(await getBlueprintCommit({ path: { group_id: groupId.value, commit_id: trace.commit } }))
-    const graph = c.blueprints?.find((b) => b.key === bp)?.graph ?? null
-    commitGraphs.set(k, graph)
-    return graph
+    const graphs = Object.fromEntries((c.blueprints ?? []).map((b) => [b.key, b.graph]))
+    commitGraphs.set(trace.commit, graphs)
+    return graphs
   } catch (err) {
     if (statusOf(err) !== 404) throw err
-    commitGraphs.set(k, null)
+    commitGraphs.set(trace.commit, null)
     return null
   }
 }
@@ -1088,14 +1141,17 @@ async function openTrace(id: string) {
   traceLoading.value = id
   try {
     const { trace } = unwrap(await getBlueprintTrace({ path: { group_id: groupId.value, blueprint_id: blueprintId.value, trace_id: id } }))
-    let graph: Graph | null = null
+    let graphs: Record<string, Graph> | null = null
+    let graphState: GraphState | null = null
     try {
-      graph = await graphAt(trace)
-      if (!graph && trace.commit !== null) traceNotice.value = t('blueprintEditor.versionGone')
+      graphs = await graphsAt(trace)
+      if (!graphs?.[trace.main.blueprint.key]) graphState = 'gone'
     } catch {
-      traceNotice.value = t('common.loadFailed')
+      graphState = 'failed'
     }
-    openedTrace.value = { trace, graph }
+    if (graphState === 'gone' && trace.commit !== null) traceNotice.value = t('blueprintEditor.versionGone')
+    else if (graphState === 'failed') traceNotice.value = t('common.loadFailed')
+    openedTrace.value = { trace, graph: graphs?.[trace.main.blueprint.key] ?? null, graphs: graphs ?? {}, graphState }
   } catch (err) {
     traceNotice.value = statusOf(err) === 404 ? t('blueprintEditor.traceExpired') : t('common.loadFailed')
     if (statusOf(err) === 404) void loadTraces()
@@ -1156,9 +1212,29 @@ watch([tracesOpen, openedTrace], ([open, opened], [, wasOpened]) => {
   restartTracesPoll()
 })
 
-function traceNodeName(id: string | null) {
+// 失败的那一步可能在别的蓝图里（主蓝图那份临时执行日志里调用到的子蓝图）
+function traceNodeName(id: string | null, blueprint?: string | null) {
   if (!id) return null
+  if (blueprint && blueprint !== key.value) {
+    const b = ws.view[blueprint] as WorkspaceBlueprint | undefined
+    const name = b?.graph.nodes?.find((n) => n.id === id)?.name || id
+    return t('trace.inBlueprint', { blueprint: blueprint === MAIN_KEY ? t('blueprintEditor.mainName') : (b?.name ?? blueprint), node: name })
+  }
   return nodes.value.find((n) => n.id === id)?.data.name ?? id
+}
+
+async function retryTraceGraph() {
+  const o = openedTrace.value
+  if (!o) return
+  try {
+    const graphs = await graphsAt(o.trace)
+    if (openedTrace.value !== o) return
+    const graph = graphs?.[o.trace.main.blueprint.key] ?? null
+    openedTrace.value = { ...o, graph, graphs: graphs ?? {}, graphState: graph ? null : 'gone' }
+    traceNotice.value = graph ? null : t('blueprintEditor.versionGone')
+  } catch {
+    // 还是取不到，留在「取图失败」
+  }
 }
 
 const narrowQuery = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(max-width: 650px)') : null
@@ -1185,12 +1261,15 @@ watch(
 onBeforeUnmount(() => describer?.disconnect())
 
 let timer: ReturnType<typeof setInterval> | undefined
+const onStorage = (e: StorageEvent) => void ws.onStorage(e)
 onMounted(() => {
   timer = setInterval(() => (now.value = Date.now()), 60_000)
   document.addEventListener('keydown', onKeydown)
+  window.addEventListener('storage', onStorage)
 })
 onBeforeUnmount(() => {
   document.removeEventListener('keydown', onKeydown)
+  window.removeEventListener('storage', onStorage)
   dryAbort?.abort()
   clearInterval(timer)
   clearInterval(tracesPoll)
@@ -1202,7 +1281,52 @@ watch([groupId, userId], () => void load(), { immediate: true })
 <template>
   <div class="bp-page">
     <section
-      v-if="loadError === 404 || loadError === 403"
+      v-if="baseGone"
+      class="rg-state tone-warning bp-base-gone"
+      role="alert"
+      data-testid="editor-base-gone"
+    >
+      <AppIcon
+        name="history"
+        :size="22"
+      />
+      <h2>{{ t('blueprintEditor.baseGone.title') }}</h2>
+      <p>{{ ws.dirty ? t('blueprintEditor.baseGone.desc', { n: ws.changedKeys.length }) : t('blueprintEditor.baseGone.descClean') }}</p>
+      <p
+        v-if="notice"
+        class="error"
+        data-testid="base-gone-error"
+      >
+        {{ noticeText }}
+      </p>
+      <span class="bp-base-gone-actions">
+        <NButton
+          v-if="ws.dirty"
+          size="small"
+          class="rg-subtle"
+          data-testid="base-gone-download"
+          @click="ws.downloadChanges()"
+        >
+          <AppIcon
+            name="download"
+            :size="13"
+          />{{ t('blueprintEditor.baseGone.download') }}
+        </NButton>
+        <NButton
+          size="small"
+          :type="ws.dirty ? 'error' : 'primary'"
+          :ghost="ws.dirty"
+          :loading="leavingGone"
+          data-testid="base-gone-discard"
+          @click="leaveBaseGone"
+        >
+          {{ ws.dirty ? t('blueprintEditor.baseGone.discard') : t('blueprintEditor.baseGone.reload') }}
+        </NButton>
+      </span>
+    </section>
+
+    <section
+      v-else-if="loadError === 404 || loadError === 403"
       class="rg-state"
       data-testid="editor-not-found"
     >
@@ -1411,7 +1535,7 @@ watch([groupId, userId], () => void load(), { immediate: true })
               />{{ t('blueprintEditor.traces') }}
             </NButton>
             <NButton
-              v-if="canManage && isMain"
+              v-if="canManage"
               size="small"
               class="rg-subtle bp-dry-open"
               :class="{ busy: dryRunning }"
@@ -1688,6 +1812,17 @@ watch([groupId, userId], () => void load(), { immediate: true })
             >
               {{ t('blueprintEditor.checkRetry') }}
             </button>
+          </p>
+          <p
+            v-else-if="check.refused.value && !readonly"
+            class="bp-check-failed"
+            role="alert"
+            data-testid="check-refused"
+          >
+            <AppIcon
+              name="warn"
+              :size="12"
+            />{{ t('blueprintEditor.checkRefused', { reason: check.refused.value.map(refusalText).join(t('blueprintTerms.listSep')) }) }}
           </p>
           <button
             v-if="issueCount && !issuesOpen"
@@ -2267,7 +2402,10 @@ watch([groupId, userId], () => void load(), { immediate: true })
             v-if="openedTrace"
             :trace="openedTrace.trace"
             :graph="openedTrace.graph"
+            :graphs="openedTrace.graphs"
+            :graph-state="openedTrace.graphState"
             :node-kinds="options.node_kinds"
+            @retry-graph="retryTraceGraph"
           />
           <template v-else>
             <div class="bp-traces-head">
@@ -2408,7 +2546,7 @@ watch([groupId, userId], () => void load(), { immediate: true })
                     class="bp-trace-error"
                     :data-testid="`trace-error-${s.id}`"
                   >
-                    <template v-if="s.failed_node"><b>{{ traceNodeName(s.failed_node) }}</b> · </template>{{ traceText.failure(s.error) }}
+                    <template v-if="s.failed_node"><b>{{ traceNodeName(s.failed_node, s.failed_blueprint) }}</b> · </template>{{ traceText.failure(s.error) }}
                   </span>
                   <NSpin
                     v-if="traceLoading === s.id"
@@ -2438,12 +2576,16 @@ watch([groupId, userId], () => void load(), { immediate: true })
       </NDrawer>
 
       <DryRunDialog
-        v-if="canManage && isMain"
+        v-if="canManage"
         ref="dryDialog"
         v-model:show="dryRunOpen"
         :group-id="groupId"
         :blueprint-id="blueprintId"
         :event="dryEvent"
+        :plain-inputs="dryInputs"
+        :vars="dryVars"
+        :type-groups="options?.type_groups"
+        :blueprint-name="isMain ? undefined : title"
         :running="dryRunning"
         :error="dryRunError"
         :field-errors="dryRunFields"
@@ -2455,6 +2597,7 @@ watch([groupId, userId], () => void load(), { immediate: true })
         v-model:show="dryDrawerOpen"
         :trace="dryResult.trace"
         :graph="dryResult.graph"
+        :graphs="dryResult.graphs"
         :stale="dryStale"
         @locate="locateStep"
         @clear="clearDryRun"

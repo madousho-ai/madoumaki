@@ -6,7 +6,8 @@ import type { Trace } from '../api/gen/types.gen'
 import TraceHeader from './TraceHeader.vue'
 import TraceView from './TraceView.vue'
 import { PATHS } from '../components/icons'
-import { messageSnapshot, recordedAt, sourceStep, v4Trace, type TraceOver } from '../testing/trace.fixture'
+import { messageSnapshot, NESTED_ERROR, nestedTrace, recordedAt, sourceStep, step, SUB_BLUEPRINT, v4Trace, type TraceOver } from '../testing/trace.fixture'
+import { placeholders } from '../testing/i18n'
 
 function trace(over: TraceOver = {}): Trace {
   return v4Trace({ snapshot: messageSnapshot({ text: '排队的那条' }), ...over })
@@ -107,5 +108,53 @@ describe('TraceHeader', () => {
     const w = mount(TraceView, { props: { trace: expired(), graph: null, nodeKinds: null, events: null }, global: { plugins: [i18n], stubs: { BlueprintCanvas: true } } })
     expect(w.text()).toContain('排队的那条')
     expect(w.find('[data-testid="step-0"]').exists()).toBe(false)
+  })
+})
+
+describe('TraceHeader commit and failures in sub blueprints', () => {
+  beforeEach(() => {
+    i18n.global.locale.value = 'en'
+    placeholders({ 'trace.workspaceOn': ['id'], 'trace.inBlueprint': ['blueprint', 'node'] })
+  })
+
+  const t = (key: string, named?: Record<string, unknown>) => (named ? i18n.global.t(key, named) : i18n.global.t(key))
+  const header = (tr: Trace) => mount(TraceHeader, { props: { trace: tr, graph: null, jumpFailed: true }, global: { plugins: [i18n] } })
+  const failure = `${t('failure.category.upstream')} · ${t('failure.reason.invalid_key')}`
+
+  it('shows the commit the execution ran', () => {
+    const w = header(trace({ commit: 42 }))
+    expect(w.get('[data-testid="trace-commit"]').text()).toBe('#42')
+    expect(w.find('[data-testid="trace-workspace"]').exists()).toBe(false)
+    expect(header(trace({ commit: null })).get('[data-testid="trace-commit"]').text()).toBe(t('trace.noCommit'))
+  })
+
+  it('says a dry run ran the graphs of the workspace, on top of which commit', () => {
+    const w = header(trace({ commit: 41, workspace: true, dry_run: true, trigger: 'dry_run' }))
+    expect(w.get('[data-testid="trace-workspace"]').text()).toBe(t('trace.workspace'))
+    expect(w.get('[data-testid="trace-commit"] span').text()).toBe(t('trace.workspaceOn', { id: 41 }))
+    const fresh = header(trace({ commit: null, workspace: true, dry_run: true, trigger: 'dry_run' }))
+    expect(fresh.get('[data-testid="trace-commit"] span').text()).toBe(t('trace.workspaceNoBase'))
+    expect(fresh.get('[data-testid="trace-workspace"]').text()).toBe(t('trace.workspace'))
+  })
+
+  it('names the sub blueprint and the node a failure inside it happened at, and jumps into that frame', async () => {
+    const [src, c1, , c3] = nestedTrace().main.steps!
+    const w = header(nestedTrace({ outcome: 'failed', steps: [src, c1, c3] }))
+    expect(w.get('[data-testid="trace-failed-at"]').text()).toBe(`${t('trace.inBlueprint', { blueprint: SUB_BLUEPRINT.name, node: '放过' })} · ${failure}`)
+    await w.get('[data-testid="trace-show-failed"]').trigger('click')
+    expect(w.emitted('showFailed')).toEqual([['skip', 'main/2']])
+  })
+
+  it('names a failed node of the main blueprint without a blueprint, in the main frame', async () => {
+    const w = header(trace({ outcome: 'failed', steps: [sourceStep(), step('k1', 'decision', { name: '金钱', status: 'failed', port: null, error: NESTED_ERROR })] }))
+    expect(w.get('[data-testid="trace-failed-at"]').text()).toBe(`金钱 · ${failure}`)
+    await w.get('[data-testid="trace-show-failed"]').trigger('click')
+    expect(w.emitted('showFailed')).toEqual([['k1', 'main']])
+  })
+
+  it('names no failed node when the failed output of the call caught the failure', () => {
+    const w = header(nestedTrace())
+    expect(w.find('[data-testid="trace-failed-at"]').exists()).toBe(false)
+    expect(w.find('[data-testid="trace-show-failed"]').exists()).toBe(false)
   })
 })

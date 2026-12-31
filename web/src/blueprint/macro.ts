@@ -29,8 +29,10 @@ export function newBranchId(taken: Iterable<string>, random: () => number = Math
 }
 
 // 分支在画布、执行链上显示的名字：没起名字的显示条件本身
+// 只有空白的名字 / 条件当作没填，回落到 ID（和节点上数「没写条件」的口径一致）
 export function branchLabel(b: Pick<SwitchBranch, 'name' | 'expr'> | undefined): string {
-  return b?.name || b?.expr || ''
+  if (b?.name.trim()) return b.name
+  return b?.expr.trim() ? b.expr : ''
 }
 
 export function quickItems(events: readonly BlueprintEvent[] | null | undefined, event: string | undefined): BlueprintQuickItem[] {

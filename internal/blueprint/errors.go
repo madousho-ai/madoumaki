@@ -1,9 +1,6 @@
 package blueprint
 
-import (
-	"errors"
-	"strings"
-)
+import "strings"
 
 const (
 	ReasonInvalidInput = "invalid_input"
@@ -31,6 +28,8 @@ type OpError struct {
 	Msg    string
 	// Issues is the whole check result behind graph_invalid, grouped by blueprint key.
 	Issues *Result
+	// Workspace is the old state behind a restore's graph_invalid.
+	Workspace *WorkspaceBody
 }
 
 func (e *OpError) Error() string {
@@ -57,5 +56,3 @@ var (
 	ErrConflict  error = &OpError{Reason: ReasonConflict}
 	ErrHeadMoved error = &OpError{Reason: ReasonHeadMoved}
 )
-
-var ErrNotImplemented = errors.New("not implemented")

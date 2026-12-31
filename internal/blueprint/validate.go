@@ -128,12 +128,13 @@ func ValidateSet(ctx context.Context, s Set, opts ValidateOptions) Result {
 			broken[k] = true
 		}
 	}
+	recorded := pathRecords(s)
 	for _, k := range s.Keys() {
 		b := s.Blueprints[k]
 		if k != MainKey && b.VersionID != nil {
 			continue
 		}
-		c := &graphCheck{main: k == MainKey, g: b.Graph, opts: opts}
+		c := &graphCheck{main: k == MainKey, g: b.Graph, opts: opts, recorded: recorded}
 		if c.main {
 			c.callees, c.broken = callees, broken
 		}
@@ -199,9 +200,25 @@ func subLimit(s Set, opts ValidateOptions, res Result) {
 	}
 }
 
-// uncalled is a hint on each checked sub blueprint no call node of the main
-// blueprint names.
-func uncalled(s Set, res Result) {
+// pathRecords reports whether the whole path has a record node: the main blueprint, or any sub blueprint a
+// call node of the main blueprint names. Labels added anywhere are kept only if one is walked.
+func pathRecords(s Set) bool {
+	hasRecord := func(g Graph) bool {
+		return slices.ContainsFunc(g.Nodes, func(n GraphNode) bool { return n.Kind == nodes.KindRecordSink })
+	}
+	if hasRecord(s.Blueprints[MainKey].Graph) {
+		return true
+	}
+	for k := range CalledKeys(s) {
+		if b, ok := s.Blueprints[k]; ok && k != MainKey && hasRecord(b.Graph) {
+			return true
+		}
+	}
+	return false
+}
+
+// CalledKeys are the sub blueprint keys the main blueprint's call nodes name.
+func CalledKeys(s Set) map[string]bool {
 	called := map[string]bool{}
 	for _, n := range s.Blueprints[MainKey].Graph.Nodes {
 		if n.Kind != nodes.KindCallBlueprint {
@@ -214,6 +231,13 @@ func uncalled(s Set, res Result) {
 			called[cfg.Blueprint] = true
 		}
 	}
+	return called
+}
+
+// uncalled is a hint on each checked sub blueprint no call node of the main
+// blueprint names.
+func uncalled(s Set, res Result) {
+	called := CalledKeys(s)
 	for k, r := range res.Blueprints {
 		if k != MainKey && !called[k] {
 			r.Warnings = append(r.Warnings, Warning{Location: "graph", Code: CodeUncalled})
@@ -223,11 +247,13 @@ func uncalled(s Set, res Result) {
 }
 
 type graphCheck struct {
-	main  bool
-	g     Graph
-	opts  ValidateOptions
-	errs  []FieldError
-	warns []Warning
+	main bool
+	g    Graph
+	// recorded: the whole path has a record node (pathRecords).
+	recorded bool
+	opts     ValidateOptions
+	errs     []FieldError
+	warns    []Warning
 
 	byID    map[string]int
 	kinds   []nodes.Kind
@@ -834,16 +860,14 @@ func (c *graphCheck) configWarnings() {
 	c.publicPagesInactive()
 	if c.main {
 		c.imageStorageInactive()
-		c.labelsUnrecorded()
 	}
+	c.labelsUnrecorded()
 	c.kvWarnings()
 }
 
 func (c *graphCheck) labelsUnrecorded() {
-	for _, cfg := range c.configs {
-		if _, ok := cfg.(*nodes.RecordSinkConfig); ok {
-			return
-		}
+	if c.recorded {
+		return
 	}
 	for _, n := range c.g.Nodes {
 		if n.Kind == nodes.KindAddLabels {

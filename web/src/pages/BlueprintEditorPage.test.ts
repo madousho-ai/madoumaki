@@ -18,6 +18,7 @@ import KVInspector from '../blueprint/inspector/KVInspector.vue'
 import RefInput from '../blueprint/RefInput.vue'
 import { EVT_FIELDS } from '../testing/events.fixture'
 import { STATIC } from '../mock/static'
+import { placeholders } from '../testing/i18n'
 
 const api = vi.hoisted(() => ({
   listBlueprints: vi.fn(),
@@ -45,6 +46,24 @@ vi.mock('naive-ui', async (orig) => ({
 }))
 
 const t = (key: string, named?: Record<string, unknown>) => (named ? i18n.global.t(key, named) : i18n.global.t(key))
+
+placeholders({
+  'blueprintEditor.baseGone.title': [],
+  'blueprintEditor.baseGone.desc': ['n'],
+  'blueprintEditor.baseGone.descClean': [],
+  'blueprintEditor.baseGone.download': [],
+  'blueprintEditor.baseGone.discard': [],
+  'blueprintEditor.baseGone.discardTitle': [],
+  'blueprintEditor.baseGone.discardConfirm': ['n'],
+  'blueprintEditor.baseGone.reload': [],
+  'blueprintEditor.baseGone.failed': [],
+  'blueprintEditor.checkRefused': ['reason'],
+  'blueprintCommit.refusal.tooMany': [],
+  'blueprintCommit.refusal.tooManyNodes': ['name', 'n'],
+  'blueprintCommit.whereNode': ['name'],
+  'blueprintCommit.whereEdge': ['name', 'port'],
+  'blueprintCommit.whereSep': [],
+})
 
 const CanvasStub = defineComponent({
   props: {
@@ -95,15 +114,27 @@ const Show = defineComponent({
 })
 const TraceStub = defineComponent({
   name: 'TraceView',
-  props: { trace: { type: Object, required: true }, graph: { type: Object, default: null }, nodeKinds: { type: Array, default: null } },
-  setup(props) {
+  props: {
+    trace: { type: Object, required: true },
+    graph: { type: Object, default: null },
+    graphs: { type: Object, default: null },
+    graphState: { type: String, default: null },
+    nodeKinds: { type: Array, default: null },
+  },
+  emits: ['retry-graph'],
+  setup(props, { emit }) {
     return () =>
-      h('div', {
-        'data-testid': 'trace-view',
-        'data-trace': (props.trace as { id: string }).id,
-        'data-graph': props.graph ? 'yes' : 'none',
-        'data-kinds': String((props.nodeKinds ?? []).length),
-      })
+      h(
+        'div',
+        {
+          'data-testid': 'trace-view',
+          'data-trace': (props.trace as { id: string }).id,
+          'data-graph': props.graph ? 'yes' : 'none',
+          'data-graph-state': props.graphState ?? '',
+          'data-kinds': String((props.nodeKinds ?? []).length),
+        },
+        [h('button', { 'data-testid': 'trace-retry-graph', onClick: () => { emit('retry-graph'); } })],
+      )
   },
 })
 const ExprStub = defineComponent({
@@ -121,6 +152,8 @@ const ExprStub = defineComponent({
       })
   },
 })
+// 子蓝图试跑时对话框交回的普通输入，按普通输入 ID（引用 / 常量两种形式）
+const DRY_INPUTS = { i_who: { ref: 'evt.member_join.member' }, i_n: { const: 3 } }
 const DryDialogStub = defineComponent({
   name: 'DryRunDialog',
   props: {
@@ -129,6 +162,10 @@ const DryDialogStub = defineComponent({
     running: Boolean,
     error: { type: String, default: null },
     fieldErrors: { type: Array, default: () => [] },
+    blueprintId: { type: Number, default: undefined },
+    plainInputs: { type: Array, default: undefined },
+    vars: { type: Array, default: undefined },
+    blueprintName: { type: String, default: undefined },
   },
   emits: ['run', 'update:show'],
   setup(props, { emit, expose }) {
@@ -139,6 +176,7 @@ const DryDialogStub = defineComponent({
             h('p', { 'data-testid': 'dry-dialog-error' }, props.error ?? ''),
             h('i', { 'data-testid': 'dry-dialog-fields' }, JSON.stringify(props.fieldErrors)),
             h('button', { 'data-testid': 'dry-dialog-run', onClick: () => { emit('run', { record_id: 77 }, []); } }),
+            h('button', { 'data-testid': 'dry-dialog-run-inputs', onClick: () => { emit('run', { record_id: 77 }, [], undefined, DRY_INPUTS); } }),
             h('button', { 'data-testid': 'dry-dialog-close', onClick: () => { emit('update:show', false); } }),
           ])
         : null
@@ -147,7 +185,7 @@ const DryDialogStub = defineComponent({
 // 试跑结果抽屉跟着 T133 改成新执行日志，这里只看页面怎么接它
 const DryDrawerStub = defineComponent({
   name: 'DryRunDrawer',
-  props: { show: Boolean, trace: { type: Object, required: true }, graph: { type: Object, default: null }, stale: Boolean },
+  props: { show: Boolean, trace: { type: Object, required: true }, graph: { type: Object, default: null }, graphs: { type: Object, default: null }, stale: Boolean },
   emits: ['update:show', 'locate', 'clear'],
   setup(props, { emit }) {
     return () =>
@@ -1141,6 +1179,63 @@ describe('BlueprintEditorPage', () => {
       expect(wrapper.get('[data-testid="trace-notice"]').text()).toBe(t('blueprintEditor.versionGone'))
     })
 
+    describe('in more than one blueprint (US6)', () => {
+      const failedIn = (id: string, blueprint: string | null, node: string) =>
+        row(id, { outcome: 'failed', kept_for: 'failed', failed_node: node, failed_blueprint: blueprint, error: { category: 'upstream', reason: 'invalid_key' } })
+
+      it('names the blueprint of a failed node that is in another blueprint, and only the node in this one', async () => {
+        api.listBlueprintTraces.mockResolvedValue(res({ items: [failedIn('t1-5', 'k3f9a2', 's1'), failedIn('t2-5', 'main', 'k1'), failedIn('t3-5', null, 'k1')], total: 3 }))
+        const w = await mountPage([])
+        await w.get('[data-testid="open-traces"]').trigger('click')
+        await flushPromises()
+        expect(['t1-5', 't2-5', 't3-5'].map((id) => w.get(`[data-testid="trace-error-${id}"] b`).text())).toEqual([
+          t('trace.inBlueprint', { blueprint: 'Ad check', node: 'record' }),
+          'money',
+          'money',
+        ])
+      })
+
+      it('names the main blueprint by its display name from a sub blueprint', async () => {
+        api.listBlueprintTraces.mockResolvedValue(res({ items: [failedIn('t1-9', 'main', 'k1')], total: 1 }))
+        const w = await mountPage([], { path: '/groups/12/blueprints/k3f9a2' })
+        await w.get('[data-testid="open-traces"]').trigger('click')
+        await flushPromises()
+        expect(api.listBlueprintTraces).toHaveBeenCalledWith({ path: { group_id: 12, blueprint_id: 9 }, query: { page: 1, limit: 50 } })
+        expect(w.get('[data-testid="trace-error-t1-9"] b').text()).toBe(t('trace.inBlueprint', { blueprint: t('blueprintEditor.mainName'), node: 'money' }))
+      })
+
+      async function openOne(w: Wrapper) {
+        await w.get('[data-testid="open-traces"]').trigger('click')
+        await flushPromises()
+        await w.get('[data-testid="trace-t1-5"]').trigger('click')
+        await flushPromises()
+      }
+
+      it('says the graphs are cleaned up when the commit of the trace answers 404', async () => {
+        api.listBlueprintTraces.mockResolvedValue(res({ items: [row('t1-5')], total: 1 }))
+        api.getBlueprintTrace.mockResolvedValue(res({ trace: trace('t1-5', 7) }))
+        const w = await mountPage([])
+        await openOne(w)
+        expect(w.get('[data-testid="trace-notice"]').text()).toBe(t('blueprintEditor.versionGone'))
+        expect([w.get('[data-testid="trace-view"]').attributes('data-graph'), w.get('[data-testid="trace-view"]').attributes('data-graph-state')]).toEqual(['none', 'gone'])
+      })
+
+      it('says the graphs did not load when the commit answers 503, and loads them on retry', async () => {
+        api.listBlueprintTraces.mockResolvedValue(res({ items: [row('t1-5')], total: 1 }))
+        api.getBlueprintTrace.mockResolvedValue(res({ trace: trace('t1-5', 31) }))
+        const w = await mountPage([])
+        api.getBlueprintCommit.mockResolvedValueOnce(failed(503, 'unavailable'))
+        await openOne(w)
+        expect(w.get('[data-testid="trace-notice"]').text()).toBe(t('common.loadFailed'))
+        expect([w.get('[data-testid="trace-view"]').attributes('data-graph'), w.get('[data-testid="trace-view"]').attributes('data-graph-state')]).toEqual(['none', 'failed'])
+        await w.get('[data-testid="trace-retry-graph"]').trigger('click')
+        await flushPromises()
+        expect(api.getBlueprintCommit).toHaveBeenLastCalledWith({ path: { group_id: 12, commit_id: 31 } })
+        expect([w.get('[data-testid="trace-view"]').attributes('data-graph'), w.get('[data-testid="trace-view"]').attributes('data-graph-state')]).toEqual(['yes', ''])
+        expect(w.find('[data-testid="trace-notice"]').exists()).toBe(false)
+      })
+    })
+
     it('lists an expired trace with a neutral label and how long it queued', async () => {
       api.listBlueprintTraces.mockResolvedValue(res({ items: [row('t3-5', { outcome: 'expired', kept_for: 'expired', queued_ms: 61000 })], total: 1 }))
       const wrapper = await mountPage([])
@@ -1500,12 +1595,13 @@ describe('BlueprintEditorPage', () => {
       await flushPromises()
     }
 
-    it('is not offered without group.blueprints.manage, nor on a sub blueprint', async () => {
+    // US6：子蓝图上也能试跑（子蓝图试跑的完整测试在别处）
+    it('is not offered without group.blueprints.manage, and is offered on a sub blueprint', async () => {
       const viewer = await mountPage([])
       expect(viewer.find('[data-testid="open-dry-run"]').exists()).toBe(false)
       viewer.unmount()
       const sub = await mountPage(MANAGE, { path: '/groups/12/blueprints/k3f9a2' })
-      expect(sub.find('[data-testid="open-dry-run"]').exists()).toBe(false)
+      expect(sub.get('[data-testid="open-dry-run"]').attributes('disabled')).toBeUndefined()
     })
 
     it('dry runs the uncommitted workspace and marks the walked nodes and lines on the canvas', async () => {
@@ -1669,6 +1765,124 @@ describe('BlueprintEditorPage', () => {
       })
       await flushPromises()
       expect(wrapper.get('[data-testid="editor-notice"]').text()).toContain('试跑太频繁，5 秒后再试。')
+    })
+
+    describe('on a sub blueprint (US6)', () => {
+      const PLAIN = [
+        { id: 'i_who', name: '谁', type: 'participant', required: true, help: '' },
+        { id: 'i_n', name: '次数', type: 'number', required: false, help: '' },
+      ]
+      const subWith = (event: string, inputs: unknown[]): Graph => ({
+        schema: 4,
+        nodes: [
+          { id: 'start', kind: 'start', name: 'Start', pos: [0, 0], config: { event, inputs, enrich: {} } },
+          { id: 's1', kind: 'record_sink', name: 'record', ref: 'r1', pos: [240, 0], config: { image_storage: 'metadata' } },
+        ] as unknown as GraphNode[],
+        edges: [{ from: 'start', port: 'out', to: 's1' }],
+      })
+      const SUB_MJ = subWith('member_join', PLAIN)
+      const STORE = storageKey(111, 12)
+      const SUB_PATH = '/groups/12/blueprints/k3f9a2'
+      const dialogProps = (w: Wrapper) => {
+        const d = w.getComponent(DryDialogStub)
+        return { blueprintId: d.props('blueprintId'), event: d.props('event'), vars: d.props('vars'), blueprintName: d.props('blueprintName'), plainInputs: d.props('plainInputs') }
+      }
+      const varsOf = (event: string) => OPTIONS.events!.find((e) => e.event === event)!.vars
+
+      beforeEach(() => {
+        commits.set(31, {
+          commit: HEAD,
+          folders: [],
+          blueprints: [
+            { id: 5, key: 'main', name: 'main', folder: null, graph: GRAPH, is_main: true, version: 3 },
+            { id: 9, key: 'k3f9a2', name: 'Ad check', folder: null, graph: SUB_MJ, is_main: false, version: 1 },
+          ],
+        })
+      })
+
+      async function runWithInputs(w: Wrapper) {
+        await w.get('[data-testid="open-dry-run"]').trigger('click')
+        await w.get('[data-testid="dry-dialog-run-inputs"]').trigger('click')
+        await flushPromises()
+      }
+
+      it('targets the sub blueprint and passes on the plain inputs the dialog gave, by input ID', async () => {
+        api.runBlueprintDryRun.mockResolvedValue(res({ trace: DRY_TRACE }))
+        const w = await mountPage(MANAGE, { path: SUB_PATH })
+        await runWithInputs(w)
+        expect(api.runBlueprintDryRun).toHaveBeenCalledTimes(1)
+        const call = api.runBlueprintDryRun.mock.calls[0][0] as { path: unknown; body: Record<string, unknown> }
+        expect(call.path).toEqual({ group_id: 12 })
+        expect(call.body).toEqual({ base: 31, blueprints: {}, deleted: [], folders: {}, target: 'k3f9a2', sample: { record_id: 77 }, inputs: { i_who: { ref: 'evt.member_join.member' }, i_n: { const: 3 } } })
+      })
+
+      it('sends no inputs key from the main blueprint, even when the dialog hands some over', async () => {
+        api.runBlueprintDryRun.mockResolvedValue(res({ trace: DRY_TRACE }))
+        const w = await mountPage(MANAGE)
+        await runWithInputs(w)
+        const body = (api.runBlueprintDryRun.mock.calls[0][0] as { body: Record<string, unknown> }).body
+        expect(body.target).toBe('main')
+        expect(Object.keys(body).sort()).toEqual(['base', 'blueprints', 'deleted', 'folders', 'sample', 'target'])
+      })
+
+      it('hands the dialog the ID, name, event, variables and plain inputs of the sub blueprint', async () => {
+        const w = await mountPage(MANAGE, { path: SUB_PATH })
+        expect(dialogProps(w)).toEqual({ blueprintId: 9, event: 'member_join', vars: varsOf('member_join'), blueprintName: 'Ad check', plainInputs: PLAIN })
+      })
+
+      it('hands the dialog no plain inputs and no name on the main blueprint', async () => {
+        const w = await mountPage(MANAGE)
+        expect(dialogProps(w)).toEqual({ blueprintId: 5, event: 'message', vars: varsOf('message'), blueprintName: undefined, plainInputs: undefined })
+      })
+
+      it('takes the plain inputs and the event from the start node as changed in the workspace', async () => {
+        const changed = [{ id: 'i_who', name: '成员', type: 'participant', required: true, help: '' }]
+        localStorage.setItem(STORE, JSON.stringify({ v: 1, base: 31, folders: null, deleted: [], conflicts: [] }))
+        localStorage.setItem(`${STORE}.k3f9a2`, JSON.stringify({ name: 'Ad check', folder: null, graph: subWith('join_request', changed) }))
+        const w = await mountPage(MANAGE, { path: SUB_PATH })
+        expect(dialogProps(w)).toEqual({ blueprintId: 9, event: 'join_request', vars: varsOf('join_request'), blueprintName: 'Ad check', plainInputs: changed })
+      })
+
+      it('gives ID 0 for a sub blueprint that was never committed', async () => {
+        localStorage.setItem(STORE, JSON.stringify({ v: 1, base: 31, folders: null, deleted: [], conflicts: [] }))
+        localStorage.setItem(`${STORE}.knew0001`, JSON.stringify({ name: '新的', folder: null, graph: SUB_MJ }))
+        const w = await mountPage(MANAGE, { path: '/groups/12/blueprints/knew0001' })
+        expect(dialogProps(w)).toEqual({ blueprintId: 0, event: 'member_join', vars: varsOf('member_join'), blueprintName: '新的', plainInputs: PLAIN })
+      })
+
+      it('hands a refused plain input back to the dialog, which stays open', async () => {
+        const errors = [{ location: 'body.inputs/i_n', message: 'expected_number' }]
+        api.runBlueprintDryRun.mockResolvedValue(failed(422, 'invalid_input', errors))
+        const w = await mountPage(MANAGE, { path: SUB_PATH })
+        await runWithInputs(w)
+        expect(w.find('[data-testid="dry-dialog"]').exists()).toBe(true)
+        expect(JSON.parse(w.get('[data-testid="dry-dialog-fields"]').text())).toEqual(errors)
+        expect(w.get('[data-testid="dry-dialog-error"]').text()).toBe(t('blueprintEditor.dryRun.error.invalid'))
+      })
+
+      it('says the sample is another event than the start node on 422 sample_invalid', async () => {
+        api.runBlueprintDryRun.mockResolvedValue(failed(422, 'sample_invalid'))
+        const w = await mountPage(MANAGE, { path: SUB_PATH })
+        await runWithInputs(w)
+        expect(w.get('[data-testid="dry-dialog-error"]').text()).toBe(t('blueprintEditor.dryRun.error.sampleEvent'))
+      })
+
+      it('keeps the general wording for 422 sample_invalid on the main blueprint', async () => {
+        api.runBlueprintDryRun.mockResolvedValue(failed(422, 'sample_invalid'))
+        const w = await mountPage(MANAGE)
+        await dryRun(w)
+        expect(w.get('[data-testid="dry-dialog-error"]').text()).toBe(t('blueprintEditor.dryRun.error.invalid'))
+      })
+
+      it('hands the result drawer the graphs of the workspace, uncommitted changes included', async () => {
+        const mainEdited: Graph = { ...GRAPH, nodes: GRAPH.nodes!.map((n) => (n.id === 'r1' ? { ...n, name: 'ads' } : n)) }
+        localStorage.setItem(STORE, JSON.stringify({ v: 1, base: 31, folders: null, deleted: [], conflicts: [] }))
+        localStorage.setItem(`${STORE}.main`, JSON.stringify({ name: 'main', folder: null, graph: mainEdited }))
+        api.runBlueprintDryRun.mockResolvedValue(res({ trace: DRY_TRACE }))
+        const w = await mountPage(MANAGE, { path: SUB_PATH })
+        await runWithInputs(w)
+        expect(w.getComponent(DryDrawerStub).props('graphs')).toEqual({ main: mainEdited, k3f9a2: SUB_MJ })
+      })
     })
 
     it('says when dry runs are not available right now', async () => {
@@ -2652,6 +2866,233 @@ describe('BlueprintEditorPage', () => {
       await wrapper.get('[data-testid="pick-k1"]').trigger('click')
       const refs = wrapper.findAllComponents(RefInput)
       expect(refs.map((r) => r.props('warnings'))).toEqual([[{ path: 'inputs/material', code: 'maybe_nil' }]])
+    })
+  })
+
+  describe('undo history by blueprint (US4)', () => {
+    const at = (w: Wrapper, id: string) => w.getComponent(CanvasStub).props('nodes').find((n) => n.id === id)!.position
+    const canUndo = (w: Wrapper) => w.get('[data-testid="undo"]').attributes('disabled') === undefined
+
+    async function drag(w: Wrapper, id: string, position: { x: number; y: number }) {
+      await move(w, id, position)
+      w.getComponent(CanvasStub).vm.$emit('drag-end')
+      await flushPromises()
+    }
+
+    async function open(w: Wrapper, path: string) {
+      await w.vm.$router.push(path)
+      await flushPromises()
+    }
+
+    it('does not count opening a blueprint as a step', async () => {
+      const w = await mountPage(MANAGE)
+      expect(canUndo(w)).toBe(false)
+      await open(w, '/groups/12/blueprints/k3f9a2')
+      expect(names(w)).toEqual(['Start', 'record'])
+      expect(canUndo(w)).toBe(false)
+    })
+
+    it('keeps the steps of each blueprint when switching between them', async () => {
+      const w = await mountPage(MANAGE)
+      await drag(w, 'k1', { x: 250, y: 0 })
+      await drag(w, 'k1', { x: 260, y: 0 })
+      await open(w, '/groups/12/blueprints/k3f9a2')
+      expect(canUndo(w)).toBe(false)
+      await drag(w, 's1', { x: 300, y: 40 })
+      await open(w, '/groups/12/blueprints')
+      expect(at(w, 'k1')).toEqual({ x: 260, y: 0 })
+      expect(canUndo(w)).toBe(true)
+      press('z', { ctrl: true })
+      await flushPromises()
+      expect(at(w, 'k1')).toEqual({ x: 250, y: 0 })
+      press('z', { ctrl: true })
+      await flushPromises()
+      expect(at(w, 'k1')).toEqual({ x: 240, y: 0 })
+      expect(canUndo(w)).toBe(false)
+      await open(w, '/groups/12/blueprints/k3f9a2')
+      expect(at(w, 's1')).toEqual({ x: 300, y: 40 })
+      press('z', { ctrl: true })
+      await flushPromises()
+      expect(at(w, 's1')).toEqual({ x: 240, y: 0 })
+      expect(canUndo(w)).toBe(false)
+    })
+  })
+
+  describe('base commit cleaned up (US4)', () => {
+    const HEAD_STORE = storageKey(111, 12)
+    const EDITED: Graph = { ...GRAPH, nodes: GRAPH.nodes!.map((n) => (n.id === 'r1' ? { ...n, name: 'ads' } : n)) }
+
+    // 浏览器里存着从提交 29 开始的改动；29 已被清理，取它答 404
+    function storedOn29(changed = true) {
+      localStorage.setItem(HEAD_STORE, JSON.stringify({ v: 1, base: 29, folders: null, deleted: [], conflicts: [] }))
+      if (changed) localStorage.setItem(`${HEAD_STORE}.main`, JSON.stringify({ name: 'main', folder: null, graph: EDITED }))
+    }
+
+    it('offers only download and discard, with nothing to edit', async () => {
+      storedOn29()
+      const w = await mountPage(MANAGE)
+      const gone = w.get('[data-testid="editor-base-gone"]')
+      expect(gone.get('h2').text()).toBe(t('blueprintEditor.baseGone.title'))
+      expect(gone.get('p').text()).toBe(t('blueprintEditor.baseGone.desc', { n: 1 }))
+      expect(w.get('[data-testid="base-gone-download"]').text()).toBe(t('blueprintEditor.baseGone.download'))
+      expect(w.get('[data-testid="base-gone-discard"]').text()).toBe(t('blueprintEditor.baseGone.discard'))
+      for (const id of ['canvas', 'commit', 'undo', 'redo', 'editor-not-found', 'editor-load-error']) expect([id, w.find(`[data-testid="${id}"]`).exists()]).toEqual([id, false])
+      const ws = useWorkspaceStore()
+      expect(ws.status).toBe('base_gone')
+      expect(ws.view.main.graph).toEqual(EDITED)
+    })
+
+    it('hands the stored changes to the download', async () => {
+      storedOn29()
+      const w = await mountPage(MANAGE)
+      const ws = useWorkspaceStore()
+      const spy = vi.spyOn(ws, 'downloadChanges').mockImplementation(() => undefined)
+      await w.get('[data-testid="base-gone-download"]').trigger('click')
+      expect(spy).toHaveBeenCalledTimes(1)
+    })
+
+    it('drops the changes onto the server head only after a confirmation', async () => {
+      storedOn29()
+      dialog.error.mockReturnValue({})
+      const w = await mountPage(MANAGE)
+      expect(api.listBlueprints).toHaveBeenCalledTimes(1)
+      await w.get('[data-testid="base-gone-discard"]').trigger('click')
+      await flushPromises()
+      expect(dialog.error).toHaveBeenCalledTimes(1)
+      const opts = dialog.error.mock.calls[0][0] as { title: string; content: string; onPositiveClick: () => Promise<unknown> }
+      expect([opts.title, opts.content]).toEqual([t('blueprintEditor.baseGone.discardTitle'), t('blueprintEditor.baseGone.discardConfirm', { n: 1 })])
+      expect(api.listBlueprints).toHaveBeenCalledTimes(1)
+      expect(useWorkspaceStore().status).toBe('base_gone')
+
+      await opts.onPositiveClick()
+      await flushPromises()
+      const ws = useWorkspaceStore()
+      expect(api.listBlueprints).toHaveBeenCalledTimes(2)
+      expect([ws.status, ws.base, ws.dirty]).toEqual(['ready', 31, false])
+      expect(localStorage.getItem(HEAD_STORE)).toBe(null)
+      expect(localStorage.getItem(`${HEAD_STORE}.main`)).toBe(null)
+      expect(w.find('[data-testid="editor-base-gone"]').exists()).toBe(false)
+      expect(names(w)).toEqual(['消息源', 'money', 'record'])
+    })
+
+    it('keeps the changes when the confirmation is turned down', async () => {
+      storedOn29()
+      dialog.error.mockReturnValue({})
+      const w = await mountPage(MANAGE)
+      await w.get('[data-testid="base-gone-discard"]').trigger('click')
+      ;(dialog.error.mock.calls[0][0] as { onNegativeClick: () => void }).onNegativeClick()
+      await flushPromises()
+      expect(api.listBlueprints).toHaveBeenCalledTimes(1)
+      expect(useWorkspaceStore().status).toBe('base_gone')
+      expect(w.find('[data-testid="editor-base-gone"]').exists()).toBe(true)
+    })
+
+    it('says why when the head cannot be loaded, and stays', async () => {
+      storedOn29()
+      dialog.error.mockReturnValue({})
+      const w = await mountPage(MANAGE)
+      api.listBlueprints.mockResolvedValue(failed(500, 'internal'))
+      await w.get('[data-testid="base-gone-discard"]').trigger('click')
+      await (dialog.error.mock.calls[0][0] as { onPositiveClick: () => Promise<unknown> }).onPositiveClick()
+      await flushPromises()
+      expect(w.get('[data-testid="base-gone-error"]').text()).toBe(t('blueprintEditor.baseGone.failed'))
+      expect(useWorkspaceStore().status).toBe('base_gone')
+    })
+
+    it('reloads without asking when nothing is uncommitted', async () => {
+      storedOn29(false)
+      const w = await mountPage(MANAGE)
+      expect(w.get('[data-testid="editor-base-gone"] p').text()).toBe(t('blueprintEditor.baseGone.descClean'))
+      expect(w.find('[data-testid="base-gone-download"]').exists()).toBe(false)
+      expect(w.get('[data-testid="base-gone-discard"]').text()).toBe(t('blueprintEditor.baseGone.reload'))
+      await w.get('[data-testid="base-gone-discard"]').trigger('click')
+      await flushPromises()
+      expect(dialog.error).not.toHaveBeenCalled()
+      expect(useWorkspaceStore().status).toBe('ready')
+      expect(names(w)).toEqual(['消息源', 'money', 'record'])
+    })
+
+    it('switches to it when the check answers 410', async () => {
+      fakeCheckTimers()
+      api.checkBlueprintSet.mockResolvedValue(failed(410, 'base_gone'))
+      const w = await mountPage(MANAGE)
+      await checked()
+      expect(w.find('[data-testid="editor-base-gone"]').exists()).toBe(true)
+      expect(w.find('[data-testid="canvas"]').exists()).toBe(false)
+    })
+
+    it('switches to it when the commit answers 410, keeping the change', async () => {
+      api.commitBlueprints.mockResolvedValue(failed(410, 'base_gone'))
+      const w = await mountPage(MANAGE)
+      await rename(w, 'r1', 'ads')
+      await commit(w)
+      expect(w.find('[data-testid="commit-dialog"]').exists()).toBe(false)
+      expect(w.get('[data-testid="editor-base-gone"] p').text()).toBe(t('blueprintEditor.baseGone.desc', { n: 1 }))
+      expect(useWorkspaceStore().view.main.graph.nodes!.find((n) => n.id === 'r1')!.name).toBe('ads')
+    })
+  })
+
+  describe('check refused as too large (US4)', () => {
+    it('says the check did not run and why, apart from a failed check', async () => {
+      fakeCheckTimers()
+      api.checkBlueprintSet.mockResolvedValue(failed(422, 'invalid_input', [{ location: 'body.blueprints', message: 'too_many' }]))
+      const w = await mountPage(MANAGE)
+      await checked()
+      expect(w.get('[data-testid="check-refused"]').text()).toBe(t('blueprintEditor.checkRefused', { reason: t('blueprintCommit.refusal.tooMany') }))
+      expect(w.find('[data-testid="check-failed"]').exists()).toBe(false)
+    })
+
+    it('names the blueprint with too many nodes', async () => {
+      fakeCheckTimers()
+      api.checkBlueprintSet.mockResolvedValue(failed(422, 'invalid_input', [{ location: 'body.blueprints.k3f9a2.graph.nodes', message: 'too_many_nodes' }]))
+      const w = await mountPage(MANAGE)
+      await checked()
+      expect(w.get('[data-testid="check-refused"]').text()).toBe(
+        t('blueprintEditor.checkRefused', { reason: t('blueprintCommit.refusal.tooManyNodes', { name: 'Ad check', n: OPTIONS.limits.nodes }) }),
+      )
+    })
+  })
+
+  describe('a warning on a data input without a range (US4)', () => {
+    it('is listed under the input box, with its path, and not again in the notice list', async () => {
+      fakeCheckTimers()
+      api.checkBlueprintSet.mockResolvedValue(
+        checkResult({ warnings: [{ location: 'nodes/k1/inputs/material', code: 'maybe_nil' }, { location: 'nodes/k1', code: 'no_key' }] }),
+      )
+      const w = await mountPage(MANAGE)
+      await checked()
+      await w.get('[data-testid="pick-k1"]').trigger('click')
+      const under = w.get('[data-testid="ref-material-warnings"]').findAll('li')
+      expect(under.map((li) => [li.attributes('data-issue-path'), li.text()])).toEqual([['inputs/material', t('graphWarning.maybe_nil')]])
+      expect(w.get('[data-testid="inspector-warnings"]').findAll('li').map((li) => li.text())).toEqual([t('graphWarning.no_key')])
+    })
+
+    it('stays in the notice list when it has a range the input box marks', async () => {
+      fakeCheckTimers()
+      api.checkBlueprintSet.mockResolvedValue(checkResult({ warnings: [{ location: 'nodes/k1/inputs/material', code: 'maybe_nil', from: 0, to: 3 }] }))
+      const w = await mountPage(MANAGE)
+      await checked()
+      await w.get('[data-testid="pick-k1"]').trigger('click')
+      expect(w.find('[data-testid="ref-material-warnings"]').exists()).toBe(false)
+    })
+  })
+
+  describe('locating a commit problem on another blueprint (US4)', () => {
+    it('opens that blueprint and selects the node of the problem', async () => {
+      api.commitBlueprints.mockResolvedValue({
+        data: undefined,
+        error: { status: 422, issues: { k3f9a2: { errors: [{ code: 'ref_unknown', location: 'nodes/s1/inputs/subject', param: 'evt.x' }], warnings: [], node_events: {}, scope: {} } } },
+        response: new Response(null, { status: 422, headers: { 'X-Madoumaki-Reason': 'graph_invalid' } }),
+      })
+      const w = await mountPage(MANAGE)
+      await rename(w, 'r1', 'ads')
+      await commit(w)
+      expect(w.get('[data-testid="commit-issue-k3f9a2-0-open"]').text()).toBe(t('blueprintCommit.whereNode', { name: 'record' }))
+      await w.get('[data-testid="commit-issue-k3f9a2-0-open"]').trigger('click')
+      await flushPromises()
+      expect(w.vm.$router.currentRoute.value.fullPath).toBe('/groups/12/blueprints/k3f9a2')
+      expect(names(w)).toEqual(['Start', 'record'])
+      expect(w.getComponent(CanvasStub).props('nodes').filter((n) => n.selected).map((n) => n.id)).toEqual(['s1'])
     })
   })
 })

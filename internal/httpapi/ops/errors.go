@@ -68,9 +68,6 @@ func mapErr(err error) error {
 		}
 		return huma.ErrorWithHeaders(huma.NewError(http.StatusUnprocessableEntity, "invalid sample", details...),
 			http.Header{"X-Madoumaki-Reason": {dryrun.ReasonSampleInvalid}})
-	case errors.Is(err, blueprint.ErrNotImplemented):
-		return huma.ErrorWithHeaders(huma.NewError(http.StatusNotImplemented, "not implemented"),
-			http.Header{"X-Madoumaki-Reason": {reasonNotImplemented}})
 	case errors.Is(err, auth.ErrUnauthenticated):
 		return huma.Error401Unauthorized("login required")
 	case errors.Is(err, auth.ErrNotFound), errors.Is(err, store.ErrNotFound):
@@ -204,18 +201,18 @@ func blueprintOpErr(e *blueprint.OpError) error {
 	return huma.ErrorWithHeaders(se, http.Header{"X-Madoumaki-Reason": {e.Reason}})
 }
 
-const reasonNotImplemented = "not_implemented"
-
 // GraphInvalidError is the body of a 422 graph_invalid: the standard error
 // plus the issues of every checked blueprint, by key.
 type GraphInvalidError struct {
 	huma.ErrorModel
 
 	Issues map[string]BlueprintIssues `json:"issues" doc:"Issues of each checked blueprint, by key"`
+	// Workspace is only set by restoreBlueprintCommit.
+	Workspace *WorkspaceBody `json:"workspace,omitempty" required:"false" doc:"Only on a refused restore: the old state as a workspace on top of the head, to fix in the editor"`
 }
 
 func graphInvalid(status int, e *blueprint.OpError) huma.StatusError {
-	out := &GraphInvalidError{Issues: issues(*e.Issues)}
+	out := &GraphInvalidError{Issues: issues(*e.Issues), Workspace: workspaceBody(e.Workspace)}
 	if m, ok := huma.NewError(status, e.Msg).(*huma.ErrorModel); ok {
 		out.ErrorModel = *m
 	} else {

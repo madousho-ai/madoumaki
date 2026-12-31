@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/madousho-ai/madoumaki/internal/blueprint"
-	"github.com/madousho-ai/madoumaki/internal/store"
 	"github.com/madousho-ai/madoumaki/internal/testutil"
 	"github.com/madousho-ai/madoumaki/internal/testutil/bp"
 )
@@ -34,27 +33,6 @@ func spamSub() bp.Blueprint {
 // callMain is message → call1 (adchk) → r1.
 func callMain() blueprint.Graph {
 	return bp.Chain(bp.Message, bp.Call(adKey), bp.Record().Ref("r1"))
-}
-
-// bypassRow is a blueprint_bypasses row; At is RFC 3339 in UTC.
-type bypassRow struct {
-	Node   string
-	Callee int64
-	By     int64
-	At     string
-}
-
-func (f *fixture) bypassRows(t *testing.T, groupID int64) []bypassRow {
-	t.Helper()
-	var rs []store.BlueprintBypass
-	if err := f.DB.Where("group_id = ?", groupID).Order("node_id").Find(&rs).Error; err != nil {
-		t.Fatal(err)
-	}
-	out := make([]bypassRow, len(rs))
-	for i, r := range rs {
-		out[i] = bypassRow{Node: r.NodeID, Callee: r.CalleeBlueprintID, By: r.SetBy, At: r.SetAt.UTC().Format(time.RFC3339Nano)}
-	}
-	return out
 }
 
 // The bypass request and its 200 answer have the shape of PUT main-blueprint/disabled's.
@@ -106,12 +84,12 @@ func TestBypassSwitchWritesNoCommit(t *testing.T) {
 	before := f.CommitState(t, gid)
 	testutil.Eq(t, "commits before", len(before.Commits), 1)
 	testutil.Eq(t, "versions before", len(before.Versions), 2)
-	testutil.Eq(t, "bypass rows before", f.bypassRows(t, gid), []bypassRow{})
+	testutil.Eq(t, "bypass rows before", f.BypassRows(t, gid), []testutil.BypassRow{})
 	testutil.Eq(t, "listed before", f.listedBypasses(t, f.Owner), []string{})
 
 	f.Clock.Set(t0.Add(time.Minute))
 	f.mustBypass(t, f.Owner, "call1", true)
-	testutil.Eq(t, "bypass rows after turning on", f.bypassRows(t, gid), []bypassRow{
+	testutil.Eq(t, "bypass rows after turning on", f.BypassRows(t, gid), []testutil.BypassRow{
 		{Node: "call1", Callee: adID, By: ownerID, At: "2026-12-30T08:01:00Z"},
 	})
 	testutil.Eq(t, "listed after turning on", f.listedBypasses(t, f.Admin), []string{"call1"})
@@ -119,13 +97,13 @@ func TestBypassSwitchWritesNoCommit(t *testing.T) {
 
 	f.Clock.Set(t0.Add(2 * time.Minute))
 	f.mustBypass(t, f.Admin, "call1", false)
-	testutil.Eq(t, "bypass rows after turning off", f.bypassRows(t, gid), []bypassRow{})
+	testutil.Eq(t, "bypass rows after turning off", f.BypassRows(t, gid), []testutil.BypassRow{})
 	testutil.Eq(t, "listed after turning off", f.listedBypasses(t, f.Owner), []string{})
 	testutil.Eq(t, "commit state after turning off", f.CommitState(t, gid), before)
 
 	// Off when already off: the state machine of data-model §5.3 has nothing to delete.
 	f.mustBypass(t, f.Admin, "call1", false)
-	testutil.Eq(t, "bypass rows after turning off again", f.bypassRows(t, gid), []bypassRow{})
+	testutil.Eq(t, "bypass rows after turning off again", f.BypassRows(t, gid), []testutil.BypassRow{})
 	testutil.Eq(t, "commit state after turning off again", f.CommitState(t, gid), before)
 }
 
@@ -143,8 +121,8 @@ func TestH7_BypassNodeNotInHeadIsNotFound(t *testing.T) {
 
 	f.Clock.Set(t0.Add(2 * time.Minute))
 	f.mustBypass(t, f.Owner, "call2", true)
-	want := []bypassRow{{Node: "call2", Callee: adID, By: ownerID, At: "2026-12-30T08:02:00Z"}}
-	testutil.Eq(t, "bypass rows with call2 on", f.bypassRows(t, gid), want)
+	want := []testutil.BypassRow{{Node: "call2", Callee: adID, By: ownerID, At: "2026-12-30T08:02:00Z"}}
+	testutil.Eq(t, "bypass rows with call2 on", f.BypassRows(t, gid), want)
 	before := f.CommitState(t, gid)
 
 	for _, c := range []struct {
@@ -159,7 +137,7 @@ func TestH7_BypassNodeNotInHeadIsNotFound(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			for _, on := range []bool{true, false} {
 				f.bypass(t, f.Owner, c.node, on).MustStatus(t, http.StatusNotFound)
-				testutil.Eq(t, "bypass rows", f.bypassRows(t, gid), want)
+				testutil.Eq(t, "bypass rows", f.BypassRows(t, gid), want)
 				testutil.Eq(t, "listed", f.listedBypasses(t, f.Owner), []string{"call2"})
 				testutil.Eq(t, "commit state", f.CommitState(t, gid), before)
 			}
@@ -177,15 +155,15 @@ func TestH7_BypassBeforeTheFirstCommitIsNotFound(t *testing.T) {
 	otherAd := bp.BlueprintID(t, f, other.ID, adKey)
 
 	f.bypassIn(t, f.Owner, gid, "call1", true).MustStatus(t, http.StatusNotFound)
-	testutil.Eq(t, "bypass rows", f.bypassRows(t, gid), []bypassRow{})
+	testutil.Eq(t, "bypass rows", f.BypassRows(t, gid), []testutil.BypassRow{})
 	testutil.Eq(t, "head", f.HeadCommitID(t, gid), int64(0))
-	testutil.Eq(t, "other group's bypass rows", f.bypassRows(t, other.ID), []bypassRow{})
+	testutil.Eq(t, "other group's bypass rows", f.BypassRows(t, other.ID), []testutil.BypassRow{})
 
 	f.bypassIn(t, f.Owner, other.ID, "call1", true).MustStatus(t, http.StatusOK)
-	testutil.Eq(t, "other group's bypass rows after turning on there", f.bypassRows(t, other.ID), []bypassRow{
+	testutil.Eq(t, "other group's bypass rows after turning on there", f.BypassRows(t, other.ID), []testutil.BypassRow{
 		{Node: "call1", Callee: otherAd, By: ownerID, At: "2026-12-30T08:00:00Z"},
 	})
-	testutil.Eq(t, "bypass rows after the other group turned on", f.bypassRows(t, gid), []bypassRow{})
+	testutil.Eq(t, "bypass rows after the other group turned on", f.BypassRows(t, gid), []testutil.BypassRow{})
 }
 
 // Only call nodes have a bypass switch (FR-036). Read here: a node of the head's main blueprint
@@ -201,7 +179,7 @@ func TestBypassOnANodeThatCallsNothingIsNotFound(t *testing.T) {
 	for _, node := range []string{"r1", blueprint.SourceNodeID(bp.Message)} {
 		t.Run(node, func(t *testing.T) {
 			f.bypass(t, f.Owner, node, true).MustStatus(t, http.StatusNotFound)
-			testutil.Eq(t, "bypass rows", f.bypassRows(t, gid), []bypassRow{})
+			testutil.Eq(t, "bypass rows", f.BypassRows(t, gid), []testutil.BypassRow{})
 			testutil.Eq(t, "commit state", f.CommitState(t, gid), before)
 		})
 	}
@@ -227,20 +205,20 @@ func TestBypassByNonManagerIsNotFound(t *testing.T) {
 	for _, c := range others {
 		t.Run(c.name+" turns on", func(t *testing.T) {
 			f.bypass(t, c.cl, "call1", true).MustStatus(t, http.StatusNotFound)
-			testutil.Eq(t, "bypass rows", f.bypassRows(t, gid), []bypassRow{})
+			testutil.Eq(t, "bypass rows", f.BypassRows(t, gid), []testutil.BypassRow{})
 			testutil.Eq(t, "commit state", f.CommitState(t, gid), before)
 		})
 	}
 
 	f.Clock.Set(t0.Add(time.Minute))
 	f.mustBypass(t, f.Admin, "call1", true)
-	want := []bypassRow{{Node: "call1", Callee: adID, By: adminID, At: "2026-12-30T08:01:00Z"}}
-	testutil.Eq(t, "bypass rows after the admin turned on", f.bypassRows(t, gid), want)
+	want := []testutil.BypassRow{{Node: "call1", Callee: adID, By: adminID, At: "2026-12-30T08:01:00Z"}}
+	testutil.Eq(t, "bypass rows after the admin turned on", f.BypassRows(t, gid), want)
 
 	for _, c := range others {
 		t.Run(c.name+" turns off", func(t *testing.T) {
 			f.bypass(t, c.cl, "call1", false).MustStatus(t, http.StatusNotFound)
-			testutil.Eq(t, "bypass rows", f.bypassRows(t, gid), want)
+			testutil.Eq(t, "bypass rows", f.BypassRows(t, gid), want)
 			testutil.Eq(t, "commit state", f.CommitState(t, gid), before)
 		})
 	}
@@ -260,26 +238,26 @@ func TestC29_CommitDroppingTheNodeDeletesItsBypass(t *testing.T) {
 	f.mustBypass(t, f.Owner, "call1", true)
 	f.Clock.Set(t0.Add(2 * time.Minute))
 	f.mustBypass(t, f.Admin, "call2", true)
-	both := []bypassRow{
+	both := []testutil.BypassRow{
 		{Node: "call1", Callee: adID, By: ownerID, At: "2026-12-30T08:01:00Z"},
 		{Node: "call2", Callee: adID, By: adminID, At: "2026-12-30T08:02:00Z"},
 	}
-	testutil.Eq(t, "bypass rows with both on", f.bypassRows(t, gid), both)
+	testutil.Eq(t, "bypass rows with both on", f.BypassRows(t, gid), both)
 
 	f.Clock.Set(t0.Add(3 * time.Minute))
 	changedSub := bp.Sub(adKey, bp.Message).Name("广告检测").Chain(bp.AddLabels("ad").Ref("x1"))
 	c2 := f.mustCommit(t, f.Owner, bp.Body(&c1).WithSub(changedSub), "").Commit.ID
-	testutil.Eq(t, "bypass rows after a commit of the sub blueprint only", f.bypassRows(t, gid), both)
+	testutil.Eq(t, "bypass rows after a commit of the sub blueprint only", f.BypassRows(t, gid), both)
 
 	f.Clock.Set(t0.Add(4 * time.Minute))
 	g3 := bp.Main(bp.On(bp.Message, bp.Call(adKey), bp.Call(adKey), bp.Record().Ref("r1")), bp.On(bp.MemberJoin, bp.Record().Ref("r2")))
 	c3 := f.mustCommit(t, f.Owner, bp.Body(&c2).WithMain(g3), "").Commit.ID
-	testutil.Eq(t, "bypass rows after a commit keeping both nodes", f.bypassRows(t, gid), both)
+	testutil.Eq(t, "bypass rows after a commit keeping both nodes", f.BypassRows(t, gid), both)
 
 	f.Clock.Set(t0.Add(5 * time.Minute))
 	g4 := bp.Chain(bp.Message, bp.Call(adKey).Ref("call2"), bp.Record().Ref("r1"))
 	f.mustCommit(t, f.Owner, bp.Body(&c3).WithMain(g4), "")
-	testutil.Eq(t, "bypass rows after the commit dropping call1", f.bypassRows(t, gid), []bypassRow{
+	testutil.Eq(t, "bypass rows after the commit dropping call1", f.BypassRows(t, gid), []testutil.BypassRow{
 		{Node: "call2", Callee: adID, By: adminID, At: "2026-12-30T08:02:00Z"},
 	})
 	testutil.Eq(t, "listed after the commit dropping call1", f.listedBypasses(t, f.Owner), []string{"call2"})
@@ -300,37 +278,22 @@ func TestBypassRowOfANodeNowCallingAnotherSubStays(t *testing.T) {
 
 	f.Clock.Set(t0.Add(time.Minute))
 	f.mustBypass(t, f.Owner, "call1", true)
-	stale := []bypassRow{{Node: "call1", Callee: adID, By: ownerID, At: "2026-12-30T08:01:00Z"}}
-	testutil.Eq(t, "bypass rows calling adchk", f.bypassRows(t, gid), stale)
+	stale := []testutil.BypassRow{{Node: "call1", Callee: adID, By: ownerID, At: "2026-12-30T08:01:00Z"}}
+	testutil.Eq(t, "bypass rows calling adchk", f.BypassRows(t, gid), stale)
 	testutil.Eq(t, "listed calling adchk", f.listedBypasses(t, f.Owner), []string{"call1"})
 
 	f.Clock.Set(t0.Add(2 * time.Minute))
 	g2 := bp.Chain(bp.Message, bp.Call(spamKey).Ref("call1"), bp.Record().Ref("r1"))
 	f.mustCommit(t, f.Owner, bp.Body(&c1).WithMain(g2), "")
-	testutil.Eq(t, "bypass rows after call1 calls spamchk", f.bypassRows(t, gid), stale)
+	testutil.Eq(t, "bypass rows after call1 calls spamchk", f.BypassRows(t, gid), stale)
 	testutil.Eq(t, "listed after call1 calls spamchk", f.listedBypasses(t, f.Owner), []string{})
 
 	f.Clock.Set(t0.Add(3 * time.Minute))
 	f.mustBypass(t, f.Admin, "call1", true)
-	testutil.Eq(t, "bypass rows after bypassing again", f.bypassRows(t, gid), []bypassRow{
+	testutil.Eq(t, "bypass rows after bypassing again", f.BypassRows(t, gid), []testutil.BypassRow{
 		{Node: "call1", Callee: spamID, By: adminID, At: "2026-12-30T08:03:00Z"},
 	})
 	testutil.Eq(t, "listed after bypassing again", f.listedBypasses(t, f.Owner), []string{"call1"})
-}
-
-// versionOf is the ID of blueprint's only version row in the group.
-func versionOf(t *testing.T, f *fixture, groupID, blueprintID int64) int64 {
-	t.Helper()
-	var ids []int64
-	for _, v := range f.Versions(t, groupID) {
-		if v.BlueprintID == blueprintID {
-			ids = append(ids, v.ID)
-		}
-	}
-	if len(ids) != 1 {
-		t.Fatalf("blueprint %d has versions %v, want exactly one", blueprintID, ids)
-	}
-	return ids[0]
 }
 
 func byCommitAndName(rs []testutil.ItemRow) []testutil.ItemRow {

@@ -5,15 +5,23 @@ import type { Enrichment, Graph, Trace } from '../api/gen/types.gen'
 import { dateTimeSeconds } from '../format'
 import AppIcon from '../components/AppIcon.vue'
 import TraceProfiles from './TraceProfiles.vue'
-import { failedStep, formatMs, KEPT_TONE, OUTCOME_TONE, RECORDED_TONE, useTraceText } from './trace'
+import { failedAt, formatMs, KEPT_TONE, MAIN_FRAME, OUTCOME_TONE, RECORDED_TONE, useTraceText, walkTrace } from './trace'
 
-const props = defineProps<{ trace: Trace; graph: Graph | null | undefined; profiles?: boolean; jumpFailed?: boolean }>()
-const emit = defineEmits<{ showFailed: [nodeId: string] }>()
+const props = defineProps<{ trace: Trace; graph: Graph | null | undefined; graphs?: Record<string, Graph | null | undefined>; profiles?: boolean; jumpFailed?: boolean }>()
+const emit = defineEmits<{ showFailed: [nodeId: string, frame: string] }>()
 
 const { t } = useI18n()
 const text = useTraceText()
 
-const failed = computed(() => failedStep(props.trace))
+const failedHere = computed(() => failedAt(props.trace))
+const failed = computed(() => failedHere.value?.step)
+// 失败在子蓝图里时前面带上那张子蓝图的名字
+const failedWhere = computed(() => {
+  const f = failedHere.value
+  if (!f) return ''
+  const name = f.step.name || f.step.node_id
+  return f.frame === MAIN_FRAME ? name : t('trace.inBlueprint', { blueprint: f.blueprint.name || f.blueprint.key, node: name })
+})
 const recorded = computed(() => !!props.trace.recorded?.length)
 const labels = computed(() => props.trace.labels ?? [])
 const verdictIcon = computed(() => {
@@ -29,11 +37,28 @@ const enrichment = computed(() => {
   return e ? ENRICH_ITEMS.map((item) => ({ item, status: e[item] })) : []
 })
 const storage = computed(() => props.trace.image_store ?? null)
+// 记录节点可能在任意一帧；按蓝图键和节点 ID 在走过的步骤里找名字，找不到再看图
 const recordNode = computed(() => {
-  // 子蓝图里的记录节点要到 T132 展开调用后才找得到名字，先只按主蓝图的步骤和图找
-  const id = props.trace.recorded?.[0]?.node
-  if (!id) return ''
-  return props.trace.main.steps?.find((x) => x.node_id === id)?.name || props.graph?.nodes?.find((n) => n.id === id)?.name || id
+  const mainKey = props.trace.main.blueprint.key
+  const names = (props.trace.recorded ?? []).map((r) => {
+    let step: string | undefined
+    let blueprint = r.blueprint
+    walkTrace(props.trace, (f, s) => {
+      if (step === undefined && f.frame.blueprint.key === r.blueprint && s.node_id === r.node) {
+        step = s.name
+        blueprint = f.frame.blueprint.name || r.blueprint
+      }
+    })
+    const graph = r.blueprint === mainKey ? props.graph : props.graphs?.[r.blueprint]
+    const name = step || graph?.nodes?.find((n) => n.id === r.node)?.name || r.node
+    return r.blueprint === mainKey ? name : t('trace.inBlueprint', { blueprint, node: name })
+  })
+  return [...new Set(names)].join(t('blueprintTerms.listSep'))
+})
+const commitText = computed(() => {
+  const c = props.trace.commit
+  if (props.trace.workspace) return c === null ? t('trace.workspaceNoBase') : t('trace.workspaceOn', { id: c })
+  return c === null ? t('trace.noCommit') : `#${c}`
 })
 </script>
 
@@ -69,7 +94,8 @@ const recordNode = computed(() => {
         <span
           v-if="failed?.error"
           class="tv-verdict-sub"
-        >{{ failed.name }} · {{ text.stepFailure(failed) }}</span>
+          data-testid="trace-failed-at"
+        >{{ failedWhere }} · {{ text.stepFailure(failed) }}</span>
         <span
           v-if="recorded"
           class="tv-verdict-sub"
@@ -80,7 +106,7 @@ const recordNode = computed(() => {
           type="button"
           class="tv-verdict-jump"
           data-testid="trace-show-failed"
-          @click="emit('showFailed', failed.node_id)"
+          @click="emit('showFailed', failed.node_id, failedHere?.frame ?? MAIN_FRAME)"
         >
           {{ t('trace.showFailed') }}<AppIcon
             name="chevron"
@@ -123,7 +149,22 @@ const recordNode = computed(() => {
       <div>
         <dt>{{ t('trace.blueprint') }}</dt>
         <dd data-testid="trace-blueprint">
-          {{ trace.main.blueprint.name }} <span class="mono muted">v{{ trace.main.blueprint.version }}</span>
+          {{ trace.main.blueprint.name }} <span
+            v-if="trace.main.blueprint.version"
+            class="mono muted"
+          >v{{ trace.main.blueprint.version }}</span>
+        </dd>
+      </div>
+      <div>
+        <dt>{{ t('trace.commit') }}</dt>
+        <dd data-testid="trace-commit">
+          <span :class="{ mono: !trace.workspace }">{{ commitText }}</span>
+          <span
+            v-if="trace.workspace"
+            class="badge compact tone-warning"
+            :title="t('trace.workspaceHint')"
+            data-testid="trace-workspace"
+          >{{ t('trace.workspace') }}</span>
         </dd>
       </div>
       <div>

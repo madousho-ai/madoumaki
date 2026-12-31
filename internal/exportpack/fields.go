@@ -339,8 +339,9 @@ var fieldTable = map[string]string{
 	"records.KVResult.ok":     hKeep,
 	"records.KVResult.full":   hKeep,
 
-	"records.StepRecord.would_record":  hKeep,
-	"records.StepRecord.labels":        hText,
-	"records.StepRecord.image_storage": hKeep,
-	"records.StepRecord.downgraded":    hKeep,
+	"records.StepRecord.would_record":    hKeep,
+	"records.StepRecord.labels":          hText,
+	"records.StepRecord.image_storage":   hKeep,
+	"records.StepRecord.downgraded":      hKeep,
+	"records.StepRecord.subject_missing": hKeep,
 }

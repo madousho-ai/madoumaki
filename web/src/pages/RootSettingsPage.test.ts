@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { h } from 'vue'
 import { RouterView, createMemoryHistory, createRouter } from 'vue-router'
 import { i18n } from '../i18n'
+import { placeholders } from '../testing/i18n'
 import RootSettingsPage from './RootSettingsPage.vue'
 
 const api = vi.hoisted(() => ({
@@ -32,6 +33,14 @@ vi.mock('../api/gen/sdk.gen', () => api)
 const dialog = vi.hoisted(() => ({ warning: vi.fn(), error: vi.fn() }))
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
 vi.mock('naive-ui', async (orig) => ({ ...(await orig<typeof import('naive-ui')>()), useDialog: () => dialog, useMessage: () => toast }))
+
+const t = (key: string, named: Record<string, unknown> = {}) => i18n.global.t(key, named)
+
+placeholders({
+  'rootSettings.gcCommits': [],
+  'rootSettings.gcCommitsDeleted': [],
+  'rootSettings.gcVersionsDeleted': [],
+})
 
 function res(data: unknown, status = 200) {
   return { data, response: new Response(null, { status }) }
@@ -101,7 +110,7 @@ describe('RootSettingsPage', () => {
     dialog.warning.mockReturnValue({})
     dialog.error.mockReturnValue({})
     api.getBlueprintSettings.mockResolvedValue(res({ group_limit: 10, send_per_minute: 5, dry_run_per_minute: 10 }))
-    api.previewAllBlueprintGc.mockResolvedValue(res({ groups: 3, versions: 17 }))
+    api.previewAllBlueprintGc.mockResolvedValue(res({ groups: 3, commits: 9, versions: 17 }))
     api.getProfileCache.mockResolvedValue(res(KINDS))
     api.getGrantDefaults.mockResolvedValue(res(GRANTS))
     api.getLookupBudgetDefaults.mockResolvedValue(res({ lookups: 8, window_seconds: 10 }))
@@ -250,41 +259,70 @@ describe('RootSettingsPage', () => {
     expect(w.get('[data-testid="limit-panel"]').text()).toContain('试跑每群每分钟次数')
   })
 
-  it('previews cleaning up every group, confirms that deleted versions cannot be restored, and lists the results', async () => {
+  // 清理的单位从版本换成提交（contracts/http-ui.md §1 blueprint-gc）：预览 {groups, commits, versions}，执行结果每群 {commits, versions}
+  it('previews cleaning up every group, confirms that deleted commits cannot be restored, and lists the results', async () => {
     api.runAllBlueprintGc.mockResolvedValue(
       res({
         results: [
-          { group_id: 12, title: 'Some Group', deleted: 5, error: null },
-          { group_id: 13, title: 'Other', deleted: 0, error: 'internal' },
+          { group_id: 12, title: 'Some Group', commits: 4, versions: 5, error: null },
+          { group_id: 13, title: 'Other', commits: 0, versions: 0, error: 'internal' },
+          { group_id: 14, title: 'Third', commits: 3, versions: 1, error: null },
         ],
       }),
     )
     const w = await mountPage()
-    expect(w.get('[data-testid="gc-preview"]').text()).toContain('3groups')
-    expect(w.get('[data-testid="gc-preview"]').text()).toContain('17versions can be cleaned up')
+    expect(w.get('[data-testid="gc-preview-commits"]').text()).toBe(`9${t('rootSettings.gcCommits')}`)
+    expect(w.findAll('[data-testid="gc-preview"] .gc-figure').map((f) => f.text())).toEqual([
+      `3${t('rootSettings.gcGroups')}`,
+      `9${t('rootSettings.gcCommits')}`,
+      `17${t('rootSettings.gcVersions')}`,
+    ])
+    expect(w.get('[data-testid="gc-preview"]').text()).not.toContain(t('blueprints.gcNothing'))
     expect(api.runAllBlueprintGc).not.toHaveBeenCalled()
 
     await w.get('[data-testid="gc-run"]').trigger('click')
     expect(dialog.warning).not.toHaveBeenCalled()
     const opts = dialog.error.mock.calls[0][0]
-    const text = content(opts)
-    expect(text).toContain('3 groups and 17 versions')
-    expect(text).toContain('Deleted versions cannot be restored')
+    expect(content(opts)).toBe(`${t('rootSettings.gcConfirm', { groups: 3, commits: 9, versions: 17 })}${t('blueprints.gcIrreversible')}`)
     await opts.onPositiveClick()
     await flushPromises()
     expect(api.runAllBlueprintGc).toHaveBeenCalledTimes(1)
-    expect(w.get('[data-testid="gc-summary"]').text()).toContain('5 versions deleted across 2 groups')
-    expect(w.get('[data-testid="gc-summary"]').text()).toContain('1 group failed')
+    expect(w.get('[data-testid="gc-summary"]').text()).toBe(
+      `${t('rootSettings.gcResult', { commits: 7, versions: 6, groups: 3 })} ${t('rootSettings.gcFailedGroups', { n: 1 })}`.trim(),
+    )
+    expect([12, 13, 14].map((id) => [w.get(`[data-testid="gc-result-${String(id)}-commits"]`).text(), w.get(`[data-testid="gc-result-${String(id)}-versions"]`).text()])).toEqual([
+      ['4', '5'],
+      ['0', '0'],
+      ['3', '1'],
+    ])
     expect(w.get('[data-testid="gc-result-12"]').text()).toContain('Some Group')
-    expect(w.get('[data-testid="gc-result-12"]').text()).toContain('Done')
-    expect(w.get('[data-testid="gc-result-13"]').text()).toContain('Failed')
+    expect(w.get('[data-testid="gc-result-12"] .badge').text()).toBe(t('rootSettings.gcGroupOk'))
+    expect(w.get('[data-testid="gc-result-13"] .badge').text()).toBe(t('rootSettings.gcGroupError'))
+    expect(w.findAll('[data-testid="gc-results"] thead th').map((th) => th.text())).toEqual([
+      t('groupTerms.title'),
+      t('rootSettings.gcCommitsDeleted'),
+      t('rootSettings.gcVersionsDeleted'),
+      t('rootSettings.gcStatus'),
+    ])
   })
 
   it('does not offer to clean up when there is nothing to delete', async () => {
-    api.previewAllBlueprintGc.mockResolvedValue(res({ groups: 0, versions: 0 }))
+    api.previewAllBlueprintGc.mockResolvedValue(res({ groups: 0, commits: 0, versions: 0 }))
     const w = await mountPage()
     expect(w.get('[data-testid="gc-run"]').attributes('disabled')).toBeDefined()
-    expect(w.get('[data-testid="gc-preview"]').text()).toContain('There are no old versions to clean up')
+    expect(w.get('[data-testid="gc-preview"]').text()).toContain(t('blueprints.gcNothing'))
+  })
+
+  it.each([
+    ['old commits but no version of their own', { groups: 1, commits: 2, versions: 0 }],
+    ['only versions no commit uses', { groups: 1, commits: 0, versions: 3 }],
+  ])('offers to clean up when there are %s', async (_, preview) => {
+    api.previewAllBlueprintGc.mockResolvedValue(res(preview))
+    const w = await mountPage()
+    expect(w.get('[data-testid="gc-run"]').attributes('disabled')).toBeUndefined()
+    expect(w.get('[data-testid="gc-preview"]').text()).not.toContain(t('blueprints.gcNothing'))
+    await w.get('[data-testid="gc-run"]').trigger('click')
+    expect(dialog.error).toHaveBeenCalledTimes(1)
   })
 
   it('shows the sender, reference, public page and personal channel caches with their default and maximum, and saves their times', async () => {

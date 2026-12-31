@@ -20,7 +20,11 @@ const TraceStub = defineComponent({
     graph: { type: Object as PropType<Graph>, default: null },
     nodeKinds: { type: Array as PropType<BlueprintNodeKind[]>, default: null },
     events: { type: Array as PropType<BlueprintEvent[]>, default: null },
+    graphs: { type: Object as PropType<Record<string, Graph>>, default: undefined },
+    graphState: { type: String, default: null },
   },
+  // eslint-disable-next-line vue/no-unused-emit-declarations -- the stub mirrors the real view's emits so the page's listener does not fall through as an attr
+  emits: ['retryGraph'],
   setup(props) {
     return () =>
       h('div', {
@@ -29,6 +33,11 @@ const TraceStub = defineComponent({
         'data-graph': String(props.graph?.nodes?.length ?? 'none'),
         'data-kinds': (props.nodeKinds ?? []).map((k) => k.kind).join(','),
         'data-vars': (props.events ?? []).flatMap((e) => (e.vars ?? []).map((v) => `${e.event}.${v.name}`)).join(','),
+        'data-graphs': Object.entries(props.graphs ?? {})
+          .map(([k, g]) => `${k}:${g.nodes?.length ?? 0}`)
+          .sort()
+          .join(','),
+        'data-state': props.graphState ?? 'none',
       })
   },
 })
@@ -262,5 +271,64 @@ describe('ExecutionRecordPage', () => {
     const w = await mountPage([], '/groups/12/records/abc')
     expect(api.getExecutionRecord).not.toHaveBeenCalled()
     expect(w.find('[data-testid="record-not-found"]').exists()).toBe(true)
+  })
+
+  describe('the graph of the commit', () => {
+    const fail = (status: number) => ({ data: undefined, error: { status }, response: new Response(null, { status }) })
+    const view = (w: Awaited<ReturnType<typeof mountPage>>) => w.get('[data-testid="trace-view"]')
+
+    it('hands the trace the graph of every blueprint in the commit, for the frames of the sub blueprints', async () => {
+      const w = await mountPage(['group.blueprints.view'])
+      expect(view(w).attributes('data-graphs')).toBe('helper:1,main:2')
+      expect(view(w).attributes('data-state')).toBe('none')
+    })
+
+    it('says it is loading the graph until the commit comes', async () => {
+      let resolve!: (v: unknown) => void
+      api.getBlueprintCommit.mockReturnValueOnce(new Promise((r) => (resolve = r)))
+      const w = await mountPage(['group.blueprints.view'])
+      expect(view(w).attributes('data-state')).toBe('loading')
+      resolve(res(commit([committed('main', GRAPH)])))
+      await flushPromises()
+      expect(view(w).attributes('data-state')).toBe('none')
+      expect(view(w).attributes('data-graph')).toBe('2')
+    })
+
+    it.each([
+      [404, 'gone'],
+      [403, 'denied'],
+      [503, 'failed'],
+      [0, 'failed'],
+    ])('tells the trace why there is no graph when the commit answers %i', async (status, state) => {
+      api.getBlueprintCommit.mockResolvedValue(status === 0 ? { data: undefined, error: {}, response: undefined } : fail(status))
+      const w = await mountPage(['group.blueprints.view'])
+      expect(view(w).attributes('data-state')).toBe(state)
+      expect(view(w).attributes('data-graph')).toBe('none')
+      expect(view(w).attributes('data-graphs')).toBe('')
+    })
+
+    it('says the version is gone when the commit no longer has the main blueprint', async () => {
+      api.getBlueprintCommit.mockResolvedValue(res(commit([committed('helper', OTHER)])))
+      const w = await mountPage(['group.blueprints.view'])
+      expect(view(w).attributes('data-state')).toBe('gone')
+    })
+
+    it('says the graph is not shown for lack of permission without asking for it', async () => {
+      const w = await mountPage()
+      expect(api.getBlueprintCommit).not.toHaveBeenCalled()
+      expect(view(w).attributes('data-state')).toBe('denied')
+    })
+
+    it('asks for the commit again when the trace retries a failed load, and draws the graph it gets', async () => {
+      api.getBlueprintCommit.mockResolvedValueOnce(fail(503)).mockResolvedValueOnce(res(commit([committed('main', GRAPH)])))
+      const w = await mountPage(['group.blueprints.view'])
+      expect(view(w).attributes('data-state')).toBe('failed')
+      w.getComponent(TraceStub).vm.$emit('retryGraph')
+      await flushPromises()
+      expect(api.getBlueprintCommit).toHaveBeenCalledTimes(2)
+      expect(api.getBlueprintCommit).toHaveBeenLastCalledWith({ path: { group_id: 12, commit_id: 42 } })
+      expect(view(w).attributes('data-state')).toBe('none')
+      expect(view(w).attributes('data-graph')).toBe('2')
+    })
   })
 })

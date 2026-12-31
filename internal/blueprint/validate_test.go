@@ -1573,3 +1573,160 @@ func TestValidateSetGivesNoMaybeNilHintWhereTheInputAlreadyHasAnError(t *testing
 		})
 	}
 }
+
+// recordOf is a record node whose subject input is path; "" leaves the subject empty.
+func recordOf(id, path string) GraphNode {
+	n := record(id)
+	if path != "" {
+		n.Inputs = map[string]nodes.Input{"subject": refIn(path)}
+	}
+	return n
+}
+
+var recordSubjectErr = func(id string) []issue {
+	return []issue{{sevError, "nodes/" + id + "/inputs/subject", "record_subject"}}
+}
+
+// FR-103, graph.md §2: a record node's subject is evt, evt.message,
+// evt.reply_message (message event only) or empty; anything else is a
+// structural error.
+func TestValidateSetChecksTheRecordSubjectOnTheMainBlueprint(t *testing.T) {
+	cases := []struct {
+		name, event, subject string
+		want                 []issue
+	}{
+		{"empty", "message", "", []issue{}},
+		{"evt", "message", "evt", []issue{}},
+		{"evt.message", "message", "evt.message", []issue{}},
+		{"evt.reply_message on a message line", "message", "evt.reply_message", []issue{}},
+		{"evt.sender", "message", "evt.sender", recordSubjectErr("r1")},
+		{"evt on a member join line", "member_join", "evt", []issue{}},
+		{"G9 evt.reply_message on a member join line", "member_join", "evt.reply_message", recordSubjectErr("r1")},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			g := mainGraph([]GraphNode{recordOf("r1", c.subject)}, edge(c.event, "out", "r1"))
+
+			res := validateSet(mainSet(g))
+
+			assertChecked(t, res, map[string][]issue{"main": c.want})
+		})
+	}
+}
+
+// G8: inside a sub blueprint a plain input is not a subject, even a message
+// one; the subjects the main blueprint takes are fine there.
+func TestValidateSetChecksTheRecordSubjectInASubBlueprint(t *testing.T) {
+	const inputs = `[{"id":"i_m","name":"m","type":"message","required":true}]`
+	cases := []struct {
+		name, subject string
+		want          []issue
+	}{
+		{"G8 a message plain input", "input.m", recordSubjectErr("r1")},
+		{"evt", "evt", []issue{}},
+		{"evt.reply_message", "evt.reply_message", []issue{}},
+		{"empty", "", []issue{}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			g := subGraphOf("message", inputs, []GraphNode{recordOf("r1", c.subject)}, edge("st", "out", "r1"))
+
+			res := validateSet(callSet("message", map[string]nodes.Input{"i_m": refIn("evt.message")}, g))
+
+			assertChecked(t, res, map[string][]issue{"main": {}, subKey: c.want})
+		})
+	}
+}
+
+// graph.md §3: the one-record-node limit is gone; the main blueprint and a sub
+// blueprint each take several, each with its own subject.
+func TestValidateSetTakesSeveralRecordNodesInTheMainAndASubBlueprint(t *testing.T) {
+	sub := subGraphOf("message", `[]`, []GraphNode{recordOf("r1", "evt"), recordOf("r2", "evt.reply_message")},
+		edge("st", "out", "r1"), edge("r1", "out", "r2"))
+	main := mainGraph([]GraphNode{recordOf("r1", ""), callNode("c1", subKey, nil), recordOf("r2", "evt.reply_message")},
+		edge("message", "out", "r1"), edge("r1", "out", "c1"), edge("c1", "out", "r2"))
+
+	res := validateSet(withSub(mainSet(main), subKey, sub))
+
+	assertChecked(t, res, map[string][]issue{"main": {}, subKey: {}})
+}
+
+func labelsUnrecordedW(id string) issue { return issue{sevWarning, "nodes/" + id, "labels_unrecorded"} }
+
+// labelsSub is a sub blueprint st → l1, adding a label and recording nothing.
+func labelsSub() Graph {
+	return subGraphOf("message", `[]`, []GraphNode{labels("l1")}, edge("st", "out", "l1"))
+}
+
+// recordSub is a sub blueprint st → r1, a record node and nothing else.
+func recordSub() Graph {
+	return subGraphOf("message", `[]`, []GraphNode{record("r1")}, edge("st", "out", "r1"))
+}
+
+// graph.md ⑩ labels_unrecorded looks at the whole path: a record node in a sub blueprint the main blueprint
+// calls keeps the main blueprint's labels.
+func TestValidateSetKeepsLabelsRecordedInACalledSubBlueprint(t *testing.T) {
+	main := mainGraph([]GraphNode{labels("l1"), callNode("c1", subKey, nil)}, edge("message", "out", "l1"), edge("l1", "out", "c1"))
+
+	res := validateSet(withSub(mainSet(main), subKey, recordSub()))
+
+	assertChecked(t, res, map[string][]issue{"main": {}, subKey: {}})
+}
+
+// With no record node in the main blueprint nor in what it calls, every add-labels node is hinted, one each:
+// the main blueprint's two and the checked sub blueprint's.
+func TestValidateSetHintsEveryAddLabelsNodeWhenNothingOnThePathRecords(t *testing.T) {
+	main := mainGraph([]GraphNode{labels("l1"), labels("l2"), callNode("c1", subKey, nil)},
+		edge("message", "out", "l1"), edge("l1", "out", "l2"), edge("l2", "out", "c1"))
+
+	res := validateSet(withSub(mainSet(main), subKey, labelsSub()))
+
+	assertChecked(t, res, map[string][]issue{
+		"main": {labelsUnrecordedW("l1"), labelsUnrecordedW("l2")},
+		subKey: {labelsUnrecordedW("l1")},
+	})
+}
+
+// A record node in a sub blueprint nothing calls is never walked, so it keeps no labels.
+func TestValidateSetIgnoresARecordNodeInAnUncalledSubBlueprint(t *testing.T) {
+	const other = "kother1"
+	main := mainGraph([]GraphNode{labels("l1"), callNode("c1", subKey, nil)}, edge("message", "out", "l1"), edge("l1", "out", "c1"))
+	s := withSub(withSub(mainSet(main), subKey, labelsSub()), other, recordSub())
+
+	res := validateSet(s)
+
+	assertChecked(t, res, map[string][]issue{
+		"main": {labelsUnrecordedW("l1")},
+		subKey: {labelsUnrecordedW("l1")},
+		other:  {uncalledW},
+	})
+}
+
+// Committing only a sub blueprint: the check covers the main blueprint (always checked) and the changed sub
+// blueprint, and reads the record nodes of every blueprint in the set, changed or not. An unchanged called
+// sub blueprint with a record node keeps the labels; without it both checked blueprints are hinted, and the
+// unchanged sub blueprint, not checked, is not.
+func TestValidateSetLooksAtUnchangedBlueprintsForRecordNodes(t *testing.T) {
+	const kept = "kkept01"
+	main := mainGraph([]GraphNode{labels("l1"), callNode("c1", subKey, nil), callNode("c2", kept, nil)},
+		edge("message", "out", "l1"), edge("l1", "out", "c1"), edge("c1", "out", "c2"))
+	cases := []struct {
+		name string
+		kept Graph
+		want map[string][]issue
+	}{
+		{"the unchanged sub blueprint records", recordSub(), map[string][]issue{"main": {}, subKey: {}}},
+		{"the unchanged sub blueprint only adds labels", labelsSub(), map[string][]issue{
+			"main": {labelsUnrecordedW("l1")}, subKey: {labelsUnrecordedW("l1")},
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			s := asUnchanged(withSub(asUnchanged(withSub(mainSet(main), subKey, labelsSub()), "main", 1), kept, c.kept), kept, 2)
+
+			res := validateSet(s)
+
+			assertChecked(t, res, c.want)
+		})
+	}
+}

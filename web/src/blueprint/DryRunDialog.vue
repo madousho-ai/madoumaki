@@ -3,19 +3,23 @@ import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { NButton, NModal, NSpin } from 'naive-ui'
 import { listBlueprintTraces, listExecutionRecords } from '../api/gen/sdk.gen'
-import type { BlueprintTraceSummary, DryRunForm, DryRunSample, ExecutionRecordItem } from '../api/gen/types.gen'
+import type { BlueprintOptions, BlueprintTraceSummary, BlueprintVar, DryRunForm, DryRunSample, ExecutionRecordItem, Input } from '../api/gen/types.gen'
 import { unwrap, type FieldError } from '../api/result'
 import { dateTimeSeconds } from '../format'
 import AppIcon from '../components/AppIcon.vue'
 import SegControl from '../components/SegControl.vue'
 import type { EventKind } from './config'
 import { formatMs, OUTCOME_TONE, useTraceText } from './trace'
+import { EVT_ROOT, typeAccepts } from './expr/complete'
+import { byRef, type StartInput } from './sub'
 
 type Tab = 'records' | 'traces' | 'form'
 type Upload = { key: number; name: string; size: number; url: string; base64: string }
 type Person = { name: string; username: string; is_bot: boolean; is_premium: boolean; bio: string }
 type JoinMethod = NonNullable<DryRunForm['method']>
 
+// plainInputs 不为 undefined 就是在子蓝图上单独试跑：按开始节点声明的普通输入出表单，消息 / 参与者从样例事件的属性（vars）里选。
+// blueprintId 为 0（没提交过）时没有临时执行日志可选
 const props = defineProps<{
   groupId: number
   blueprintId: number
@@ -23,8 +27,12 @@ const props = defineProps<{
   running: boolean
   error: string | null
   fieldErrors: FieldError[]
+  plainInputs?: StartInput[] | null
+  vars?: readonly BlueprintVar[] | null
+  typeGroups?: BlueprintOptions['type_groups']
+  blueprintName?: string
 }>()
-const emit = defineEmits<{ run: [sample: DryRunSample, images: string[], runAt: number | undefined]; cancel: [] }>()
+const emit = defineEmits<{ run: [sample: DryRunSample, images: string[], runAt: number | undefined, inputs?: Record<string, Input>]; cancel: [] }>()
 const MAX_IMAGES = 4
 const MAX_IMAGE_BYTES = 4 << 20
 const MAX_TEXT = 4096
@@ -32,12 +40,14 @@ const MAX_BUTTONS = 20
 const PAGE = 20
 const TRACE_PAGE = 50
 const METHODS: JoinMethod[] = ['self', 'invite_link', 'join_request', 'added']
-const TABS: Tab[] = ['records', 'traces', 'form']
+const ALL_TABS: Tab[] = ['records', 'traces', 'form']
 
 const show = defineModel<boolean>('show', { required: true })
 const { t } = useI18n()
 const traceText = useTraceText()
 
+const isSub = computed(() => props.plainInputs !== undefined)
+const TABS = computed<Tab[]>(() => (props.blueprintId ? ALL_TABS : ALL_TABS.filter((k) => k !== 'traces')))
 const tab = ref<Tab>('records')
 const picked = ref<{ tab: Tab; id: string } | null>(null)
 const remembered = new Map<string, { tab: Tab; id: string }>()
@@ -90,6 +100,41 @@ const runAt = computed(() => {
   return /^[1-9]\d{0,11}$/.test(v) ? Number(v) : null
 })
 const canSubmit = computed(() => !props.running && runAt.value !== null && (tab.value === 'form' || picked.value?.tab === tab.value))
+
+// 普通输入：消息 / 参与者存选中的 evt 路径，文字 / 数字存输入框里的字，真假存 'true' / 'false'，空串是没填
+const inputValues = reactive<Record<string, string>>({})
+const declaredInputs = computed(() => (props.plainInputs ?? []).filter((i): i is StartInput & { id: string } => !!i.id))
+const refChoices = (type: string | undefined) =>
+  (props.vars ?? []).filter((v) => typeAccepts(type, v.type, props.typeGroups)).map((v) => ({ value: `${EVT_ROOT}.${v.name}`, nullable: v.nullable }))
+
+watch(
+  declaredInputs,
+  (list) => {
+    for (const k of Object.keys(inputValues)) if (!list.some((i) => i.id === k)) Reflect.deleteProperty(inputValues, k)
+    for (const i of list) if (!(i.id in inputValues)) inputValues[i.id] = ''
+  },
+  { immediate: true },
+)
+
+function buildInputs(errs: Record<string, string>): Record<string, Input> {
+  const out: Record<string, Input> = {}
+  for (const i of declaredInputs.value) {
+    const v = (inputValues[i.id] ?? '').trim()
+    const key = `inputs/${i.id}`
+    if (!v) {
+      if (i.required) errs[key] = t('blueprintEditor.dryRun.field.required')
+      continue
+    }
+    if (byRef(i.type)) out[i.id] = { ref: v }
+    else if (i.type === 'number') {
+      const n = Number(v)
+      if (!Number.isFinite(n)) errs[key] = t('blueprintEditor.dryRun.field.invalid')
+      else out[i.id] = { const: n }
+    } else if (i.type === 'bool') out[i.id] = { const: v === 'true' }
+    else out[i.id] = { const: inputValues[i.id] }
+  }
+  return out
+}
 const mb = MAX_IMAGE_BYTES / (1 << 20)
 const methodOptions = computed(() => METHODS.map((m) => ({ value: m, label: t(`blueprintEditor.dryRun.form.methods.${m}`), testid: `form-method-${m}` })))
 
@@ -103,7 +148,8 @@ const serverErrors = computed(() => {
 })
 
 function fieldText(code: string) {
-  const known = ['required', 'too_long', 'too_many', 'too_large', 'not_allowed', 'invalid_value']
+  if (code === 'input_required') return t('blueprintEditor.dryRun.field.required')
+  const known = ['required', 'too_long', 'too_many', 'too_large', 'not_allowed', 'invalid_value', 'input_unknown', 'not_applicable', 'ref_unknown']
   return known.includes(code) ? t(`blueprintEditor.dryRun.field.${code}`) : t('blueprintEditor.dryRun.field.invalid')
 }
 
@@ -158,8 +204,9 @@ function refresh() {
   const memo = remembered.get(memoKey()) ?? null
   picked.value = memo
   if (memo) tab.value = memo.tab
+  if (!TABS.value.includes(tab.value)) tab.value = 'records'
   void loadRecords()
-  void loadTraces()
+  if (props.blueprintId) void loadTraces()
 }
 
 defineExpose({ refresh })
@@ -172,7 +219,7 @@ watch(
   { immediate: true },
 )
 watch(
-  () => props.event,
+  () => [props.event, props.blueprintId] as const,
   () => {
     if (show.value) refresh()
   },
@@ -181,15 +228,19 @@ watch(
   () => props.fieldErrors,
   (list) => {
     if (!list.length) return
-    tab.value = 'form'
+    // 只有普通输入出错时不用切到填写样例那一页
+    if (list.some((f) => !f.location.startsWith('body.inputs'))) tab.value = 'form'
     void focusFirstError()
   },
 )
 
 async function focusFirstError() {
   await nextTick()
-  formEl.value?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
+  const el = inputsEl.value?.querySelector<HTMLElement>('[aria-invalid="true"]') ?? formEl.value?.querySelector<HTMLElement>('[aria-invalid="true"]')
+  el?.focus()
 }
+
+const inputsEl = ref<HTMLElement | null>(null)
 
 function pick(kind: Tab, id: string | number) {
   picked.value = { tab: kind, id: String(id) }
@@ -201,8 +252,9 @@ function isPicked(kind: Tab, id: string | number) {
 }
 
 function onTabKey(e: KeyboardEvent) {
-  const i = TABS.indexOf(tab.value)
-  const next = e.key === 'ArrowRight' ? TABS[(i + 1) % TABS.length] : e.key === 'ArrowLeft' ? TABS[(i + TABS.length - 1) % TABS.length] : null
+  const tabs = TABS.value
+  const i = tabs.indexOf(tab.value)
+  const next = e.key === 'ArrowRight' ? tabs[(i + 1) % tabs.length] : e.key === 'ArrowLeft' ? tabs[(i + tabs.length - 1) % tabs.length] : null
   if (!next) return
   e.preventDefault()
   tab.value = next
@@ -313,20 +365,34 @@ function buildForm(): DryRunForm | null {
   return Object.keys(errs).length ? null : f
 }
 
+// 主蓝图试跑不带普通输入这一项
+function run(sample: DryRunSample, images: string[], inputs: Record<string, Input> | undefined) {
+  if (inputs) emit('run', sample, images, runAt.value ?? undefined, inputs)
+  else emit('run', sample, images, runAt.value ?? undefined)
+}
+
 function submit() {
   if (!canSubmit.value) return
+  const inputErrs: Record<string, string> = {}
+  const inputs = isSub.value ? buildInputs(inputErrs) : undefined
   if (tab.value === 'form') {
     const f = buildForm()
-    if (!f) {
+    localErrors.value = { ...localErrors.value, ...inputErrs }
+    if (!f || Object.keys(inputErrs).length) {
       void focusFirstError()
       return
     }
-    emit('run', { form: f }, props.event === 'message' ? uploads.value.map((u) => u.base64) : [], runAt.value ?? undefined)
+    run({ form: f }, props.event === 'message' ? uploads.value.map((u) => u.base64) : [], inputs)
+    return
+  }
+  localErrors.value = inputErrs
+  if (Object.keys(inputErrs).length) {
+    void focusFirstError()
     return
   }
   const p = picked.value
   if (!p) return
-  emit('run', p.tab === 'records' ? { record_id: Number(p.id) } : { trace_id: p.id }, [], runAt.value ?? undefined)
+  run(p.tab === 'records' ? { record_id: Number(p.id) } : { trace_id: p.id }, [], inputs)
 }
 
 function size(n: number) {
@@ -334,7 +400,7 @@ function size(n: number) {
 }
 
 watch(
-  () => [form.sender.name, form.member.name, form.applicant.name, form.replySender.name],
+  () => [form.sender.name, form.member.name, form.applicant.name, form.replySender.name, JSON.stringify(inputValues)],
   () => {
     if (Object.keys(localErrors.value).length) localErrors.value = {}
   },
@@ -357,9 +423,14 @@ watch(
         <div class="dr-head-text">
           <h2 id="dr-title">
             {{ t('blueprintEditor.dryRun.title') }} <span class="badge compact">{{ eventName }}</span>
+            <span
+              v-if="isSub"
+              class="badge compact tone-accent"
+              data-testid="dry-run-sub"
+            >{{ blueprintName || t('blueprintEditor.dryRun.subBadge') }}</span>
           </h2>
           <p class="dr-desc">
-            {{ t('blueprintEditor.dryRun.desc') }}
+            {{ isSub ? t('blueprintEditor.dryRun.descSub') : t('blueprintEditor.dryRun.desc') }}
           </p>
         </div>
         <button
@@ -399,6 +470,73 @@ watch(
           /><span>{{ t('blueprintEditor.dryRun.warnRights') }}</span>
         </li>
       </ul>
+
+      <fieldset
+        v-if="isSub"
+        ref="inputsEl"
+        class="rg-fieldset dr-inputs"
+        data-testid="dry-run-inputs"
+      >
+        <legend>{{ t('blueprintEditor.dryRun.inputs.title') }}</legend>
+        <p class="dr-hint dr-inputs-hint">
+          {{ declaredInputs.length ? t('blueprintEditor.dryRun.inputs.hint') : t('blueprintEditor.dryRun.inputs.none') }}
+        </p>
+        <div
+          v-if="declaredInputs.length"
+          class="dr-inputs-grid"
+        >
+          <label
+            v-for="i in declaredInputs"
+            :key="i.id"
+            class="rg-field"
+            :data-testid="`dry-run-input-${i.id}`"
+          >
+            <span class="label">{{ i.name || i.id }}
+              <span class="hint">{{ i.type ? t(`blueprintTerms.type.${i.type}`) : '' }}{{ i.required ? '' : ` · ${t('blueprintEditor.ref.optional')}` }}</span>
+            </span>
+            <select
+              v-if="byRef(i.type)"
+              v-model="inputValues[i.id]"
+              class="rg-input mono"
+              :aria-invalid="!!errorOf(`inputs/${i.id}`)"
+              :data-testid="`dry-run-input-${i.id}-ref`"
+            >
+              <option value="">{{ i.required ? t('blueprintEditor.dryRun.inputs.pick') : t('blueprintEditor.dryRun.inputs.unset') }}</option>
+              <option
+                v-for="c in refChoices(i.type)"
+                :key="c.value"
+                :value="c.value"
+              >{{ c.value }}</option>
+            </select>
+            <select
+              v-else-if="i.type === 'bool'"
+              v-model="inputValues[i.id]"
+              class="rg-input"
+              :aria-invalid="!!errorOf(`inputs/${i.id}`)"
+              :data-testid="`dry-run-input-${i.id}-const`"
+            >
+              <option value="">{{ t('blueprintEditor.dryRun.inputs.unset') }}</option>
+              <option value="true">{{ t('blueprintEditor.dryRun.inputs.true') }}</option>
+              <option value="false">{{ t('blueprintEditor.dryRun.inputs.false') }}</option>
+            </select>
+            <input
+              v-else
+              v-model="inputValues[i.id]"
+              class="rg-input"
+              :class="{ mono: i.type === 'number' }"
+              :inputmode="i.type === 'number' ? 'decimal' : undefined"
+              :placeholder="i.required ? undefined : t('blueprintEditor.dryRun.inputs.defaultHint')"
+              :aria-invalid="!!errorOf(`inputs/${i.id}`)"
+              :data-testid="`dry-run-input-${i.id}-const`"
+            >
+            <span
+              v-if="errorOf(`inputs/${i.id}`)"
+              class="error"
+              :data-testid="`dry-run-input-${i.id}-error`"
+            >{{ errorOf(`inputs/${i.id}`) }}</span>
+          </label>
+        </div>
+      </fieldset>
 
       <div
         class="rg-seg dr-tabs"
@@ -1327,6 +1465,17 @@ watch(
 .dr-caveats li.tone-warning,
 .dr-caveats li.tone-warning > .icon {
   color: var(--warning);
+}
+.dr-inputs {
+  margin: 12px 19px 0;
+}
+.dr-inputs-hint {
+  margin: 0;
+}
+.dr-inputs-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 10px 14px;
 }
 .dr-tabs {
   align-self: flex-start;

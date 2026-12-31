@@ -49,6 +49,9 @@ func (s *Service) Commit(ctx context.Context, groupID, by int64, req WorkspaceBo
 			}
 		}
 	}
+	if err := s.checkSize(ctx, groupID, req); err != nil {
+		return nil, err
+	}
 	for range commitRounds {
 		res, err := s.commitOnce(ctx, groupID, by, req, message)
 		if errors.Is(err, errHeadChanged) {
@@ -66,6 +69,9 @@ type candidate struct {
 	off   map[string][]TurnedOff
 	check Result
 	descs map[string]string
+	// kind is store.CommitKindNormal when empty.
+	kind         string
+	restoredFrom *int64
 }
 
 func (s *Service) commitOnce(ctx context.Context, groupID, by int64, req WorkspaceBody, message string) (*CommitResult, error) {
@@ -74,11 +80,24 @@ func (s *Service) commitOnce(ctx context.Context, groupID, by int64, req Workspa
 		return nil, err
 	}
 	out := &CommitResult{TurnedOff: c.off, Result: c.check}
-	if c.base != nil && sameContent(c.set, c.base.set) {
-		return out, nil
+	if c.base != nil {
+		same, err := sameContent(c.set, c.base.set)
+		if err != nil {
+			return nil, err
+		}
+		if same {
+			return out, nil
+		}
 	}
+	if out.Commit, err = s.write(ctx, groupID, by, c, message); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (s *Service) write(ctx context.Context, groupID, by int64, c *candidate, message string) (*HeadView, error) {
 	var commitID int64
-	err = s.o.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := s.o.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var err error
 		commitID, err = s.writeCommit(ctx, tx, groupID, by, c, message)
 		return err
@@ -90,10 +109,7 @@ func (s *Service) commitOnce(ctx context.Context, groupID, by int64, req Workspa
 	if err != nil {
 		return nil, err
 	}
-	if out.Commit, err = s.headView(ctx, s.o.DB, groupID, lc); err != nil {
-		return nil, err
-	}
-	return out, nil
+	return s.headView(ctx, s.o.DB, groupID, lc)
 }
 
 // candidate is the part of a commit outside the transaction: it may take tens
@@ -160,15 +176,11 @@ func reuseVersions(set, base Set) error {
 		if b.VersionID != nil || !ok {
 			continue
 		}
-		x, err := encodeGraph(b.Graph)
+		same, err := sameGraph(b, bb)
 		if err != nil {
 			return err
 		}
-		y, err := encodeGraph(bb.Graph)
-		if err != nil {
-			return err
-		}
-		if bytes.Equal([]byte(x), []byte(y)) {
+		if same {
 			b.VersionID = bb.VersionID
 			set.Blueprints[k] = b
 		}
@@ -176,17 +188,46 @@ func reuseVersions(set, base Set) error {
 	return nil
 }
 
-func sameContent(a, b Set) bool {
+// sameGraph is the one content comparison of graphs: commit, restore and the
+// changed list all use it. Two version rows can hold equal graphs (changed and
+// changed back), so equal version IDs are only a fast path.
+func sameGraph(a, b SetBlueprint) (bool, error) {
+	if a.VersionID != nil && b.VersionID != nil && *a.VersionID == *b.VersionID {
+		return true, nil
+	}
+	x, err := encodeGraph(a.Graph)
+	if err != nil {
+		return false, err
+	}
+	y, err := encodeGraph(b.Graph)
+	if err != nil {
+		return false, err
+	}
+	return bytes.Equal([]byte(x), []byte(y)), nil
+}
+
+func sameBlueprint(a, b SetBlueprint) (bool, error) {
+	if a.Name != b.Name || a.Folder != b.Folder {
+		return false, nil
+	}
+	return sameGraph(a, b)
+}
+
+// sameContent compares by content: names, folders, the folder table and graphs.
+func sameContent(a, b Set) (bool, error) {
 	if !maps.Equal(a.Folders, b.Folders) || len(a.Blueprints) != len(b.Blueprints) {
-		return false
+		return false, nil
 	}
 	for k, x := range a.Blueprints {
 		y, ok := b.Blueprints[k]
-		if !ok || x.VersionID == nil || !sameID(x.VersionID, y.VersionID) || x.Name != y.Name || x.Folder != y.Folder {
-			return false
+		if !ok {
+			return false, nil
+		}
+		if same, err := sameBlueprint(x, y); err != nil || !same {
+			return false, err
 		}
 	}
-	return true
+	return true, nil
 }
 
 func wiredEvents(main Graph) []string {
@@ -250,9 +291,13 @@ func (s *Service) writeCommit(ctx context.Context, tx *gorm.DB, groupID, by int6
 	if err != nil {
 		return 0, err
 	}
+	kind := c.kind
+	if kind == "" {
+		kind = store.CommitKindNormal
+	}
 	commit := &store.BlueprintCommit{
-		GroupID: groupID, ParentID: c.head, Kind: store.CommitKindNormal, CommittedBy: by, Message: message,
-		CreatedAt: now, Folders: folders, WiredEvents: string(wired),
+		GroupID: groupID, ParentID: c.head, Kind: kind, CommittedBy: by, Message: message,
+		CreatedAt: now, Folders: folders, WiredEvents: string(wired), RestoredFrom: c.restoredFrom,
 	}
 	if err := store.InsertCommit(ctx, tx, commit, items); err != nil {
 		return 0, err

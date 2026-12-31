@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { BlueprintEvent, BlueprintNodeKind, Graph, Person, Step, Trace } from '../api/gen/types.gen'
 import AppIcon from '../components/AppIcon.vue'
@@ -11,24 +11,40 @@ import TraceProfiles from './TraceProfiles.vue'
 import TraceSteps from './TraceSteps.vue'
 import { graphToFlow, type CanvasEdge, type CanvasNode } from './flow'
 import { EMPTY_PORTS, portTable, type PortLookup } from './ports'
-import { failedStep, tracePorts, walkedEdges } from './trace'
+import { failedAt, findFrame, MAIN_FRAME, tracePorts, walkedEdges } from './trace'
 
-const props = defineProps<{ trace: Trace; graph: Graph | null | undefined; nodeKinds?: BlueprintNodeKind[] | null; events?: BlueprintEvent[] | null }>()
+// graph 是主蓝图帧那张图，graphs 按蓝图键给执行指向的提交里的其它图。
+// graphState 说明为什么没有图：gone 提交已被清理、failed 取图失败、denied 没有查看蓝图的权限；不给且没有图时按 gone
+type GraphState = 'loading' | 'gone' | 'failed' | 'denied'
+const props = defineProps<{
+  trace: Trace
+  graph: Graph | null | undefined
+  graphs?: Record<string, Graph | null | undefined>
+  graphState?: GraphState | null
+  nodeKinds?: BlueprintNodeKind[] | null
+  events?: BlueprintEvent[] | null
+}>()
+const emit = defineEmits<{ retryGraph: [] }>()
 
+const { t } = useI18n()
 
-const i18n = useI18n()
+// 画布上是哪一帧：点进某次调用就换成那张子蓝图，只高亮那一次走过的
+const view = ref(MAIN_FRAME)
+const viewFrame = computed(() => (view.value === MAIN_FRAME ? null : findFrame(props.trace, view.value)))
+const frame = computed(() => viewFrame.value?.frame ?? props.trace.main)
+const viewGraph = computed(() => (viewFrame.value ? (props.graphs?.[frame.value.blueprint.key] ?? null) : (props.graph ?? null)))
+const graphProblem = computed<GraphState | null>(() => (viewGraph.value ? null : (props.graphState ?? 'gone')))
+const callerName = computed(() => {
+  const c = viewFrame.value?.call
+  if (!c) return ''
+  return c.step.name || c.step.node_id
+})
 
+const steps = computed<Step[]>(() => frame.value.steps ?? [])
+const failed = computed(() => failedAt(props.trace))
+const table = computed(() => tracePorts(portTable({ node_kinds: props.nodeKinds }), viewGraph.value, props.trace, steps.value))
 
-const { t } = i18n
-
-
-const te = (key: string) => i18n.te(key)
-
-const steps = computed<Step[]>(() => props.trace.main.steps ?? [])
-const failed = computed(() => failedStep(props.trace))
-const table = computed(() => tracePorts(portTable({ node_kinds: props.nodeKinds }), props.graph, props.trace))
-
-const walked = computed(() => walkedEdges(props.graph, steps.value))
+const walked = computed(() => walkedEdges(viewGraph.value, steps.value))
 const stepIndex = computed(() => new Map(steps.value.map((s, i) => [s.node_id, i])))
 
 const nodes = ref<CanvasNode[]>([])
@@ -39,7 +55,7 @@ const ports = computed<PortLookup>(() => {
 })
 
 watch(
-  () => [props.graph, props.trace] as const,
+  () => [viewGraph.value, props.trace, view.value] as const,
   ([graph]) => {
     const flow = graph ? graphToFlow(graph) : { nodes: [], edges: [] }
     nodes.value = flow.nodes.map((n) => {
@@ -71,16 +87,26 @@ provide(canvasHostKey, {
 })
 
 const focused = ref<string | null>(null)
+const focusedFrame = ref(MAIN_FRAME)
 const canvas = ref<InstanceType<typeof BlueprintCanvas> | null>(null)
 const stepList = ref<InstanceType<typeof TraceSteps> | null>(null)
 
 watch(
   () => props.trace.task,
   () => {
-    focused.value = failed.value?.node_id ?? null
+    view.value = MAIN_FRAME
+    focused.value = failed.value?.step.node_id ?? null
+    focusedFrame.value = failed.value?.frame ?? MAIN_FRAME
   },
   { immediate: true },
 )
+
+async function showFrame(id: string) {
+  if (view.value === id) return
+  view.value = id
+  await nextTick()
+  void canvas.value?.fit()
+}
 
 // 只读的图跟着容器宽度重新适应：两栏和一栏切换时，初始化时的视口会把节点挤到画布外
 const graphEl = ref<HTMLElement | null>(null)
@@ -98,22 +124,33 @@ onMounted(() => {
 })
 onBeforeUnmount(() => resize?.disconnect())
 
-function onStepSelect(id: string, reveal: boolean) {
+async function onStepSelect(id: string, reveal: boolean, frameId: string = MAIN_FRAME) {
   focused.value = id
-  if (reveal) canvas.value?.reveal(id)
+  focusedFrame.value = frameId
+  if (!reveal) return
+  if (frameId !== view.value) await showFrame(frameId)
+  canvas.value?.reveal(id)
 }
 
-function onShowFailed(id: string) {
+async function onShowFailed(id: string, frameId: string = MAIN_FRAME) {
   focused.value = id
-  stepList.value?.show(id)
+  focusedFrame.value = frameId
+  stepList.value?.show(id, frameId)
+  if (frameId !== view.value) await showFrame(frameId)
   canvas.value?.reveal(id)
 }
 
 function onCanvasSelect(sel: { node: string | null }) {
   if (!sel.node || !stepIndex.value.has(sel.node)) return
   focused.value = sel.node
-  stepList.value?.show(sel.node)
+  focusedFrame.value = view.value
+  stepList.value?.show(sel.node, view.value)
 }
+
+const canvasLabel = computed(() => {
+  const b = frame.value.blueprint
+  return b.version ? `${b.name} · v${b.version}` : `${b.name} · ${t('trace.call.workspace')}`
+})
 
 function person(p: Person | null | undefined) {
   if (!p) return null
@@ -143,15 +180,6 @@ const joinWay = computed(() => {
 })
 
 const rawSnapshot = computed(() => JSON.stringify(props.trace.snapshot, null, 2))
-const FACTS: Record<string, string[]> = {
-  message: ['sender_is_admin', 'sender_is_bot', 'automatic_forward'],
-  member_join: ['member_is_bot', 'added_by_admin'],
-}
-const facts = computed(() => {
-  const f = ((props.trace as { facts?: unknown }).facts ?? {}) as Record<string, unknown>
-  const known = FACTS[props.trace.event] ?? Object.keys(f)
-  return known.filter((k) => f[k] === true)
-})
 </script>
 
 <template>
@@ -162,38 +190,91 @@ const facts = computed(() => {
     <TraceHeader
       :trace="trace"
       :graph="graph"
+      :graphs="graphs"
       jump-failed
       @show-failed="onShowFailed"
     />
 
     <div class="tv-main">
       <div class="tv-left">
+        <div
+          v-if="viewFrame"
+          class="tv-crumbs"
+          data-testid="trace-canvas-frame"
+        >
+          <button
+            type="button"
+            class="tv-crumb-back"
+            data-testid="trace-canvas-back"
+            @click="showFrame(MAIN_FRAME)"
+          >
+            <AppIcon
+              name="arrow"
+              :size="12"
+              class="tv-flip"
+            />{{ trace.main.blueprint.name }}
+          </button>
+          <span
+            class="tv-crumb-sep"
+            aria-hidden="true"
+          >/</span>
+          <span class="tv-crumb-here">
+            <AppIcon
+              name="blueprint"
+              :size="12"
+            /><b>{{ frame.blueprint.name || frame.blueprint.key }}</b>
+            <span class="muted">{{ t('trace.call.calledBy', { node: callerName }) }}</span>
+          </span>
+        </div>
         <section
           ref="graphEl"
           class="tv-graph"
           :aria-label="t('trace.graph')"
         >
           <BlueprintCanvas
-            v-if="graph"
+            v-if="viewGraph"
+            :key="view"
             ref="canvas"
             v-model:nodes="nodes"
             v-model:edges="edges"
             readonly
             :ports="ports"
             :walked-edges="walked"
-            :label="`${trace.main.blueprint.name} · v${trace.main.blueprint.version}`"
+            :label="canvasLabel"
             @select="onCanvasSelect"
           />
           <div
             v-else
             class="tv-graph-gone"
+            :class="{ 'tone-red': graphProblem === 'failed' }"
+            :data-state="graphProblem"
             data-testid="trace-graph-gone"
           >
             <AppIcon
-              name="blueprint"
+              :name="graphProblem === 'failed' ? 'warn' : 'blueprint'"
               :size="20"
             />
-            <p>{{ t('trace.graphGone', { n: trace.main.blueprint.version }) }}</p>
+            <p v-if="graphProblem === 'loading'">
+              {{ t('common.loading') }}
+            </p>
+            <p v-else-if="graphProblem === 'failed'">
+              {{ t('trace.graphFailed') }}
+            </p>
+            <p v-else-if="graphProblem === 'denied'">
+              {{ t('trace.graphDenied') }}
+            </p>
+            <p v-else>
+              {{ t('trace.graphGone', { n: frame.blueprint.version }) }}
+            </p>
+            <button
+              v-if="graphProblem === 'failed'"
+              type="button"
+              class="rg-link tv-graph-retry"
+              data-testid="trace-graph-retry"
+              @click="emit('retryGraph')"
+            >
+              {{ t('common.retry') }}
+            </button>
           </div>
         </section>
 
@@ -301,35 +382,17 @@ const facts = computed(() => {
           ref="stepList"
           :trace="trace"
           :graph="graph"
+          :graphs="graphs"
           :selected="focused"
+          :selected-frame="focusedFrame"
           @select="onStepSelect"
+          @open-frame="showFrame"
         />
 
         <section
           class="tv-card"
-          :aria-label="t('trace.facts')"
+          :aria-label="t('trace.profiles')"
         >
-          <h3 class="tv-h">
-            {{ t('trace.facts') }}
-          </h3>
-          <p
-            v-if="!facts.length"
-            class="muted tv-note"
-          >
-            {{ t('trace.noFacts') }}
-          </p>
-          <ul
-            v-else
-            class="tv-facts"
-          >
-            <li
-              v-for="k in facts"
-              :key="k"
-              :data-testid="`fact-${k}`"
-            >
-              {{ te(`trace.fact.${k}`) ? t(`trace.fact.${k}`) : k }}
-            </li>
-          </ul>
           <h3 class="tv-h">
             {{ t('trace.profiles') }}
           </h3>
@@ -470,25 +533,57 @@ const facts = computed(() => {
   color: var(--ink);
   white-space: pre-wrap;
 }
-.tv-facts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+.tv-graph-gone.tone-red {
+  color: var(--red);
 }
-.tv-facts li {
+.tv-graph-retry {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+.tv-crumbs {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-bottom: -6px;
+  font-size: 12px;
+}
+.tv-crumb-back {
   display: inline-flex;
   align-items: center;
-  padding: 2px 6px;
-  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--edge));
+  gap: 5px;
+  padding: 3px 8px;
+  border: 1px solid var(--edge);
   border-radius: 4px;
-  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
-  color: var(--accent);
+  background: var(--surface);
+  color: var(--soft);
+  font: inherit;
+  cursor: pointer;
+}
+.tv-crumb-back:hover {
+  border-color: var(--edge-strong);
+  color: var(--ink);
+}
+.tv-crumb-sep {
+  color: var(--muted);
+}
+.tv-crumb-here {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  color: var(--ink);
+}
+.tv-crumb-here .muted {
   font-size: 11px;
-  font-weight: 550;
-  line-height: 1.35;
+}
+.tv-flip {
+  transform: scaleX(-1);
 }
 @container tv (max-width: 860px) {
   .tv-main {

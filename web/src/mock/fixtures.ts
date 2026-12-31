@@ -16,6 +16,7 @@ import type {
   RetentionSettings,
   BlueprintCommitRef,
   BlueprintFolderItem,
+  BlueprintHistoryEntry,
   BlueprintItem,
   BlueprintList,
   CommittedBlueprint,
@@ -88,6 +89,7 @@ const ROOT: RootRef = { telegram_id: 999, display_name: 'Root' }
 const ALICE = { telegram_id: 111, display_name: 'Alice' } satisfies RootRef
 
 export const ME: MeBody = { telegram_id: 999, display_name: 'Root', username: 'root', is_root: true, scope: 'full' }
+export const ME_REF: RootRef = { telegram_id: ME.telegram_id, display_name: ME.display_name }
 
 export const LOGIN_REQUEST: LoginRequestBody = {
   deep_link: 'https://t.me/',
@@ -170,6 +172,7 @@ const KV_NODES = [
 
 // 示例群提交过的子蓝图：广告检测被主蓝图调用；入群欢迎没人调用；旧的举报处理缺了必填的数据输入，检查时报 required
 export const AD_SUB_KEY = 'kad0001'
+export const AD_BLUEPRINT_ID = 6
 export const UNCALLED_SUB_KEY = 'kwel001'
 export const BROKEN_SUB_KEY = 'kbrk001'
 export const CALL_NODE_ID = 'cl1'
@@ -209,13 +212,15 @@ export const AD_SUB_GRAPH: Graph = {
       config: { llm_upstream: { kind: 'platform', id: 3 }, model: { preset_id: 11 }, blocks: ['message'], questions: [{ name: 'ad', type: 'yes_no', instructions: '这条消息是不是广告？', options: [] }] },
     },
     { id: 'c1', kind: 'condition', name: '够格了吗', ref: 'c1', pos: [520, 0], config: { expr: 'd1.ad.prob >= input.i_thr' } },
-    { id: 'a1', kind: 'delete_message', name: '删掉', ref: 'a1', pos: [780, -60], inputs: { message: ref('input.i_msg') }, config: {} },
-    { id: 's1', kind: 'stop', name: '到此为止', ref: 's1', pos: [1040, -60], config: {} },
+    { id: 'r1', kind: 'record_sink', name: '记录被回复的那条', ref: 'r1', pos: [780, -60], inputs: { subject: ref('evt.reply_message') }, config: { image_storage: 'metadata' } },
+    { id: 'a1', kind: 'delete_message', name: '删掉', ref: 'a1', pos: [1040, -60], inputs: { message: ref('input.i_msg') }, config: {} },
+    { id: 's1', kind: 'stop', name: '到此为止', ref: 's1', pos: [1300, -60], config: {} },
   ],
   edges: [
     { from: 'start', port: 'out', to: 'k1' },
     { from: 'k1', port: 'out', to: 'c1' },
-    { from: 'c1', port: 'yes', to: 'a1' },
+    { from: 'c1', port: 'yes', to: 'r1' },
+    { from: 'r1', port: 'out', to: 'a1' },
     { from: 'a1', port: 'out', to: 's1' },
   ],
 }
@@ -384,6 +389,11 @@ export interface MockCommit {
   ref: BlueprintCommitRef
   blueprints: CommittedBlueprint[]
   folders: BlueprintFolderItem[]
+  parent?: number | null
+  kind?: BlueprintHistoryEntry['kind']
+  message?: string
+  restored_from?: number | null
+  mine?: BlueprintHistoryEntry
 }
 
 export function firstCommit(): MockCommit {
@@ -391,7 +401,7 @@ export function firstCommit(): MockCommit {
     ref: { id: HEAD_COMMIT_ID, changed: ['main'], committed_by: ALICE, created_at: ago(60) },
     blueprints: [
       { id: BLUEPRINT_ID, key: 'main', is_main: true, name: MAIN_KEY_NAME, folder: null, version: 3, graph: MAIN_GRAPH },
-      { id: 6, key: AD_SUB_KEY, is_main: false, name: '广告检测', folder: SUB_FOLDER.key, version: 2, graph: AD_SUB_GRAPH },
+      { id: AD_BLUEPRINT_ID, key: AD_SUB_KEY, is_main: false, name: '广告检测', folder: SUB_FOLDER.key, version: 2, graph: AD_SUB_GRAPH },
       { id: 7, key: UNCALLED_SUB_KEY, is_main: false, name: '入群欢迎词', folder: null, version: 1, graph: UNCALLED_SUB_GRAPH },
       { id: 8, key: BROKEN_SUB_KEY, is_main: false, name: '旧的举报处理', folder: null, version: 1, graph: BROKEN_SUB_GRAPH },
     ],
@@ -414,6 +424,9 @@ export function signature(graph: Graph): BlueprintItem['signature'] {
   return { event: cfg.event, inputs: cfg.inputs ?? [] }
 }
 
+// 广告检测开着调试模式，演示树上的「调试中」；页面拿 Date.now() 比，所以要跟着真实时间走
+const debugUntil = () => new Date(Date.now() + 45 * 60_000).toISOString()
+
 export function blueprintList(head: MockCommit | null, mainDisabled = false, bypasses: string[] = []): BlueprintList {
   const items: BlueprintItem[] = head
     ? head.blueprints.map((b) => ({
@@ -424,7 +437,7 @@ export function blueprintList(head: MockCommit | null, mainDisabled = false, byp
         folder: b.folder,
         version: b.version,
         description: b.is_main ? '本群唯一的主蓝图' : '',
-        debug_until: null,
+        debug_until: b.key === AD_SUB_KEY ? debugUntil() : null,
         signature: signature(b.graph),
       }))
     : [{ id: 0, key: 'main', is_main: true, name: MAIN_KEY_NAME, folder: null, version: 0, description: '', debug_until: null, signature: { event: '', inputs: [] } }]
@@ -444,7 +457,7 @@ export function blueprintList(head: MockCommit | null, mainDisabled = false, byp
 export const INSTANCE_EXEC_BOT: ExecBot = { id: 1000000001, username: 'madoumaki_bot', is_instance: true }
 export const USER_EXEC_BOT: ExecBot = { id: 7001, username: 'alice_guard_bot', is_instance: false, owner: { telegram_id: 111, display_name: 'Alice' } }
 
-function recordItem(id: number, i: number): ExecutionRecordItem {
+export function recordItem(id: number, i: number): ExecutionRecordItem {
   return {
     id,
     created_at: ago(i * 37),
@@ -470,9 +483,9 @@ const KV_RECORD_ITEM: ExecutionRecordItem = {
   summary: { excerpt: '加我领福利', subject: { name: 'Alice', username: 'alice' }, answers: [], link: 'https://t.me/c/1234567890/52' },
 }
 
-const MAIN_FRAME_BLUEPRINT = { id: BLUEPRINT_ID, key: 'main', name: MAIN_KEY_NAME, version: 3 }
+export const MAIN_FRAME_BLUEPRINT = { id: BLUEPRINT_ID, key: 'main', name: MAIN_KEY_NAME, version: 3 }
 
-function trace(steps: Step[], over: Partial<Trace> = {}): Trace {
+export function trace(steps: Step[], over: Partial<Trace> = {}): Trace {
   return {
     v: 4,
     task: 'task1',
@@ -496,23 +509,19 @@ function trace(steps: Step[], over: Partial<Trace> = {}): Trace {
   }
 }
 
-const TRACE: Trace = trace([])
-
-export const RECORD: ExecutionRecordDetail = { ...recordItem(RECORD_ID, 1), trace: TRACE }
-
 function kvStep(i: number, kv: NonNullable<Step['kv']>, over: Partial<Step> = {}): Step {
   const node = KV_NODES[i]
   return { node_id: node.id, kind: node.kind, name: node.name, started_at: ago(2), duration_ms: 6 + kv.waited_ms, status: 'ok', port: 'out', kv, ...over }
 }
 
-const SOURCE_STEP: Step = { node_id: 'message', kind: 'event_source', name: '消息事件', started_at: ago(2), duration_ms: 0, status: 'ok', port: 'out' }
+export const SOURCE_STEP: Step = { node_id: 'message', kind: 'event_source', name: '消息事件', started_at: ago(2), duration_ms: 0, status: 'ok', port: 'out' }
 
 const BUSY = { category: 'group_kv', reason: 'group_kv_busy' } as const
 
 const BRANCHES = ['b_help', 'b_report', 'b_reply']
 const textRead = (text: string) => ({ path: 'evt.message.text', nil: false, value: text })
 
-function quickStep(over: Partial<Step>): Step {
+export function quickStep(over: Partial<Step>): Step {
   return { node_id: QUICK_NODE_ID, kind: 'quick_condition', name: '常规排除', started_at: ago(2), duration_ms: 0, status: 'ok', port: 'yes', result: 'yes', unmet: [], ...over }
 }
 
@@ -520,7 +529,7 @@ function switchStep(over: Partial<Step>): Step {
   return { node_id: SWITCH_NODE_ID, kind: 'switch', name: '看是不是命令', started_at: ago(2), duration_ms: 0, status: 'ok', port: 'else', ...over }
 }
 
-const SWITCH_ELSE = switchStep({
+export const SWITCH_ELSE = switchStep({
   evals: [
     { branch: 'b_help', value: false, reads: [textRead('加我领福利 速来')] },
     { branch: 'b_report', value: false, reads: [textRead('加我领福利 速来')] },
@@ -528,10 +537,14 @@ const SWITCH_ELSE = switchStep({
   ],
 })
 
+// 群 12 默认开着 cl1 的直通：没有帧、没有输入，直接走 out
+export const CALL_BYPASSED: Step = { node_id: CALL_NODE_ID, kind: 'call_blueprint', name: '先过一遍广告检测', started_at: ago(2), duration_ms: 0, status: 'ok', port: 'out', call: { end: 'bypassed' } }
+
 const KV_STEPS: Step[] = [
   SOURCE_STEP,
   quickStep({}),
   SWITCH_ELSE,
+  CALL_BYPASSED,
   kvStep(0, { op: 'get', args: { key: 'warn:111' }, write: false, waited_ms: 0, result: { exists: true, value: '2', number: 2, full: false } }),
   kvStep(1, { op: 'incr', args: { key: 'warn:111', amount: '1' }, write: true, waited_ms: 0, result: { value: 3, full: false } }),
   kvStep(2, { op: 'set_add', args: { key: 'seen', member: '111' }, write: true, waited_ms: 0, result: { value: 0, full: true } }),
@@ -553,7 +566,8 @@ const KV_RECORD_STEP: Step = {
   duration_ms: 4,
   status: 'ok',
   port: 'out',
-  record: { downgraded: false, image_storage: 'metadata', labels: [], would_record: false },
+  inputs: { subject: { ref: 'evt', got: { snapshot: 'message' } } },
+  record: { downgraded: false, image_storage: 'metadata', labels: [] },
 }
 
 export const KV_RECORD: ExecutionRecordDetail = {
@@ -565,9 +579,9 @@ export const KV_RECORD: ExecutionRecordDetail = {
     main: {
       blueprint: MAIN_FRAME_BLUEPRINT,
       steps: [
-        ...KV_STEPS.slice(0, 5),
+        ...KV_STEPS.slice(0, 6),
         kvStep(2, { op: 'set_add', args: { key: 'seen', member: '111' }, write: true, waited_ms: 0, result: { value: 0, full: false } }),
-        KV_STEPS[6],
+        KV_STEPS[7],
         kvStep(4, { op: 'incr', args: { key: 'daily:111', amount: '1' }, write: true, waited_ms: 0, result: { value: 17, full: false } }),
         KV_RECORD_STEP,
       ],
@@ -582,7 +596,8 @@ export const KV_TRACES: BlueprintTraceList = {
   total: 1,
 }
 
-export const KV_DRY_RUN: Trace = kvTrace({
+// 主蓝图试跑照直通的实际状态走：开着是 CALL_BYPASSED，关着由 handlers 换成进子蓝图的那一步
+export const kvDryRun = (call: Step): Trace => kvTrace({
   task: 'dry1',
   trigger: 'dry_run',
   dry_run: true,
@@ -591,11 +606,12 @@ export const KV_DRY_RUN: Trace = kvTrace({
   recorded: [{ blueprint: 'main', node: 'r2' }],
   duration_ms: 48,
   main: {
-    blueprint: MAIN_FRAME_BLUEPRINT,
+    blueprint: { ...MAIN_FRAME_BLUEPRINT, version: 0 },
     steps: [
       SOURCE_STEP,
       quickStep({}),
       SWITCH_ELSE,
+      call,
       kvStep(0, { op: 'get', args: { key: 'warn:111' }, write: false, waited_ms: 0, result: { exists: false, value: null, number: null, full: false } }),
       kvStep(1, { op: 'incr', args: { key: 'warn:111', amount: '1' }, write: true, dry_run: true, waited_ms: 0, result: { value: 1, full: false } }),
       kvStep(2, { op: 'set_add', args: { key: 'seen', member: '111' }, write: true, dry_run: true, waited_ms: 0, result: { value: 1, full: false } }),
@@ -605,6 +621,8 @@ export const KV_DRY_RUN: Trace = kvTrace({
     ],
   },
 })
+
+export const KV_DRY_RUN = kvDryRun(CALL_BYPASSED)
 
 // 宏节点的几种走法，放在示例群主蓝图的执行日志里
 export const MACRO_TRACE_IDS = { adminSkipped: 'task11-5', quickFailed: 'task12-5', report: 'task13-5', switchFailed: 'task14-5' } as const
@@ -816,15 +834,13 @@ export const JOIN_DRY_RUN: Trace = {
   workspace: true,
   queued_ms: 0,
   main: {
-    blueprint: MAIN_FRAME_BLUEPRINT,
+    blueprint: { ...MAIN_FRAME_BLUEPRINT, version: 0 },
     steps: JOIN_STEPS.map((st): Step => {
       if (st.action) return { ...st, duration_ms: 0, action: { ...st.action, result: 'dry_run', recipients: st.action.recipients?.map((r) => ({ ...r, result: 'dry_run' as const })) ?? null } }
       return st
     }),
   },
 }
-
-export const RECORDS: ExecutionRecordItem[] = [JOIN_RECORD_ITEM, KV_RECORD_ITEM, ...Array.from({ length: 12 }, (_, i) => recordItem(RECORD_ID - i, i))]
 
 const inMinutes = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString()
 

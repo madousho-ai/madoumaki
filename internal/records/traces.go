@@ -78,12 +78,10 @@ func (s *Service) ListTraces(ctx context.Context, blueprintID int64, event strin
 			continue
 		}
 		ts := TraceSummary{ID: r.ID, Task: t.Task, StartedAt: t.StartedAt, Outcome: t.Outcome, KeptFor: t.KeptFor, Event: t.Event, Edited: t.Edited, Recorded: len(t.Recorded) > 0, QueuedMS: t.QueuedMS}
-		Walk(t, func(bp FrameBlueprint, st Step) {
-			if st.Status == StatusFailed && ts.FailedNode == nil {
-				id, key := st.NodeID, bp.Key
-				ts.FailedNode, ts.FailedBlueprint, ts.Error = &id, &key, st.Error
-			}
-		})
+		if bp, st, ok := FailedStep(t); ok {
+			id, key := st.NodeID, bp.Key
+			ts.FailedNode, ts.FailedBlueprint, ts.Error = &id, &key, st.Error
+		}
 		if ts.Error == nil && t.Error != nil {
 			ts.Error = t.Error
 		}

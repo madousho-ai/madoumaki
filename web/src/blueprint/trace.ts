@@ -1,5 +1,5 @@
 import { useI18n } from 'vue-i18n'
-import type { Answer, ExprIssue, Graph, KvResult, Read, Step, Trace } from '../api/gen/types.gen'
+import type { Answer, ExprIssue, Frame, FrameBlueprint, Graph, InputGot, KvResult, Read, Step, StepInput, Trace } from '../api/gen/types.gen'
 import { useIssueText } from './text'
 import type { KVOp } from './config'
 import { isKVOp, KV_OPS, type KVTextField } from './kvOps'
@@ -42,7 +42,8 @@ export function answerRows(a: Answer, declared: string[] = []): AnswerRow[] {
 }
 
 // 当时的图里可能有现在已经不存在的端口，所以端口表要把图里实际连过的线和走过的端口也算进去
-export function tracePorts(base: PortTable, graph: Graph | null | undefined, trace: Trace): Map<string, NodePorts> {
+// steps 是画布上这张图那一帧走过的步骤；不给就是主蓝图帧
+export function tracePorts(base: PortTable, graph: Graph | null | undefined, trace: Trace, steps: Step[] = trace.main.steps ?? []): Map<string, NodePorts> {
   const kinds = new Map<string, NodePorts>()
   const entry = (kind: string) => {
     let e = kinds.get(kind)
@@ -65,14 +66,14 @@ export function tracePorts(base: PortTable, graph: Graph | null | undefined, tra
     if (from) add(entry(from).outputs, { name: e.port, kind: 'exec_out' })
     if (to && !entry(to).inputs.length) add(entry(to).inputs, { name: 'in', kind: 'exec_in' })
   }
-  for (const s of trace.main.steps ?? []) if (s.port && s.kind !== 'switch') add(entry(s.kind).outputs, { name: s.port, kind: 'exec_out' })
+  for (const s of steps) if (s.port && s.kind !== 'switch') add(entry(s.kind).outputs, { name: s.port, kind: 'exec_out' })
   const out = new Map<string, NodePorts>()
-  for (const n of nodes) out.set(n.id ?? '', n.kind === 'switch' ? switchPorts(base, n, graph, trace) : entry(n.kind))
+  for (const n of nodes) out.set(n.id ?? '', n.kind === 'switch' ? switchPorts(base, n, graph, steps) : entry(n.kind))
   return out
 }
 
 // 分流节点的端口每个节点不同，不能并进种类那一份
-function switchPorts(base: PortTable, n: NonNullable<Graph['nodes']>[number], graph: Graph | null | undefined, trace: Trace): NodePorts {
+function switchPorts(base: PortTable, n: NonNullable<Graph['nodes']>[number], graph: Graph | null | undefined, steps: Step[]): NodePorts {
   const id = n.id ?? ''
   const p = nodePorts(base, { id, type: n.kind, data: { config: n.config } })
   const outputs = [...p.outputs]
@@ -80,7 +81,7 @@ function switchPorts(base: PortTable, n: NonNullable<Graph['nodes']>[number], gr
     if (!outputs.some((x) => x.name === name)) outputs.push({ name, kind: 'exec_out' })
   }
   for (const e of graph?.edges ?? []) if (e.from === id) add(e.port)
-  for (const s of trace.main.steps ?? []) if (s.node_id === id && s.port) add(s.port)
+  for (const s of steps) if (s.node_id === id && s.port) add(s.port)
   return { inputs: p.inputs, outputs }
 }
 
@@ -169,8 +170,107 @@ export function kvFields(r: KvResult | null | undefined): KVField[] {
   return KV_FIELDS.filter((f) => r[f] !== undefined).map((f) => ({ name: f, text: JSON.stringify(r[f]) }))
 }
 
+// 帧的 ID：主蓝图帧是 main，调用步骤进去的帧是「上一层帧 ID/调用步骤的序号」；同一张子蓝图调用两次是两个帧
+export const MAIN_FRAME = 'main'
+
+export function childFrame(parent: string, index: number): string {
+  return `${parent}/${index}`
+}
+
+export interface FrameView {
+  id: string
+  frame: Frame
+  // 进这个帧的那一步；主蓝图帧没有
+  call: { frame: string; index: number; step: Step } | null
+  depth: number
+}
+
+// 和 records.Walk 同一个顺序：一步一步走，遇到调用先走完它的帧再接着走
+export function walkTrace(trace: Trace, fn: (frame: FrameView, step: Step, index: number) => void): void {
+  const visit = (view: FrameView) => {
+    ;(view.frame.steps ?? []).forEach((s, i) => {
+      fn(view, s, i)
+      if (s.call?.frame) visit({ id: childFrame(view.id, i), frame: s.call.frame, call: { frame: view.id, index: i, step: s }, depth: view.depth + 1 })
+    })
+  }
+  visit({ id: MAIN_FRAME, frame: trace.main, call: null, depth: 0 })
+}
+
+export function traceFrames(trace: Trace): FrameView[] {
+  const out: FrameView[] = [{ id: MAIN_FRAME, frame: trace.main, call: null, depth: 0 }]
+  walkTrace(trace, (view, s, i) => {
+    if (s.call?.frame) out.push({ id: childFrame(view.id, i), frame: s.call.frame, call: { frame: view.id, index: i, step: s }, depth: view.depth + 1 })
+  })
+  return out
+}
+
+export function findFrame(trace: Trace, id: string): FrameView | null {
+  return traceFrames(trace).find((f) => f.id === id) ?? null
+}
+
+// 被「失败」输出接住的调用：调用步骤走了 failed，而且这一帧在它后面还有步骤
+export function caughtCall(steps: Step[], i: number): boolean {
+  return steps[i]?.call !== undefined && steps[i].port === PORT_FAILED && i < steps.length - 1
+}
+
+export const PORT_FAILED = 'failed'
+
+export interface FailedAt {
+  frame: string
+  blueprint: FrameBlueprint
+  step: Step
+}
+
+// 照 records.FailedStep：最里面真正让执行失败的一步；被接住的不算；同一帧里取最后一个
+export function failedAt(trace: Trace): FailedAt | null {
+  const inFrame = (id: string, f: Frame): FailedAt | null => {
+    let out: FailedAt | null = null
+    const steps = f.steps ?? []
+    steps.forEach((s, i) => {
+      if (s.call?.frame && !caughtCall(steps, i)) {
+        const inner = inFrame(childFrame(id, i), s.call.frame)
+        if (inner) {
+          out = inner
+          return
+        }
+      }
+      if (s.status === 'failed' && s.error) out = { frame: id, blueprint: f.blueprint, step: s }
+    })
+    return out
+  }
+  return inFrame(MAIN_FRAME, trace.main)
+}
+
 export function failedStep(trace: Trace): Step | undefined {
-  return (trace.main.steps ?? []).find((s) => s.status === 'failed')
+  return failedAt(trace)?.step
+}
+
+export interface GotShown {
+  kind: 'nil' | 'nilAt' | 'snapshot' | 'value' | 'none'
+  text: string
+}
+
+// 取到的是消息 / 参与者时执行链只记「快照里的哪一个」，不记内容
+export function gotShown(g: InputGot | null | undefined): GotShown {
+  if (!g) return { kind: 'none', text: '' }
+  if (g.nil) return g.snapshot ? { kind: 'nilAt', text: g.snapshot } : { kind: 'nil', text: '' }
+  if (g.snapshot) return { kind: 'snapshot', text: g.snapshot }
+  if (g.value !== undefined) return { kind: 'value', text: JSON.stringify(g.value) }
+  return { kind: 'none', text: '' }
+}
+
+export function filledShown(i: Pick<StepInput, 'ref' | 'const'>): { kind: 'ref' | 'const' | 'none'; text: string } {
+  if (i.ref) return { kind: 'ref', text: i.ref }
+  if (i.const !== undefined) return { kind: 'const', text: JSON.stringify(i.const) }
+  return { kind: 'none', text: '' }
+}
+
+export const CALL_END_TONE: Record<string, string> = {
+  returned: 'tone-good',
+  stopped: '',
+  failed: 'tone-red',
+  bypassed: 'tone-warning',
+  aborted: 'tone-warning',
 }
 
 export function useTraceText() {
@@ -198,6 +298,7 @@ export function useTraceText() {
     attemptStop: (stop: string) => pick('trace.attempt.stop', stop),
     outcome: (o: string) => pick('trace.outcome', o),
     keptFor: (k: string) => pick('trace.keptFor', k),
+    callEnd: (k: string) => pick('trace.call.end', k),
     trigger: (k: string) => pick('trace.trigger', k),
     keyType: (k: string) => pick('trace.keyType', k),
     profileKind: (k: string) => pick('trace.profileKind', k),

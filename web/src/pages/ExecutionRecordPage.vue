@@ -18,7 +18,9 @@ const route = useRoute()
 const { group } = useGroup()
 
 const record = ref<ExecutionRecordDetail | null>(null)
-const graph = ref<Graph | null>(null)
+const graphs = ref<Record<string, Graph>>({})
+const graphState = ref<'loading' | 'gone' | 'failed' | 'denied' | null>(null)
+const graph = computed(() => (record.value ? (graphs.value[record.value.trace.main.blueprint.key] ?? null) : null))
 const nodeKinds = ref<BlueprintNodeKind[] | null>(null)
 const events = ref<BlueprintEvent[] | null>(null)
 const loadError = ref<number | null>(null)
@@ -47,7 +49,7 @@ async function load() {
     const r = unwrap(await getExecutionRecord({ path: { group_id: groupId.value, record_id: recordId.value } }))
     if (gen !== generation) return
     record.value = r
-    graph.value = null
+    graphs.value = {}
     loadError.value = null
     void loadGraph(gen, r)
   } catch (err) {
@@ -59,16 +61,29 @@ async function load() {
   }
 }
 
-// 执行记录不带图，按它跑的那次提交去取；提交已被清理（404）或没有查看蓝图的权限时画布显示「已被清理」
+// 执行记录不带图，按它跑的那次提交去取整套图（子蓝图帧也要）。
+// 提交已被清理（404）才说「已被清理」；网络、5xx 是取图失败，可以重试；没有查看蓝图的权限不去取
 async function loadGraph(gen: number, r: ExecutionRecordDetail) {
-  if (!canViewBlueprints.value) return
+  if (!canViewBlueprints.value) {
+    graphState.value = 'denied'
+    return
+  }
+  graphState.value = 'loading'
   try {
     const c = unwrap(await getBlueprintCommit({ path: { group_id: groupId.value, commit_id: r.commit_id } }))
     if (gen !== generation) return
-    graph.value = (c.blueprints ?? []).find((b) => b.key === r.trace.main.blueprint.key)?.graph ?? null
-  } catch {
-    if (gen === generation) graph.value = null
+    graphs.value = Object.fromEntries((c.blueprints ?? []).map((b) => [b.key, b.graph]))
+    graphState.value = graphs.value[r.trace.main.blueprint.key] ? null : 'gone'
+  } catch (err) {
+    if (gen !== generation) return
+    graphs.value = {}
+    const status = statusOf(err)
+    graphState.value = status === 404 ? 'gone' : status === 403 ? 'denied' : 'failed'
   }
+}
+
+function retryGraph() {
+  if (record.value) void loadGraph(generation, record.value)
 }
 
 async function loadKinds() {
@@ -210,8 +225,11 @@ watch(
     v-else
     :trace="record.trace"
     :graph="graph"
+    :graphs="graphs"
+    :graph-state="graphState"
     :node-kinds="nodeKinds"
     :events="events"
+    @retry-graph="retryGraph"
   />
 </template>
 

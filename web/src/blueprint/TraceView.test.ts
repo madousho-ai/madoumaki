@@ -7,7 +7,8 @@ import type { ActionStep, Answer, BlueprintEvent, BlueprintNodeKind, Graph, Step
 import type { CanvasNode } from './flow'
 import type { PortLookup } from './ports'
 import { OPTIONS } from '../testing/ports.fixture'
-import { messageSnapshot, recordedAt, sourceStep, stepsOf, v4Trace, type TraceOver } from '../testing/trace.fixture'
+import { MAIN_BLUEPRINT, messageSnapshot, nestedTrace, recordedAt, sourceStep, stepsOf, SUB_BLUEPRINT, SUB_GRAPH, v4Trace, type TraceOver } from '../testing/trace.fixture'
+import { placeholders } from '../testing/i18n'
 import TraceHeader from './TraceHeader.vue'
 import TraceView from './TraceView.vue'
 
@@ -1231,5 +1232,140 @@ describe('TraceView', () => {
       expect(w.find('[data-testid^="stop-"]').exists()).toBe(false)
       expect(w.find('.tone-dry').exists()).toBe(false)
     })
+  })
+})
+
+describe('TraceView sub blueprint frames', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    i18n.global.locale.value = 'en'
+    Element.prototype.scrollIntoView = () => {}
+    placeholders({ 'trace.call.calledBy': ['node'], 'trace.graphGone': ['n'] })
+  })
+
+  const t = (key: string, named?: Record<string, unknown>) => (named ? i18n.global.t(key, named) : i18n.global.t(key))
+  const call = (id: string, x: number): NonNullable<Graph['nodes']>[number] => ({ id, kind: 'call_blueprint', name: id, ref: id, pos: [x, 0], config: { blueprint: SUB_BLUEPRINT.key } })
+  const MAIN: Graph = {
+    schema: 4,
+    nodes: [
+      { id: 'message', kind: 'event_source', name: '消息源', ref: '', pos: [0, 0], config: { enrich: {} } },
+      call('c1', 240),
+      call('c2', 480),
+      call('c3', 720),
+      { id: 'a1', kind: 'add_labels', name: '标记', ref: 'l1', pos: [960, 0], config: { labels: ['x'] } },
+    ],
+    edges: [
+      { from: 'message', port: 'out', to: 'c1' },
+      { from: 'c1', port: 'out', to: 'c2' },
+      { from: 'c2', port: 'out', to: 'c3' },
+      { from: 'c3', port: 'failed', to: 'a1' },
+    ],
+  }
+
+  type State = 'loading' | 'gone' | 'failed' | 'denied' | null
+  function mountNested(over: { graph?: Graph | null; graphs?: Record<string, Graph>; graphState?: State } = {}) {
+    return mount(TraceView, {
+      props: { trace: nestedTrace(), graph: 'graph' in over ? over.graph : MAIN, graphs: over.graphs ?? { [SUB_BLUEPRINT.key]: SUB_GRAPH }, graphState: over.graphState ?? null, nodeKinds: KINDS, events: OPTIONS.events },
+      global: { plugins: [i18n], stubs: { BlueprintCanvas: CanvasStub } },
+    })
+  }
+
+  type W = ReturnType<typeof mountNested>
+  const canvasNodes = (w: W) => w.findAll('[data-testid^="canvas-"]').map((e) => `${e.attributes('data-testid')!.slice('canvas-'.length)}:${e.attributes('data-step') ?? '-'}:${e.classes().join(' ')}`)
+  const walked = (w: W) => w.get('[data-testid="canvas"]').attributes('data-walked')
+
+  it('draws the main blueprint first, with the calls it walked', () => {
+    const w = mountNested()
+    expect(w.find('[data-testid="trace-canvas-frame"]').exists()).toBe(false)
+    expect(canvasNodes(w)).toEqual(['message:1:trace-walked', 'c1:2:trace-walked', 'c2:3:trace-walked', 'c3:4:trace-walked', 'a1:5:trace-walked'])
+    expect(walked(w)).toBe('message/out,c1/out,c2/out,c3/failed')
+  })
+
+  it('switches the canvas to the sub blueprint of a call and highlights only what that call walked', async () => {
+    const w = mountNested()
+    await w.get('[data-testid="call-3-canvas"]').trigger('click')
+    await flushPromises()
+    const crumbs = w.get('[data-testid="trace-canvas-frame"]')
+    expect(crumbs.text()).toContain(SUB_BLUEPRINT.name)
+    expect(crumbs.text()).toContain(t('trace.call.calledBy', { node: '兜底查' }))
+    expect(canvasNodes(w)).toEqual(['start:1:trace-walked', 'cnd:2:trace-walked', 'r1s:-:trace-dim', 'skip:3:trace-walked trace-failed'])
+    expect(walked(w)).toBe('start/out,cnd/no')
+
+    await w.get('[data-testid="call-1-canvas"]').trigger('click')
+    await flushPromises()
+    expect(w.get('[data-testid="trace-canvas-frame"]').text()).toContain(t('trace.call.calledBy', { node: '查广告' }))
+    expect(canvasNodes(w)).toEqual(['start:1:trace-walked', 'cnd:2:trace-walked', 'r1s:3:trace-walked', 'skip:-:trace-dim'])
+    expect(walked(w)).toBe('start/out,cnd/yes')
+  })
+
+  it('goes back to the main blueprint', async () => {
+    const w = mountNested()
+    await w.get('[data-testid="call-1-canvas"]').trigger('click')
+    await flushPromises()
+    await w.get('[data-testid="trace-canvas-back"]').trigger('click')
+    await flushPromises()
+    expect(w.find('[data-testid="trace-canvas-frame"]').exists()).toBe(false)
+    expect(canvasNodes(w)[0]).toBe('message:1:trace-walked')
+    expect(walked(w)).toBe('message/out,c1/out,c2/out,c3/failed')
+  })
+
+  it('goes back to the main blueprint for another execution chain', async () => {
+    const w = mountNested()
+    await w.get('[data-testid="call-1-canvas"]').trigger('click')
+    await flushPromises()
+    await w.setProps({ trace: nestedTrace({ task: 'task2' }) })
+    await flushPromises()
+    expect(w.find('[data-testid="trace-canvas-frame"]').exists()).toBe(false)
+    expect(walked(w)).toBe('message/out,c1/out,c2/out,c3/failed')
+  })
+
+  it('switches the canvas when a step inside a sub blueprint is picked, but not when it is only hovered', async () => {
+    const w = mountNested()
+    await w.get('[data-testid="call-3-toggle"]').trigger('click')
+    await w.get('[data-testid="step-3.2"] .tv-step-title').trigger('mouseenter')
+    await flushPromises()
+    expect(w.find('[data-testid="trace-canvas-frame"]').exists()).toBe(false)
+    await w.get('[data-testid="step-3.2"] .tv-step-title').trigger('click')
+    await flushPromises()
+    expect(w.find('[data-testid="trace-canvas-frame"]').exists()).toBe(true)
+    expect(walked(w)).toBe('start/out,cnd/no')
+    expect(w.get('[data-testid="step-3.2"]').classes()).toContain('focused')
+  })
+
+  it.each([
+    ['loading', 'common.loading'],
+    ['gone', 'trace.graphGone'],
+    ['failed', 'trace.graphFailed'],
+    ['denied', 'trace.graphDenied'],
+  ] as const)('says why there is no graph when it is %s', (state, key) => {
+    const w = mountNested({ graph: null, graphState: state })
+    const box = w.get('[data-testid="trace-graph-gone"]')
+    expect(box.attributes('data-state')).toBe(state)
+    expect(box.get('p').text()).toBe(key === 'trace.graphGone' ? t(key, { n: MAIN_BLUEPRINT.version }) : t(key))
+    expect(w.find('[data-testid="trace-graph-retry"]').exists()).toBe(state === 'failed')
+    expect(w.find('[data-testid="canvas"]').exists()).toBe(false)
+  })
+
+  it('tells a failed load from a cleaned up version and offers to try again', async () => {
+    expect(t('trace.graphFailed')).not.toBe(t('trace.graphGone', { n: MAIN_BLUEPRINT.version }))
+    const w = mountNested({ graph: null, graphState: 'failed' })
+    await w.get('[data-testid="trace-graph-retry"]').trigger('click')
+    expect(w.emitted('retryGraph')).toEqual([[]])
+  })
+
+  it('says the version of the sub blueprint is gone when the commit no longer has its graph', async () => {
+    const w = mountNested({ graphs: {} })
+    await w.get('[data-testid="call-1-canvas"]').trigger('click')
+    await flushPromises()
+    const box = w.get('[data-testid="trace-graph-gone"]')
+    expect(box.attributes('data-state')).toBe('gone')
+    expect(box.get('p').text()).toBe(t('trace.graphGone', { n: SUB_BLUEPRINT.version }))
+  })
+
+  it('still lists every step, and the steps of each call, when the commit has been cleaned up', async () => {
+    const w = mountNested({ graph: null, graphs: {}, graphState: 'gone' })
+    expect(w.findAll('[data-testid^="step-"]').map((e) => e.attributes('data-testid')).filter((id) => /^step-[\d.]+$/.test(id!))).toEqual(['step-0', 'step-1', 'step-2', 'step-3', 'step-4'])
+    await w.get('[data-testid="call-1-toggle"]').trigger('click')
+    expect(w.get('[data-testid="step-1.2"] .tv-step-name').text()).toBe('记下')
   })
 })

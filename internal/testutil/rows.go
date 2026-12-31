@@ -169,3 +169,41 @@ func (e *AppEnv) CommitState(t testing.TB, groupID int64) CommitState {
 		Versions: e.VersionRows(t, groupID), Blueprints: e.BlueprintRows(t, groupID),
 	}
 }
+
+// BypassRow is a blueprint_bypasses row.
+type BypassRow struct {
+	Node   string
+	Callee int64
+	By     int64
+	At     string
+}
+
+// BypassRows are the group's bypass rows by node ID.
+func (e *AppEnv) BypassRows(t testing.TB, groupID int64) []BypassRow {
+	t.Helper()
+	var rs []store.BlueprintBypass
+	if err := e.DB.Where("group_id = ?", groupID).Order("node_id").Find(&rs).Error; err != nil {
+		t.Fatal(err)
+	}
+	out := make([]BypassRow, len(rs))
+	for i, r := range rs {
+		out[i] = BypassRow{Node: r.NodeID, Callee: r.CalleeBlueprintID, By: r.SetBy, At: ts(r.SetAt)}
+	}
+	return out
+}
+
+// VersionOf is the ID of the version number version of blueprintID; the test fails when there is
+// not exactly one.
+func (e *AppEnv) VersionOf(t testing.TB, groupID, blueprintID int64, version int) int64 {
+	t.Helper()
+	var ids []int64
+	for _, v := range e.Versions(t, groupID) {
+		if v.BlueprintID == blueprintID && v.Version == version {
+			ids = append(ids, v.ID)
+		}
+	}
+	if len(ids) != 1 {
+		t.Fatalf("blueprint %d has version rows %v for version %d, want exactly one", blueprintID, ids, version)
+	}
+	return ids[0]
+}

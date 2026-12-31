@@ -13,14 +13,17 @@ import { useI18n } from 'vue-i18n'
 import { NButton, useMessage } from 'naive-ui'
 import { commitBlueprints } from '../../api/gen/sdk.gen'
 import type { BlueprintIssues, BlueprintProblem } from '../../api/gen/types.gen'
-import { REASON_HEADER } from '../../api/result'
+import { REASON_HEADER, type FieldError } from '../../api/result'
 import AppIcon from '../../components/AppIcon.vue'
 import DialogShell from '../../components/DialogShell.vue'
 import { useIssueText } from '../text'
 import { MAIN_KEY, useWorkspaceStore } from '../workspace'
+import { refusalsOf, useRefusalText } from './refusal'
+import { useWhereText } from './where'
 
 const props = defineProps<{ errors?: Record<string, BlueprintProblem[]> }>()
-const emit = defineEmits<{ committed: [result: Committed]; invalid: [issues: Record<string, BlueprintIssues>]; open: [key: string] }>()
+// open 的 location 是问题的定位（nodes/<id>/…、edges/<from>/<port>）；不带就是只打开那张蓝图
+const emit = defineEmits<{ committed: [result: Committed]; invalid: [issues: Record<string, BlueprintIssues>]; open: [key: string, location?: string] }>()
 
 // 提交说明的上限（200 个 rune）只写在接口说明里，blueprint-options 没给，只好在这里照抄；后端改了要跟着改
 const MESSAGE_MAX = 200
@@ -31,6 +34,8 @@ const { t } = useI18n()
 const message = useMessage()
 const issueText = useIssueText()
 const ws = useWorkspaceStore()
+const whereText = useWhereText()
+const refusalText = useRefusalText()
 
 const text = ref('')
 const busy = ref(false)
@@ -56,7 +61,11 @@ const problems = computed(() => {
   const by = rejected.value ?? props.errors ?? {}
   return Object.entries(by)
     .filter(([, list]) => list.length > 0)
-    .map(([key, list]) => ({ key, name: nameOf(key), list }))
+    .map(([key, list]) => ({
+      key,
+      name: nameOf(key),
+      list: list.map((i) => ({ problem: i, where: whereText.where(ws.view[key]?.graph, i.location), text: issueText.error(i) })),
+    }))
     .sort((a, b) => Number(b.key === MAIN_KEY) - Number(a.key === MAIN_KEY) || a.name.localeCompare(b.name))
 })
 const problemCount = computed(() => problems.value.reduce((n, p) => n + p.list.length, 0))
@@ -67,12 +76,13 @@ watch(show, (open) => {
   rejected.value = null
 })
 
-function failureText(status: number, reason: string | null): string {
+function failureText(status: number, reason: string | null, errors: FieldError[]): string {
+  if (status === 429) return t('blueprintCommit.rateLimited')
   if (status === 409 && reason === 'head_moved') return t('blueprintCommit.headMoved')
   if (status === 409) return t('blueprintCommit.conflict')
   if (status === 410 || reason === 'base_gone') return t('blueprintCommit.baseGone')
   if (status === 413) return t('blueprintCommit.tooLarge')
-  if (status === 422 && reason === 'invalid_input') return t('blueprintCommit.invalidInput')
+  if (status === 422 && reason === 'invalid_input') return refusalsOf(errors).map(refusalText).join(' ')
   if (status === 403) return t('blueprintCommit.forbidden')
   if (status === 503) return t('common.unavailable')
   return t('blueprintCommit.failed')
@@ -105,7 +115,12 @@ async function submit() {
       emit('invalid', body.issues)
       return
     }
-    failure.value = failureText(status, reason)
+    if (status === 410 || reason === 'base_gone') {
+      show.value = false
+      ws.markBaseGone()
+      return
+    }
+    failure.value = failureText(status, reason, fieldErrors(res.error))
   } catch {
     failure.value = t('blueprintCommit.failed')
   } finally {
@@ -113,9 +128,19 @@ async function submit() {
   }
 }
 
-function openBlueprint(key: string) {
+function fieldErrors(body: unknown): FieldError[] {
+  const list = (body as { errors?: unknown } | undefined)?.errors
+  if (!Array.isArray(list)) return []
+  return list.map((e: { location?: unknown; message?: unknown }) => ({
+    location: typeof e.location === 'string' ? e.location : '',
+    message: typeof e.message === 'string' ? e.message : '',
+  }))
+}
+
+function openBlueprint(key: string, location?: string) {
   show.value = false
-  emit('open', key)
+  if (location === undefined) emit('open', key)
+  else emit('open', key, location)
 }
 </script>
 
@@ -234,8 +259,17 @@ function openBlueprint(key: string) {
               <li
                 v-for="(i, n) in p.list.slice(0, SHOWN_PER_BLUEPRINT)"
                 :key="n"
+                :data-testid="`commit-issue-${p.key}-${n}`"
               >
-                {{ issueText.error(i) }}
+                <button
+                  v-if="i.where"
+                  type="button"
+                  class="cd-where"
+                  :data-testid="`commit-issue-${p.key}-${n}-open`"
+                  @click="openBlueprint(p.key, i.problem.location)"
+                >
+                  {{ i.where }}
+                </button><span v-if="i.where">{{ t('blueprintCommit.whereSep') }}</span><span>{{ i.text }}</span>
               </li>
               <li
                 v-if="p.list.length > SHOWN_PER_BLUEPRINT"
@@ -388,6 +422,24 @@ function openBlueprint(key: string) {
   color: var(--soft);
   font-size: 12px;
   line-height: 1.5;
+}
+.cd-lines > li {
+  overflow-wrap: anywhere;
+}
+.cd-where {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--ink) 30%, transparent);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.cd-where:hover {
+  text-decoration-color: currentColor;
 }
 .cd-label {
   display: flex;

@@ -436,10 +436,11 @@ type outStepLabels struct {
 }
 
 type outStepRecord struct {
-	WouldRecord  bool     `json:"would_record"`
-	Labels       []string `json:"labels"`
-	ImageStorage string   `json:"image_storage"`
-	Downgraded   bool     `json:"downgraded"`
+	WouldRecord    bool     `json:"would_record,omitempty"`
+	Labels         []string `json:"labels,omitempty"`
+	ImageStorage   string   `json:"image_storage,omitempty"`
+	Downgraded     bool     `json:"downgraded,omitempty"`
+	SubjectMissing bool     `json:"subject_missing,omitempty"`
 }
 
 type groupInfo struct {
@@ -1054,7 +1055,7 @@ func (r *row) step(s records.Step) any {
 		out.Labels = &outStepLabels{Added: r.texts(l.Added), Dropped: r.texts(l.Dropped)}
 	}
 	if rc := s.Record; rc != nil {
-		out.Record = &outStepRecord{WouldRecord: rc.WouldRecord, Labels: r.texts(rc.Labels), ImageStorage: rc.ImageStorage, Downgraded: rc.Downgraded}
+		out.Record = &outStepRecord{WouldRecord: rc.WouldRecord, Labels: r.texts(rc.Labels), ImageStorage: rc.ImageStorage, Downgraded: rc.Downgraded, SubjectMissing: rc.SubjectMissing}
 	}
 	if k := s.KV; k != nil {
 		out.KV = r.kv(k)

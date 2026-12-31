@@ -372,7 +372,11 @@ func (r *Runner) commitSubs(groupID int64, items []store.BlueprintCommitItem) su
 		if err != nil {
 			return nil, err
 		}
-		return newSubGraph(records.FrameBlueprint{ID: b.ID, Key: b.Key, Name: items[i].Name, Version: v.Version}, &g)
+		sg, err := newSubGraph(records.FrameBlueprint{ID: b.ID, Key: b.Key, Name: items[i].Name, Version: v.Version}, &g)
+		if err == nil {
+			sg.debug = b.DebugUntil != nil && b.DebugUntil.After(r.o.Clock())
+		}
+		return sg, err
 	}
 }
 
@@ -444,7 +448,7 @@ func (r *Runner) runMain(ctx context.Context, s *execState, g *blueprint.Graph, 
 		return
 	}
 	f := s.newFrame(tr.Main.Blueprint, g, true, en, &tr.Main)
-	s.startImageStorage(g)
+	s.startImageStorage()
 	switch r.walk(ctx, f, src, log) {
 	case frameReturned, frameStopped:
 		tr.Outcome = records.OutcomeOK
@@ -515,6 +519,10 @@ func (r *Runner) walk(ctx context.Context, f *frame, node *blueprint.GraphNode, 
 			if res.Step.RecordSubject != "" {
 				f.tr.Subject = res.Step.RecordSubject
 			}
+			if res.Step.RecordSubjectMissing {
+				f.rec.Steps[len(f.rec.Steps)-1].Record = &records.StepRecord{SubjectMissing: true}
+			}
+			f.recordImageStorage(node)
 		}
 		if f.dry {
 			dryStep(f.tr, node, &f.rec.Steps[len(f.rec.Steps)-1])
@@ -704,8 +712,8 @@ func (r *Runner) run(ctx context.Context, f *frame, n *blueprint.GraphNode, log 
 	return res, traces, err
 }
 
-// finish writes what the execution leaves behind. For now only the main blueprint has a trace and a record:
-// per-frame rules for sub blueprints come with calls (T077, T128, T129).
+// finish writes what the execution leaves behind: the execution record, the main blueprint's temporary
+// execution log, and the sub blueprints' (writeSubTraces).
 func (r *Runner) finish(tr *records.Trace, debugOn bool, s *execState, log *slog.Logger) {
 	tr.DurationMS = r.now().Sub(tr.StartedAt).Milliseconds()
 	recorded := len(tr.Recorded) > 0
@@ -725,8 +733,8 @@ func (r *Runner) finish(tr *records.Trace, debugOn bool, s *execState, log *slog
 			failed = true
 		}
 	}
-	if tr.Outcome == records.OutcomeOK && s != nil && r.o.Records != nil {
-		r.writeCaught(tr, s.caught, log)
+	if s != nil && r.o.Records != nil {
+		r.writeSubTraces(tr, s.entered, log)
 	}
 	if (failed || debugOn) && r.o.Records != nil {
 		kept := records.KeptForDebug
@@ -764,22 +772,51 @@ func (r *Runner) finish(tr *records.Trace, debugOn bool, s *execState, log *slog
 	log.Info("runner executed", attrs...)
 }
 
-// writeCaught leaves each sub blueprint whose failure a failed output caught its own temporary execution
-// log: the event and the frame that failed, nothing of the main blueprint. It counts toward that sub
-// blueprint's failures; the main blueprint, whose execution went on, gets none.
-func (r *Runner) writeCaught(tr *records.Trace, caught []caughtFailure, log *slog.Logger) {
-	for _, c := range caught {
+// writeSubTraces leaves sub blueprints their own temporary execution logs (contracts/execution.md §5), one per
+// sub blueprint under {task}-{blueprint ID}: one whose debug mode is on gets every call of it this execution,
+// merged into one frame; otherwise only the calls whose failure a failed output caught, and only when the
+// execution ended normally. A caught failure counts toward that sub blueprint's failures, never the main
+// blueprint's. The log holds the event and the sub blueprint's own steps, nothing of the main blueprint or
+// other sub blueprints: no profiles, no images.
+func (r *Runner) writeSubTraces(tr *records.Trace, entered []subFrame, log *slog.Logger) {
+	ok := tr.Outcome == records.OutcomeOK
+	var order []int64
+	byBP := map[int64][]subFrame{}
+	for _, e := range entered {
+		if !e.sg.debug && !(ok && e.caught) {
+			continue
+		}
+		id := e.sg.bp.ID
+		if _, seen := byBP[id]; !seen {
+			order = append(order, id)
+		}
+		byBP[id] = append(byBP[id], e)
+	}
+	for _, id := range order {
+		segs := byBP[id]
+		failed := false
+		var steps []records.Step
+		for _, e := range segs {
+			failed = failed || (ok && e.caught)
+			steps = append(steps, e.frame.Steps...)
+		}
+		main := *segs[0].frame
+		main.Steps = steps
 		st := records.Trace{
 			V: tr.V, Task: tr.Task, GroupID: tr.GroupID, Commit: tr.Commit, Event: tr.Event, Trigger: tr.Trigger,
 			Edited: tr.Edited, EditDate: tr.EditDate, StartedAt: tr.StartedAt, DurationMS: tr.DurationMS,
 			Snapshot: tr.Snapshot, Labels: []string{}, Recorded: []records.RecordedAt{}, Profiles: []records.ProfileUse{},
-			Outcome: records.OutcomeFailed, QueuedMS: tr.QueuedMS, Bot: tr.Bot, Main: *c.frame,
+			Outcome: tr.Outcome, QueuedMS: tr.QueuedMS, Bot: tr.Bot, Main: main,
+		}
+		kept := records.KeptForDebug
+		if failed {
+			kept, st.Outcome = records.KeptForFailed, records.OutcomeFailed
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), r.o.CleanupTimeout)
-		err := r.o.Records.WriteSubTrace(ctx, st, c.bp.ID, records.KeptForFailed)
+		err := r.o.Records.WriteSubTrace(ctx, st, id, kept)
 		cancel()
 		if err != nil {
-			log.Error("runner write sub blueprint trace failed", "blueprint_id", c.bp.ID, "err", err)
+			log.Error("runner write sub blueprint trace failed", "blueprint_id", id, "err", err)
 		}
 	}
 }

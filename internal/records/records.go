@@ -291,11 +291,14 @@ type KVResult struct {
 	Full   bool  `json:"full"`
 }
 
+// StepRecord is a record node's step. The first four are only set in a dry run; subject_missing is set in
+// any run, and only when true.
 type StepRecord struct {
-	WouldRecord  bool     `json:"would_record"`
-	Labels       []string `json:"labels"`
-	ImageStorage string   `json:"image_storage" enum:"metadata,stored"`
-	Downgraded   bool     `json:"downgraded"`
+	WouldRecord    bool     `json:"would_record,omitempty"`
+	Labels         []string `json:"labels,omitempty"`
+	ImageStorage   string   `json:"image_storage,omitempty" enum:"metadata,stored"`
+	Downgraded     bool     `json:"downgraded,omitempty"`
+	SubjectMissing bool     `json:"subject_missing,omitempty"`
 }
 
 type StepLabels struct {
@@ -493,31 +496,39 @@ func BuildSummary(t Trace, chat material.Chat) Summary {
 			s.Answers = append(s.Answers, AnswerSummary{Node: st.Name, Question: q, Answer: llmclient.Answer{Uncertain: a.Uncertain, Yes: a.Yes != nil && *a.Yes, Choice: a.Choice}.Word(), Probability: a.Probability})
 		}
 	})
-	s.Failed = failedIn(t.Main)
+	if bp, st, ok := FailedStep(t); ok {
+		s.Failed = &FailedSummary{Blueprint: bp.Key, Node: st.Name, Category: st.Error.Category, Reason: st.Error.Reason}
+	}
 	fit(&s)
 	return s
 }
 
-// failedIn is the step that made the frame fail. A failure inside a call was caught, and is left out, when the
-// call step took its failed output and the frame went on after it; a failed output with no edge ends the frame
-// there, and that failure is the execution's. When an aborted call's node failed as well, the step inside is the one that went
-// wrong, so it wins over the call step.
-func failedIn(f Frame) *FailedSummary {
-	var out *FailedSummary
-	for i, st := range f.Steps {
-		var inner *FailedSummary
+// FailedStep is the step that made the execution fail, with the blueprint it is in; the summary and the
+// temporary execution log list both name it. A failure inside a call was caught, and is left out, when the
+// call step took its failed output and the frame went on after it; a failed output with no edge ends the
+// frame there, and that failure is the execution's. When an aborted call's node failed as well, the step
+// inside is the one that went wrong, so it wins over the call step.
+func FailedStep(t Trace) (FrameBlueprint, *Step, bool) {
+	return failedIn(t.Main)
+}
+
+func failedIn(f Frame) (FrameBlueprint, *Step, bool) {
+	var bp FrameBlueprint
+	var out *Step
+	for i := range f.Steps {
+		st := &f.Steps[i]
 		caught := st.Port != nil && *st.Port == PortFailed && i < len(f.Steps)-1
 		if st.Call != nil && st.Call.Frame != nil && !caught {
-			inner = failedIn(*st.Call.Frame)
+			if ib, is, ok := failedIn(*st.Call.Frame); ok {
+				bp, out = ib, is
+				continue
+			}
 		}
-		switch {
-		case inner != nil:
-			out = inner
-		case st.Status == StatusFailed && st.Error != nil:
-			out = &FailedSummary{Blueprint: f.Blueprint.Key, Node: st.Name, Category: st.Error.Category, Reason: st.Error.Reason}
+		if st.Status == StatusFailed && st.Error != nil {
+			bp, out = f.Blueprint, st
 		}
 	}
-	return out
+	return bp, out, out != nil
 }
 
 func fit(s *Summary) {

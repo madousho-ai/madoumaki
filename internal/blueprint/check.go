@@ -3,7 +3,10 @@ package blueprint
 import (
 	"context"
 	"errors"
+	"maps"
+	"slices"
 
+	"github.com/madousho-ai/madoumaki/internal/nodes"
 	"github.com/madousho-ai/madoumaki/internal/store"
 )
 
@@ -72,7 +75,36 @@ func (s *Service) ValidateRun(ctx context.Context, groupID int64, set Set) (Set,
 	return set, res, nil
 }
 
+// checkSize bounds the work one check or commit may ask for (research R14), before anything is resolved:
+// the byte limit alone would let a group with a high sub blueprint limit send hundreds of blueprints.
+func (s *Service) checkSize(ctx context.Context, groupID int64, req WorkspaceBody) error {
+	grp, err := store.GetGroup(ctx, s.o.DB, groupID)
+	if err != nil {
+		return err
+	}
+	limit, _, err := effectiveLimit(ctx, s.o.DB, grp)
+	if err != nil {
+		return err
+	}
+	var fields []FieldError
+	if len(req.Blueprints) > limit+1 {
+		fields = append(fields, FieldError{Field: "blueprints", Code: nodes.CodeTooMany})
+	}
+	for _, k := range slices.Sorted(maps.Keys(req.Blueprints)) {
+		if len(req.Blueprints[k].Graph.Nodes) > nodes.MaxNodes {
+			fields = append(fields, FieldError{Field: "blueprints/" + k + "/graph/nodes", Code: CodeTooManyNodes})
+		}
+	}
+	if len(fields) > 0 {
+		return &OpError{Reason: ReasonInvalidInput, Fields: fields}
+	}
+	return nil
+}
+
 func (s *Service) Check(ctx context.Context, groupID int64, req WorkspaceBody) (*CheckResult, error) {
+	if err := s.checkSize(ctx, groupID, req); err != nil {
+		return nil, err
+	}
 	set, err := s.Resolve(ctx, groupID, req.Base, req)
 	if err != nil {
 		return nil, err

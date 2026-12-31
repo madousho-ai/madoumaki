@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import { markRaw } from 'vue'
 import { getBlueprintCommit, getBlueprintOptions, listBlueprints } from '../api/gen/sdk.gen'
 import type {
   BlueprintCommitDetail,
@@ -13,7 +14,9 @@ import type {
   Shape,
   WorkspaceBody,
 } from '../api/gen/types.gen'
-import { unwrap } from '../api/result'
+import { HttpError, unwrap } from '../api/result'
+import { saveJson } from './download'
+import { GraphHistory } from './history'
 
 export const MAIN_KEY = 'main'
 const STORAGE_VERSION = 1
@@ -41,7 +44,7 @@ interface StoredHead {
   conflicts: WorkspaceConflict[]
 }
 
-export type WorkspaceStatus = 'idle' | 'loading' | 'ready' | 'error'
+export type WorkspaceStatus = 'idle' | 'loading' | 'ready' | 'error' | 'base_gone'
 
 export function storageKey(userId: number, groupId: number, blueprint?: string): string {
   const head = `rg.ws.${String(userId)}.${String(groupId)}`
@@ -164,6 +167,8 @@ export interface WorkspaceState {
   conflicts: WorkspaceConflict[]
   checks: Record<string, BlueprintIssues>
   persistFailed: boolean
+  overwritten: string[]
+  histories: Map<string, GraphHistory>
 }
 
 export const useWorkspaceStore = defineStore('blueprint-workspace', {
@@ -183,6 +188,8 @@ export const useWorkspaceStore = defineStore('blueprint-workspace', {
     conflicts: [],
     checks: {},
     persistFailed: false,
+    overwritten: [],
+    histories: markRaw(new Map<string, GraphHistory>()),
   }),
   getters: {
     view(s): Record<string, WorkspaceBlueprint> {
@@ -224,10 +231,16 @@ export const useWorkspaceStore = defineStore('blueprint-workspace', {
         this.list = list
         this.head = list.head ?? null
         this.base = base
+        let gone = false
         if (base !== null) {
-          const c = fromCommit(unwrap(await getBlueprintCommit({ path: { group_id: groupId, commit_id: base } })))
-          this.committed = c.blueprints
-          this.committedFolders = c.folders
+          try {
+            const c = fromCommit(unwrap(await getBlueprintCommit({ path: { group_id: groupId, commit_id: base } })))
+            this.committed = c.blueprints
+            this.committedFolders = c.folders
+          } catch (e) {
+            if (!(e instanceof HttpError && (e.status === 404 || e.status === 410))) throw e
+            gone = true
+          }
         } else {
           const main = (list.blueprints ?? []).find((b) => b.is_main)
           this.committed = { [MAIN_KEY]: { name: main?.name ?? '', folder: null, graph: newMainGraph(options) } }
@@ -240,7 +253,7 @@ export const useWorkspaceStore = defineStore('blueprint-workspace', {
           const b = readJSON(storageKey(userId, groupId, k)) as WorkspaceBlueprint | null
           if (b && typeof b === 'object' && typeof b.name === 'string' && typeof b.graph === 'object') this.blueprints[k] = b
         }
-        this.status = 'ready'
+        this.status = gone ? 'base_gone' : 'ready'
       } catch (e) {
         this.status = 'error'
         throw e
@@ -253,6 +266,7 @@ export const useWorkspaceStore = defineStore('blueprint-workspace', {
 
     // 改回和基础提交一样时就不算改动，「未提交」才准
     setBlueprint(key: string, patch: Partial<WorkspaceBlueprint>) {
+      if (this.status === 'base_gone') return
       const cur = this.view[key] as WorkspaceBlueprint | undefined
       if (!cur && !patch.graph && !this.options) throw new Error('blueprint options not loaded')
       const next = { ...(cur ?? { name: '', folder: null, graph: { schema: this.options?.schema_version ?? 0, nodes: [], edges: [] } }), ...clone(patch) }
@@ -287,6 +301,7 @@ export const useWorkspaceStore = defineStore('blueprint-workspace', {
     },
 
     createSub(name: string, folder: string | null = null): string {
+      if (this.status === 'base_gone') throw new Error('base commit is gone')
       if (!this.options) throw new Error('blueprint options not loaded')
       const key = newBlueprintKey([...Object.keys(this.committed), ...Object.keys(this.blueprints), ...this.deleted, MAIN_KEY])
       this.blueprints[key] = { name, folder, graph: newSubGraph(this.options) }
@@ -295,6 +310,7 @@ export const useWorkspaceStore = defineStore('blueprint-workspace', {
     },
 
     remove(key: string) {
+      if (this.status === 'base_gone') return
       if (key === MAIN_KEY) return
       // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
       delete this.blueprints[key]
@@ -307,11 +323,13 @@ export const useWorkspaceStore = defineStore('blueprint-workspace', {
     },
 
     setFolders(folders: Record<string, string>) {
+      if (this.status === 'base_gone') return
       this.folders = clone(folders)
       this.persist()
     },
 
     discard(key?: string) {
+      if (this.status === 'base_gone') return
       if (key === undefined) {
         this.blueprints = {}
         this.deleted = []
@@ -346,7 +364,68 @@ export const useWorkspaceStore = defineStore('blueprint-workspace', {
       this.folders = clone(c.folders)
       this.conflicts = []
       this.checks = {}
+      this.histories = markRaw(new Map())
+      this.status = 'ready'
       this.persist()
+    },
+
+    markBaseGone() {
+      this.status = 'base_gone'
+    },
+
+    clearOverwritten() {
+      this.overwritten = []
+    },
+
+    // 回到旧提交被 422 拒绝时，服务器把旧状态当作工作区交回来让用户改；只在没有未提交改动时用（页面先拦住）
+    async loadWorkspace(body: WorkspaceBody): Promise<void> {
+      if (body.base !== this.base) await this.adoptCommit()
+      if (body.base !== this.base) throw new Error('workspace base is not the head')
+      this.blueprints = clone(body.blueprints)
+      this.deleted = [...(body.deleted ?? [])]
+      this.folders = clone(body.folders)
+      this.conflicts = []
+      this.persist()
+    },
+
+    history(key: string): GraphHistory {
+      let h = this.histories.get(key)
+      if (!h) {
+        h = new GraphHistory()
+        this.histories.set(key, h)
+      }
+      return h
+    },
+
+    downloadChanges() {
+      saveJson(`madoumaki-workspace-g${String(this.groupId ?? 0)}-c${String(this.base ?? 0)}`, this.toBody())
+    },
+
+    // 另一页写了同一份工作区：照收，不写回（写回会把另一页的改动又盖掉）
+    async onStorage(e: { key: string | null; oldValue: string | null; newValue: string | null }): Promise<void> {
+      if (this.groupId === null || this.userId === null || e.key === null) return
+      const prefix = storageKey(this.userId, this.groupId)
+      if (e.key !== prefix && !e.key.startsWith(`${prefix}.`)) return
+      const mine = new Map([...this.changedKeys].map((k) => [k, canonical(this.view[k] ?? null)]))
+      const kept = [...this.overwritten]
+      if (e.key === prefix) {
+        const head = e.newValue === null ? null : readStoredHead(prefix)
+        if (head?.base !== this.base) {
+          await this.load(this.groupId, this.userId)
+        } else {
+          this.deleted = head.deleted
+          this.folders = clone(head.folders ?? this.committedFolders)
+          this.conflicts = head.conflicts
+        }
+      } else {
+        const k = e.key.slice(prefix.length + 1)
+        const b = e.newValue === null ? null : (readJSON(e.key) as WorkspaceBlueprint | null)
+        // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
+        if (!b || typeof b !== 'object') delete this.blueprints[k]
+        else this.blueprints[k] = b
+      }
+      const lost = [...mine].filter(([k, before]) => canonical(this.view[k] ?? null) !== before).map(([k]) => k)
+      this.overwritten = [...new Set([...kept, ...lost])]
     },
 
     applyCheck(blueprints: Record<string, BlueprintIssues>) {
@@ -390,8 +469,9 @@ export const useWorkspaceStore = defineStore('blueprint-workspace', {
           deleted: this.deleted,
           conflicts: this.conflicts,
         }
-        localStorage.setItem(prefix, JSON.stringify(head))
+        // 先写各蓝图、最后写总键：总键在就尽量是一份完整的工作区。写到一半失败不回滚，persistFailed 提示用户下载
         for (const [k, b] of Object.entries(this.blueprints)) localStorage.setItem(storageKey(this.userId, this.groupId, k), JSON.stringify(b))
+        localStorage.setItem(prefix, JSON.stringify(head))
         this.persistFailed = false
       } catch {
         this.persistFailed = true

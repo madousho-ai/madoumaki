@@ -3,7 +3,7 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { defineComponent, h } from 'vue'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
-import type { BlueprintList, Graph } from '../api/gen/types.gen'
+import type { BlueprintItem, BlueprintList, Graph } from '../api/gen/types.gen'
 import { i18n } from '../i18n'
 import { STATIC } from '../mock/static'
 import FolderTree from './FolderTree.vue'
@@ -151,6 +151,63 @@ describe('FolderTree', () => {
       ws.applyCheck({ k1: { errors: [], warnings: [{ location: 'graph', code: 'uncalled' }], node_events: {}, scope: {} } })
       await flushPromises()
       expect(has(w, 'tree-mark-uncalled-k1')).toBe(false)
+    })
+
+    describe('debug mode', () => {
+      const NOW = Date.parse('2026-12-31T10:00:00Z')
+      const item = (id: number, key: string, name: string, debug_until: string | null): BlueprintItem => ({
+        id,
+        key,
+        name,
+        is_main: key === 'main',
+        folder: null,
+        description: '',
+        debug_until,
+        signature: { event: key === 'main' ? '' : 'message', inputs: [] },
+        version: 1,
+      })
+
+      beforeEach(() => {
+        vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+        vi.setSystemTime(NOW)
+      })
+      afterEach(() => {
+        vi.useRealTimers()
+      })
+
+      it('marks the blueprints whose debug mode has not run out yet, and drops the mark once it does', async () => {
+        workspace({
+          blueprints: [
+            item(7, 'main', '主蓝图', '2026-12-31T10:01:30Z'),
+            item(9, 'k1', 'Ad check', '2026-12-31T10:03:00Z'),
+            item(11, 'k2', 'Welcome', '2026-12-31T09:59:59Z'),
+          ],
+        })
+        const w = await mountTree()
+        expect(w.get('[data-testid="tree-mark-debug-main"]').text()).toBe(t('blueprintTree.debugging'))
+        expect(w.get('[data-testid="tree-mark-debug-k1"]').text()).toBe(t('blueprintTree.debugging'))
+        expect(has(w, 'tree-mark-debug-k2')).toBe(false)
+
+        vi.advanceTimersByTime(60_000)
+        await flushPromises()
+        expect(has(w, 'tree-mark-debug-main')).toBe(true)
+
+        vi.advanceTimersByTime(60_000)
+        await flushPromises()
+        expect(has(w, 'tree-mark-debug-main')).toBe(false)
+        expect(has(w, 'tree-mark-debug-k1')).toBe(true)
+
+        vi.advanceTimersByTime(60_000)
+        await flushPromises()
+        expect(has(w, 'tree-mark-debug-k1')).toBe(false)
+      })
+
+      it('marks nothing without a debug time or with one exactly now', async () => {
+        workspace({ blueprints: [item(7, 'main', '主蓝图', null), item(9, 'k1', 'Ad check', '2026-12-31T10:00:00Z')] })
+        const w = await mountTree()
+        expect(has(w, 'tree-mark-debug-main')).toBe(false)
+        expect(has(w, 'tree-mark-debug-k1')).toBe(false)
+      })
     })
 
     it('marks the main blueprint while it is stopped', async () => {

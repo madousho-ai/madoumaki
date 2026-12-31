@@ -1111,3 +1111,13 @@ textarea.rg-input.bp-short {
 .bp-edge.exec.event-join_request {
   --bp-exec: var(--violet);
 }
+.bp-base-gone p {
+  max-width: 46ch;
+}
+.bp-base-gone-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 4px;
+}

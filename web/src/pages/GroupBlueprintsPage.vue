@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Translation, useI18n } from 'vue-i18n'
-import { RouterLink, useRoute } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { listActionFailures, listFailedTraces, listGroupKvBusyFailures, listQuotaFailures } from '../api/gen/sdk.gen'
 import type { ActionFailureItem, GroupKvBusyFailure, QuotaFailureItem } from '../api/gen/types.gen'
 import { unwrap } from '../api/result'
@@ -10,12 +10,16 @@ import { dateTime, dayTime, relativeTime } from '../format'
 import AppIcon from '../components/AppIcon.vue'
 import { MAIN_KEY, useWorkspaceStore } from '../blueprint/workspace'
 import FolderTree from '../blueprint/FolderTree.vue'
+import HistoryPanel from '../blueprint/commit/HistoryPanel.vue'
+import WorkspaceBar from '../blueprint/commit/WorkspaceBar.vue'
+import type { BlueprintIssues } from '../api/gen/types.gen'
 import BlueprintEditorPage from './BlueprintEditorPage.vue'
 
 const i18n = useI18n()
 const { t, locale } = i18n
 const te = (key: string) => i18n.te(key)
 const route = useRoute()
+const router = useRouter()
 const { group } = useGroup()
 const ws = useWorkspaceStore()
 
@@ -24,6 +28,22 @@ const groupId = computed(() => group.value.id)
 const actions = computed(() => group.value.allowed_actions ?? [])
 const key = computed(() => (typeof route.params.blueprintId === 'string' ? route.params.blueprintId : MAIN_KEY))
 const treeReady = computed(() => ws.status === 'ready' && ws.groupId === groupId.value)
+const barShown = computed(() => ws.groupId === groupId.value && (ws.status === 'ready' || ws.status === 'base_gone'))
+const canManage = computed(() => actions.value.includes('group.blueprints.manage'))
+const historyOpen = ref(false)
+// 抽屉第一次打开才挂上：它要的消息和确认框只在打开时才用得到
+const historyMounted = ref(false)
+watch(historyOpen, (open) => {
+  if (open) historyMounted.value = true
+})
+
+// 回到旧提交通不过检查：旧状态已在工作区里，打开第一张有错的蓝图让用户改
+function onRestoreInvalid(issues: Record<string, BlueprintIssues>) {
+  const keys = Object.entries(issues).filter(([, v]) => (v.errors ?? []).length).map(([k]) => k)
+  const first = keys.includes(MAIN_KEY) ? MAIN_KEY : keys[0]
+  if (first === undefined || first === key.value) return
+  void router.push(first === MAIN_KEY ? `/groups/${groupId.value}/blueprints` : `/groups/${groupId.value}/blueprints/${first}`)
+}
 
 const failures = ref<ActionFailureItem[]>([])
 const quotaFailures = ref<QuotaFailureItem[]>([])
@@ -250,13 +270,26 @@ watch(
       </div>
     </div>
 
+    <WorkspaceBar
+      v-if="barShown"
+      :can-manage="canManage"
+      @history="historyOpen = true"
+    />
+    <HistoryPanel
+      v-if="barShown && historyMounted"
+      v-model:show="historyOpen"
+      :group-id="groupId"
+      :can-manage="canManage"
+      @invalid="onRestoreInvalid"
+    />
+
     <div class="gb-layout">
       <aside class="gb-tree">
         <FolderTree
           v-if="treeReady"
           :group-id="groupId"
           :current="key"
-          :readonly="!actions.includes('group.blueprints.manage')"
+          :readonly="!canManage"
         />
       </aside>
       <BlueprintEditorPage
