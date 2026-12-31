@@ -7,6 +7,7 @@ import { NButton } from 'naive-ui'
 import { crumbTailKey, shellGroup } from '../composables/crumb'
 import { staleBundle } from '../router'
 import { useAuthStore } from '../stores/auth'
+import { usePrefsStore } from '../stores/prefs'
 import { navItems, visibleNavGroups } from '../nav'
 import { frontendOutdated } from '../buildinfo'
 import AppIcon from '../components/AppIcon.vue'
@@ -23,6 +24,7 @@ const HEALTH_MS = 60_000
 
 const { t } = useI18n()
 const auth = useAuthStore()
+const prefs = usePrefsStore()
 const route = useRoute()
 const router = useRouter()
 
@@ -54,6 +56,18 @@ const mainEl = ref<HTMLElement | null>(null)
 const fadeStart = ref(false)
 const fadeEnd = ref(false)
 const initial = computed(() => Array.from(auth.me?.display_name ?? '?')[0]?.toUpperCase() ?? '?')
+
+// 蓝图页要画布宽度，进入时自动收起；在这类页面上手动展开/收起只算这一趟，不改用户平时的偏好
+const compactSide = computed(() => route.meta.compactSide === true)
+const sideOverride = ref<boolean | null>(null)
+watch(compactSide, () => { sideOverride.value = null })
+const sideCollapsed = computed(() => sideOverride.value ?? (compactSide.value || prefs.sideCollapsed))
+
+function toggleSide() {
+  const next = !sideCollapsed.value
+  if (compactSide.value) sideOverride.value = next
+  else prefs.setSideCollapsed(next)
+}
 
 let healthTimer: ReturnType<typeof setInterval> | undefined
 
@@ -171,7 +185,7 @@ onBeforeUnmount(() => {
 <template>
   <div
     class="shell"
-    :class="{ fill: route.meta.fill }"
+    :class="{ fill: route.meta.fill, 'side-collapsed': sideCollapsed }"
   >
     <a
       href="#main"
@@ -179,7 +193,10 @@ onBeforeUnmount(() => {
       data-testid="skip-link"
       @click.prevent="focusMain"
     >{{ t('shell.skipToMain') }}</a>
-    <aside class="sidebar">
+    <aside
+      id="sidebar"
+      class="sidebar"
+    >
       <div class="side-brand">
         <BrandMark />
       </div>
@@ -205,6 +222,7 @@ onBeforeUnmount(() => {
               target="_blank"
               rel="noopener noreferrer"
               class="nav-link"
+              :title="sideCollapsed ? t(`nav.${item.name}`) : undefined"
               :data-testid="`nav-${item.name}`"
             >
               <AppIcon
@@ -222,6 +240,7 @@ onBeforeUnmount(() => {
               v-else
               :to="item.path"
               class="nav-link"
+              :title="sideCollapsed ? t(`nav.${item.name}`) : undefined"
               :aria-current="currentName === item.name ? 'page' : undefined"
             >
               <AppIcon
@@ -241,6 +260,7 @@ onBeforeUnmount(() => {
         <span
           class="avatar"
           aria-hidden="true"
+          :title="sideCollapsed ? auth.me?.display_name : undefined"
         >{{ initial }}</span>
         <span
           class="person"
@@ -268,6 +288,21 @@ onBeforeUnmount(() => {
     </aside>
 
     <header class="topbar">
+      <button
+        type="button"
+        class="icon-button side-toggle"
+        aria-controls="sidebar"
+        :aria-expanded="!sideCollapsed"
+        :title="sideCollapsed ? t('shell.expandSide') : t('shell.collapseSide')"
+        :aria-label="sideCollapsed ? t('shell.expandSide') : t('shell.collapseSide')"
+        data-testid="side-toggle"
+        @click="toggleSide"
+      >
+        <AppIcon
+          name="sidebar"
+          :size="17"
+        />
+      </button>
       <nav
         class="crumb"
         :aria-label="t('topbar.breadcrumb')"
@@ -689,6 +724,12 @@ onBeforeUnmount(() => {
   opacity: 0.45;
   pointer-events: none;
 }
+.side-toggle {
+  margin-left: -9px;
+}
+.crumb {
+  margin-right: auto;
+}
 .crumb,
 .top-actions,
 .prefs {
@@ -837,6 +878,50 @@ onBeforeUnmount(() => {
   transform: rotate(45deg);
 }
 
+@media (min-width: 901px) {
+  .shell {
+    transition: grid-template-columns 0.2s ease;
+  }
+  .shell.side-collapsed {
+    grid-template-columns: 60px minmax(0, 1fr);
+  }
+  .side-collapsed .side-brand {
+    justify-content: center;
+    padding: 0;
+  }
+  .side-collapsed .side-brand :deep(.brand-word),
+  .side-collapsed .nav-link > span,
+  .side-collapsed .nav-external,
+  .side-collapsed .indicator,
+  .side-collapsed .person {
+    display: none;
+  }
+  .side-collapsed .sidebar nav {
+    overflow-x: hidden;
+  }
+  .side-collapsed .nav-group p {
+    font-size: 0;
+    padding: 0 6px;
+  }
+  .side-collapsed .nav-group p::before {
+    display: none;
+  }
+  .side-collapsed .nav-link {
+    justify-content: center;
+  }
+  .side-collapsed .profile {
+    flex-direction: column;
+    padding: 11px 0;
+  }
+  .side-collapsed .profile .icon-button {
+    margin-left: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shell {
+    transition: none;
+  }
+}
 @media (max-width: 1150px) {
   .shell {
     grid-template-columns: 188px minmax(0, 1fr);
@@ -918,6 +1003,9 @@ onBeforeUnmount(() => {
   .topbar {
     min-height: 48px;
     padding: 0 13px;
+  }
+  .side-toggle {
+    display: none;
   }
   .mobile-identity {
     display: flex;

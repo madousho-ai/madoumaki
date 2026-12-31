@@ -56,6 +56,8 @@ const en: Widen<typeof zhCN> = {
     authUnavailable: 'Your login status cannot be confirmed right now. You have not been logged out; please try again later.',
     unreachable: 'Cannot reach the service',
     skipToMain: 'Skip to main content',
+    collapseSide: 'Collapse sidebar',
+    expandSide: 'Expand sidebar',
     logoutFailed: 'Logging out did not finish. Please try again later.',
     staleBundle: 'The service has been updated. Please reload the page.',
     reload: 'Reload',

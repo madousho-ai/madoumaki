@@ -44,10 +44,10 @@ export const router = createRouter({
             { path: '', name: 'groupHome', meta: { title: 'groupNav.home' }, component: () => import('./pages/GroupHomePage.vue') },
             { path: 'llm-upstreams', name: 'groupLLMUpstreams', meta: { title: 'groupNav.llmUpstreams' }, component: () => import('./pages/GroupLLMUpstreamsPage.vue') },
             { path: 'usage', name: 'groupUsage', meta: { title: 'groupNav.usage' }, component: () => import('./pages/GroupUsagePage.vue') },
-            { path: 'blueprints', name: 'groupBlueprints', meta: { title: 'groupNav.blueprints', wide: true }, component: blueprintsPage },
+            { path: 'blueprints', name: 'groupBlueprints', meta: { title: 'groupNav.blueprints', wide: true, compactSide: true }, component: blueprintsPage },
             // 子蓝图也进同一个外壳（树、状态条、正在编辑、历史），外壳按 blueprintId 换里面的编辑器。
             // 两条指向同一个页面，RouterView 在两条之间切换时只更新它、不重挂，工作区和历史抽屉的状态才留得住
-            { path: 'blueprints/:blueprintId', name: 'blueprintEditor', meta: { title: 'groupNav.blueprints', wide: true }, component: blueprintsPage },
+            { path: 'blueprints/:blueprintId', name: 'blueprintEditor', meta: { title: 'groupNav.blueprints', wide: true, compactSide: true }, component: blueprintsPage },
             { path: 'records', name: 'groupRecords', component: () => import('./pages/GroupRecordsPage.vue'), meta: { title: 'groupNav.records', roomy: true, fill: true } },
             {
               path: 'record-exports',

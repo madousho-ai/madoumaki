@@ -52,6 +52,8 @@ export default {
     authUnavailable: '暂时无法确认你的登录状态，你没有被登出。请稍后重试。',
     unreachable: '连不上服务',
     skipToMain: '跳到主要内容',
+    collapseSide: '收起侧栏',
+    expandSide: '展开侧栏',
     logoutFailed: '登出没有完成，请稍后再试。',
     staleBundle: '服务已更新，请刷新页面。',
     reload: '刷新',

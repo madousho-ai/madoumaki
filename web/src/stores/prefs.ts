@@ -7,6 +7,7 @@ export type ThemePref = 'light' | 'dark' | 'system'
 
 const LOCALE_KEY = 'rg.locale'
 const THEME_KEY = 'rg.theme'
+const SIDE_KEY = 'rg.sideCollapsed'
 
 function readThemePref(): ThemePref {
   const v = localStorage.getItem(THEME_KEY)
@@ -16,6 +17,7 @@ function readThemePref(): ThemePref {
 export const usePrefsStore = defineStore('prefs', () => {
   const locale = ref<Locale>(detectLocale())
   const themePref = ref<ThemePref>(readThemePref())
+  const sideCollapsed = ref(localStorage.getItem(SIDE_KEY) === '1')
   const osTheme = useOsTheme()
 
   const effectiveTheme = computed<'light' | 'dark'>(() => {
@@ -36,5 +38,10 @@ export const usePrefsStore = defineStore('prefs', () => {
     localStorage.setItem(THEME_KEY, p)
   }
 
-  return { locale, themePref, effectiveTheme, setLocale: setLocalePref, setThemePref }
+  function setSideCollapsed(v: boolean) {
+    sideCollapsed.value = v
+    localStorage.setItem(SIDE_KEY, v ? '1' : '0')
+  }
+
+  return { locale, themePref, effectiveTheme, sideCollapsed, setLocale: setLocalePref, setThemePref, setSideCollapsed }
 })

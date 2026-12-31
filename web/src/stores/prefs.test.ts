@@ -70,4 +70,25 @@ describe('prefs store', () => {
     expect(prefs.effectiveTheme).toBe('dark')
     expect(freshStore().themePref).toBe('dark')
   })
+
+  it('keeps the sidebar expanded when nothing is stored', () => {
+    expect(freshStore().sideCollapsed).toBe(false)
+  })
+
+  it('writes rg.sideCollapsed as 1 and 0 and reads it back after a reload', () => {
+    const prefs = freshStore()
+    prefs.setSideCollapsed(true)
+    expect(prefs.sideCollapsed).toBe(true)
+    expect(localStorage.getItem('rg.sideCollapsed')).toBe('1')
+    expect(freshStore().sideCollapsed).toBe(true)
+
+    freshStore().setSideCollapsed(false)
+    expect(localStorage.getItem('rg.sideCollapsed')).toBe('0')
+    expect(freshStore().sideCollapsed).toBe(false)
+  })
+
+  it.each(['0', 'true', '', 'yes'])('treats a stored rg.sideCollapsed of %j as expanded', (stored) => {
+    localStorage.setItem('rg.sideCollapsed', stored)
+    expect(freshStore().sideCollapsed).toBe(false)
+  })
 })

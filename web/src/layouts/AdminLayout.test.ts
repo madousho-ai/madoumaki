@@ -4,9 +4,10 @@ import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { defineComponent, h } from 'vue'
 import { shellGroup, useCrumbTail } from '../composables/crumb'
-import { staleBundle } from '../router'
+import { router as appRouter, staleBundle } from '../router'
 import { i18n } from '../i18n'
 import { useAuthStore } from '../stores/auth'
+import { usePrefsStore } from '../stores/prefs'
 import AdminLayout from './AdminLayout.vue'
 import { build } from '../buildinfo'
 import { PROJECT_URL, docsURL } from '../links'
@@ -37,6 +38,8 @@ async function mountLayout(path = '/devices') {
           { path: 'groups/:groupId', name: 'groupHome', component: Page, meta: { nav: 'groups' } },
           { path: 'groups/:groupId/named', name: 'groupNamed', component: NamedPage, meta: { nav: 'groups' } },
           { path: 'groups/:groupId/kv', name: 'groupKV', component: Page, meta: { nav: 'groups', title: 'groupNav.kv' } },
+          { path: 'groups/:groupId/blueprints', name: 'groupBlueprints', component: Page, meta: { nav: 'groups', compactSide: true } },
+          { path: 'groups/:groupId/blueprints/:blueprintId', name: 'blueprintEditor', component: Page, meta: { nav: 'groups', compactSide: true } },
           { path: 'titled', name: 'titled', component: TitledPage },
           { path: 'my/bots', name: 'myBots', component: Page },
           { path: 'root/groups', name: 'rootGroups', component: Page },
@@ -52,6 +55,32 @@ async function mountLayout(path = '/devices') {
   return { wrapper, router }
 }
 
+type Wrapper = Awaited<ReturnType<typeof mountLayout>>['wrapper']
+
+const COLLAPSED = [true, 'false', '展开侧栏', '展开侧栏']
+const EXPANDED = [false, 'true', '收起侧栏', '收起侧栏']
+const ROOT_NAV_LABELS = ['首页', '我的群', '我的 Bot', '用户设备', '全部群', '准入设置', '用户 Bot', 'LLM上游', '用量', '系统设置', '在线文档', 'GitHub 仓库']
+
+function sideState(wrapper: Wrapper) {
+  const toggle = wrapper.get('[data-testid="side-toggle"]')
+  return [
+    wrapper.get('.shell').classes().includes('side-collapsed'),
+    toggle.attributes('aria-expanded'),
+    toggle.attributes('aria-label'),
+    toggle.attributes('title'),
+  ]
+}
+
+async function toggleSide(wrapper: Wrapper) {
+  await wrapper.get('[data-testid="side-toggle"]').trigger('click')
+  await flushPromises()
+}
+
+async function go(router: Awaited<ReturnType<typeof mountLayout>>['router'], path: string) {
+  await router.push(path)
+  await flushPromises()
+}
+
 function healthz(status: number, body: unknown) {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status })))
 }
@@ -60,6 +89,7 @@ enableAutoUnmount(afterEach)
 
 describe('AdminLayout', () => {
   beforeEach(() => {
+    localStorage.clear()
     localStorage.setItem('rg.locale', 'zh-CN')
     setActivePinia(createPinia())
     const auth = useAuthStore()
@@ -332,5 +362,136 @@ describe('AdminLayout', () => {
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/login')
     expect(router.currentRoute.value.query.next).toBe('/devices')
+  })
+
+  describe('sidebar toggle', () => {
+    beforeEach(() => {
+      healthz(200, { status: 'ok' })
+    })
+
+    function navTitles(wrapper: Wrapper) {
+      return wrapper.findAll('.sidebar .nav-link').map((a) => a.attributes('title'))
+    }
+
+    it('starts expanded with no stored preference, controls the sidebar, and puts no tooltips on the navigation', async () => {
+      const { wrapper } = await mountLayout('/devices')
+      expect(sideState(wrapper)).toEqual(EXPANDED)
+      expect(wrapper.get('[data-testid="side-toggle"]').attributes('aria-controls')).toBe('sidebar')
+      expect(wrapper.find('#sidebar').exists()).toBe(true)
+      expect(navTitles(wrapper)).toEqual(Array(12).fill(undefined))
+      expect(wrapper.get('.sidebar .avatar').attributes('title')).toBeUndefined()
+      expect(localStorage.getItem('rg.sideCollapsed')).toBeNull()
+    })
+
+    it('collapses and expands on an ordinary page and stores the choice as 1 and 0', async () => {
+      const { wrapper } = await mountLayout('/devices')
+      await toggleSide(wrapper)
+      expect(sideState(wrapper)).toEqual(COLLAPSED)
+      expect(localStorage.getItem('rg.sideCollapsed')).toBe('1')
+      expect(usePrefsStore().sideCollapsed).toBe(true)
+      expect(navTitles(wrapper)).toEqual(ROOT_NAV_LABELS)
+      expect(wrapper.get('.sidebar .avatar').attributes('title')).toBe('alice')
+
+      await toggleSide(wrapper)
+      expect(sideState(wrapper)).toEqual(EXPANDED)
+      expect(localStorage.getItem('rg.sideCollapsed')).toBe('0')
+      expect(usePrefsStore().sideCollapsed).toBe(false)
+      expect(navTitles(wrapper)).toEqual(Array(12).fill(undefined))
+    })
+
+    it.each([
+      ['1', COLLAPSED],
+      ['0', EXPANDED],
+      ['true', EXPANDED],
+    ])('starts from the stored preference %j', async (stored, expected) => {
+      localStorage.setItem('rg.sideCollapsed', stored)
+      const { wrapper } = await mountLayout('/devices')
+      expect(sideState(wrapper)).toEqual(expected)
+    })
+
+    it('keeps the preference across ordinary pages', async () => {
+      const { wrapper, router } = await mountLayout('/devices')
+      await toggleSide(wrapper)
+      await go(router, '/groups/12/kv')
+      expect(sideState(wrapper)).toEqual(COLLAPSED)
+      await go(router, '/groups')
+      expect(sideState(wrapper)).toEqual(COLLAPSED)
+    })
+
+    it.each(['/groups/12/blueprints', '/groups/12/blueprints/7'])('collapses %s on arrival although the preference is expanded, without storing anything', async (path) => {
+      localStorage.setItem('rg.sideCollapsed', '0')
+      const { wrapper } = await mountLayout(path)
+      expect(sideState(wrapper)).toEqual(COLLAPSED)
+      expect(navTitles(wrapper)).toEqual(ROOT_NAV_LABELS)
+      expect(localStorage.getItem('rg.sideCollapsed')).toBe('0')
+      expect(usePrefsStore().sideCollapsed).toBe(false)
+    })
+
+    it('collapses when navigating into a blueprint page from an expanded ordinary page', async () => {
+      const { wrapper, router } = await mountLayout('/groups/12/kv')
+      expect(sideState(wrapper)).toEqual(EXPANDED)
+      await go(router, '/groups/12/blueprints')
+      expect(sideState(wrapper)).toEqual(COLLAPSED)
+    })
+
+    it('toggles a blueprint page for this visit only, and collapses it again on a later visit', async () => {
+      const { wrapper, router } = await mountLayout('/groups/12/blueprints')
+      await toggleSide(wrapper)
+      expect(sideState(wrapper)).toEqual(EXPANDED)
+      expect(localStorage.getItem('rg.sideCollapsed')).toBeNull()
+      expect(usePrefsStore().sideCollapsed).toBe(false)
+
+      await toggleSide(wrapper)
+      expect(sideState(wrapper)).toEqual(COLLAPSED)
+      await toggleSide(wrapper)
+      expect(sideState(wrapper)).toEqual(EXPANDED)
+      expect(localStorage.getItem('rg.sideCollapsed')).toBeNull()
+
+      await go(router, '/devices')
+      expect(sideState(wrapper)).toEqual(EXPANDED)
+      await go(router, '/groups/12/blueprints')
+      expect(sideState(wrapper)).toEqual(COLLAPSED)
+      expect(localStorage.getItem('rg.sideCollapsed')).toBeNull()
+    })
+
+    it('keeps the override while moving between blueprint pages', async () => {
+      const { wrapper, router } = await mountLayout('/groups/12/blueprints')
+      await toggleSide(wrapper)
+      await go(router, '/groups/12/blueprints/7')
+      expect(sideState(wrapper)).toEqual(EXPANDED)
+      await go(router, '/groups/12/blueprints/8')
+      expect(sideState(wrapper)).toEqual(EXPANDED)
+      await go(router, '/groups/12/blueprints')
+      expect(sideState(wrapper)).toEqual(EXPANDED)
+    })
+
+    it('goes back to the stored collapsed preference after expanding a blueprint page and leaving it', async () => {
+      localStorage.setItem('rg.sideCollapsed', '1')
+      const { wrapper, router } = await mountLayout('/groups/12/blueprints')
+      expect(sideState(wrapper)).toEqual(COLLAPSED)
+      await toggleSide(wrapper)
+      expect(sideState(wrapper)).toEqual(EXPANDED)
+      expect(localStorage.getItem('rg.sideCollapsed')).toBe('1')
+      await go(router, '/groups/12/kv')
+      expect(sideState(wrapper)).toEqual(COLLAPSED)
+      expect(usePrefsStore().sideCollapsed).toBe(true)
+    })
+
+    it('stores a toggle made on an ordinary page after leaving a blueprint page', async () => {
+      const { wrapper, router } = await mountLayout('/groups/12/blueprints')
+      await toggleSide(wrapper)
+      await go(router, '/devices')
+      await toggleSide(wrapper)
+      expect(sideState(wrapper)).toEqual(COLLAPSED)
+      expect(localStorage.getItem('rg.sideCollapsed')).toBe('1')
+    })
+
+    it('marks exactly the blueprint routes of the app router as compact', () => {
+      expect(
+        ['/groups/1/blueprints', '/groups/1/blueprints/7', '/groups/1', '/groups/1/kv', '/groups/1/records', '/devices', '/'].map(
+          (p) => appRouter.resolve(p).meta.compactSide,
+        ),
+      ).toEqual([true, true, undefined, undefined, undefined, undefined, undefined])
+    })
   })
 })
