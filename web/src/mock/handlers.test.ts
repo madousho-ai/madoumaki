@@ -1,9 +1,9 @@
 import { setupServer } from 'msw/node'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Graph, MergeConflictError } from '../api/gen/types.gen'
+import type { Bundle, Graph, MergeConflictError } from '../api/gen/types.gen'
 import { conflictValue, mergeConflictOf } from '../blueprint/workspace'
 import { MERGE_DEMO_NAMES } from './merge'
-import { AD_BLUEPRINT_ID, AD_SUB_KEY, BLUEPRINT_ID, BROKEN_SUB_KEY, FOLDER_LIMIT, UNCALLED_SUB_KEY, blueprintList, firstCommit, BYPASS_UNAVAILABLE_GROUP_ID, CALL_NODE_ID, GROUP_ID, HEAD_COMMIT_ID, JOIN_RECORD_ID, ME, PRESENCE_NEW_SUB_KEY, PRESENCE_SELF_TAB, PRESENCE_UNAVAILABLE_GROUP_ID, MAIN_GRAPH, QUICK_NODE_ID, SWITCH_NODE_ID } from './fixtures'
+import { AD_BLUEPRINT_ID, AD_SUB_KEY, BLUEPRINT_ID, BROKEN_SUB_KEY, FOLDER_LIMIT, UNCALLED_SUB_KEY, blueprintList, firstCommit, BYPASS_UNAVAILABLE_GROUP_ID, KV_HIDDEN_GROUP_ID, CALL_NODE_ID, GROUP_ID, HEAD_COMMIT_ID, JOIN_RECORD_ID, ME, PRESENCE_NEW_SUB_KEY, PRESENCE_SELF_TAB, PRESENCE_UNAVAILABLE_GROUP_ID, MAIN_GRAPH, QUICK_NODE_ID, SWITCH_NODE_ID } from './fixtures'
 import { buildHandlers, fakedOperations, REFUSAL_NAMES } from './handlers'
 import { FIRST_COMMIT_ID, GC_BEFORE, GONE_COMMIT_ID, RESTORE_INVALID_COMMIT_ID, RESTORED_FROM_ID } from './history'
 import { STATIC } from './static'
@@ -544,5 +544,108 @@ describe('mock merge conflict demo (US5)', () => {
     expect([r.status, body.conflicts, body.renamed]).toEqual([409, [], []])
     expect(body.issues.main.errors).toEqual([{ location: 'graph', code: 'too_many_nodes' }])
     expect((body.workspace.blueprints.main.graph.nodes ?? []).length).toBe(STATIC.blueprint_options.limits.nodes + 1)
+  })
+})
+
+describe('mock bundle export / import (US8)', () => {
+  const server = setupServer()
+  // 每个用例从载入时的 head 41 开始：导入预览要看提交记下的 bundle 标识
+  beforeEach(async () => {
+    vi.resetModules()
+    const fresh = await import('./handlers')
+    server.resetHandlers(...fresh.buildHandlers())
+  })
+  beforeAll(() => {
+    server.listen()
+  })
+  afterAll(() => {
+    server.close()
+  })
+  const url = (group: number, path: string) => `${location.origin}/api/groups/${String(group)}/${path}`
+  const send = (path: string, body: object, group = GROUP_ID) => fetch(url(group, path), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  const exportOf = (body: object) => send('blueprint-export', { commit: HEAD_COMMIT_ID, ...body })
+  type Problem = { errors?: { location: string; message: string; value?: { param: string } }[] }
+  const refusal = async (body: object) => {
+    const r = await exportOf(body)
+    const p = (await r.json()) as Problem
+    return [r.status, r.headers.get('X-Madoumaki-Reason'), (p.errors ?? []).map((e) => [e.location, e.message, e.value?.param])]
+  }
+
+  it('exports only the picked sub blueprints, without folders', async () => {
+    const r = await exportOf({ kind: 'subs', blueprints: [AD_SUB_KEY] })
+    expect(r.status).toBe(200)
+    const b = (await r.json()) as Bundle
+    expect(b).toMatchObject({ format: 'madoumaki.blueprints', version: 2, kind: 'subs' })
+    expect(b.id).toMatch(/^\w+$/)
+    expect(b.blueprints?.map((x) => x.key)).toEqual([AD_SUB_KEY])
+    expect(b.blueprints?.[0]).not.toHaveProperty('folder')
+    expect(b).not.toHaveProperty('folders')
+    expect(b).not.toHaveProperty('main')
+  })
+
+  it('exports a fragment with its inner edges, the subs it calls and redacted config', async () => {
+    const ids = [SWITCH_NODE_ID, CALL_NODE_ID, 'k1', 'c0']
+    const r = await exportOf({ kind: 'fragment', nodes: ids })
+    expect(r.status).toBe(200)
+    const b = (await r.json()) as Bundle
+    expect(b.fragment?.event).toBe('message')
+    expect(b.fragment?.graph.nodes?.map((n) => n.id).sort()).toEqual([...ids].sort())
+    expect(b.fragment?.graph.edges?.map((e) => `${e.from}>${e.to}`).sort()).toEqual([`${CALL_NODE_ID}>k1`, 'k1>c0', `${SWITCH_NODE_ID}>${CALL_NODE_ID}`])
+    expect(b.blueprints?.map((x) => x.key)).toEqual([AD_SUB_KEY])
+    const k1 = b.fragment?.graph.nodes?.find((n) => n.id === 'k1')?.config as Record<string, unknown>
+    expect(k1).not.toHaveProperty('llm_upstream')
+    expect(k1).not.toHaveProperty('model')
+    expect(k1.protocol).toBe('openai-compatible')
+  })
+
+  it('exports the whole group with the main blueprint, every sub and the folders, and prefixes KV keys', async () => {
+    const r = await exportOf({ kind: 'group', kv_prefix: 'antispam:' })
+    expect(r.status).toBe(200)
+    const b = (await r.json()) as Bundle
+    expect(b.main?.name).toBeTruthy()
+    expect(b.kv_prefix).toBe('antispam:')
+    expect(b.blueprints?.map((x) => x.key).sort()).toEqual([AD_SUB_KEY, BROKEN_SUB_KEY, UNCALLED_SUB_KEY].sort())
+    expect(b.blueprints?.find((x) => x.key === AD_SUB_KEY)?.folder).toBe('f1')
+    expect(b.folders).toEqual([{ key: 'f1', name: '反垃圾' }, { key: 'f2', name: '欢迎' }])
+    const keys = (b.main?.graph.nodes ?? []).filter((n) => n.kind.startsWith('kv_')).map((n) => (n.config as { key: string }).key)
+    expect(keys.length).toBeGreaterThan(0)
+    for (const k of keys) expect(k.startsWith('antispam:')).toBe(true)
+  })
+
+  it('refuses what it cannot export', async () => {
+    expect((await send('blueprint-export', { commit: GONE_COMMIT_ID, kind: 'group' })).status).toBe(404)
+    expect(await refusal({ kind: 'subs', blueprints: [] })).toEqual([422, 'invalid_input', [['body.blueprints', 'required', undefined]]])
+    expect(await refusal({ kind: 'subs', blueprints: [AD_SUB_KEY, 'main'] })).toEqual([422, 'invalid_input', [['body.blueprints/1', 'unknown_value', undefined]]])
+    expect(await refusal({ kind: 'subs', blueprints: ['nope'] })).toEqual([422, 'invalid_input', [['body.blueprints/0', 'unknown_value', undefined]]])
+    expect(await refusal({ kind: 'fragment', nodes: [] })).toEqual([422, 'invalid_input', [['body.nodes', 'required', undefined]]])
+    expect(await refusal({ kind: 'fragment', nodes: ['c0', 'zz'] })).toEqual([422, 'invalid_input', [['body.nodes/1', 'unknown_value', undefined]]])
+    expect(await refusal({ kind: 'fragment', nodes: ['message'] })).toEqual([422, 'invalid_input', [['body.nodes/0', 'not_applicable', undefined]]])
+    expect(await refusal({ kind: 'group', kv_prefix: 'a{{' })).toEqual([422, 'invalid_input', [['body.kv_prefix', 'invalid_chars', undefined]]])
+    expect(await refusal({ kind: 'fragment', nodes: [QUICK_NODE_ID, 'w1'] })).toEqual([422, 'fragment_events', [['nodes/q1', 'event_mixed', 'message']]])
+    expect(await refusal({ kind: 'fragment', nodes: ['c0'] })).toEqual([422, 'fragment_outside_vars', [['nodes/c0/config/expr', 'outside_var', 'd1']]])
+    const [status, reason, errors] = await refusal({ kind: 'group', kv_prefix: 'a b:' })
+    expect([status, reason]).toEqual([422, 'kv_prefix_invalid'])
+    expect(errors).toContainEqual(['blueprints/main/nodes/n2/config/key', 'kv_key_invalid', undefined])
+    const long = await refusal({ kind: 'group', kv_prefix: 'x'.repeat(255) })
+    expect(long[2]).toContainEqual(['blueprints/main/nodes/n4/config/key', 'kv_too_large', undefined])
+  })
+
+  type Preview = { kv_collisions: string[]; imported: { bundle_key: string; key: string; name: string }[] }
+  const preview = async (body: object, group = GROUP_ID) => (await (await send('blueprint-import-preview', body, group)).json()) as Preview
+
+  it('finds KV collisions unless the KV store is hidden', async () => {
+    const body = { bundle_id: 'b0', kv_keys: ['ad:hits', 'never:used'], kv_templates: ['warn:{{ evt.sender.id }}', 'zzz:{{ x }}'] }
+    expect((await preview(body)).kv_collisions).toEqual(['ad:hits', 'warn:{{ evt.sender.id }}'])
+    expect((await preview(body, KV_HIDDEN_GROUP_ID)).kv_collisions).toEqual([])
+    expect((await send('blueprint-import-preview', { bundle_id: 'x'.repeat(65) })).status).toBe(422)
+  })
+
+  it('recognises a bundle once its sub blueprints are committed', async () => {
+    expect((await preview({ bundle_id: 'b1' })).imported).toEqual([])
+    const graph = (await import('./fixtures')).firstCommit().blueprints.find((b) => b.key === AD_SUB_KEY)?.graph
+    const r = await send('blueprint-commits', { base: HEAD_COMMIT_ID, blueprints: { kx: { name: '导入的', folder: null, graph, bundle: { id: 'b1', key: 'orig' } } }, deleted: [], folders: { f1: '反垃圾', f2: '欢迎' }, message: '导入' })
+    expect(r.status).toBe(201)
+    expect((await preview({ bundle_id: 'b1' })).imported).toMatchObject([{ bundle_key: 'orig', key: 'kx', name: '导入的' }])
+    expect((await preview({ bundle_id: 'b1', keys: ['other'] })).imported).toEqual([])
   })
 })

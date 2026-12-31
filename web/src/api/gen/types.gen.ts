@@ -452,6 +452,17 @@ export type BlueprintHistoryEntry = {
     restored_from: number | null;
 };
 
+export type BlueprintImportPreview = {
+    /**
+     * Sub blueprints in the head commit created by an earlier import of this bundle
+     */
+    imported: Array<ImportedBlueprintItem> | null;
+    /**
+     * The given KV keys and templates this group's KV store already has keys for; always empty when the caller may not view the group KV store
+     */
+    kv_collisions: Array<string> | null;
+};
+
 export type BlueprintIssues = {
     errors: Array<BlueprintProblem> | null;
     /**
@@ -870,6 +881,77 @@ export type BotSettingsBody = {
 export type BotStatus = {
     can_read_all_group_messages: boolean;
     username: string;
+};
+
+export type Bundle = {
+    /**
+     * Sub blueprints: the selected ones, the ones the fragment calls, or all of them
+     */
+    blueprints: Array<BundleBlueprint> | null;
+    /**
+     * Only in a group bundle
+     */
+    folders?: Array<BundleFolder> | null;
+    format: string;
+    /**
+     * Only in a fragment bundle
+     */
+    fragment?: BundleFragmentPart;
+    /**
+     * New on every export; an import records it with each blueprint it creates
+     */
+    id: string;
+    kind: 'subs' | 'fragment' | 'group';
+    /**
+     * Already added to every KV node's key; informational
+     */
+    kv_prefix?: string;
+    /**
+     * Only in a group bundle: the whole main blueprint
+     */
+    main?: BundleMain;
+    version: number;
+};
+
+export type BundleBlueprint = {
+    description: string;
+    /**
+     * Folder key; only in a group bundle
+     */
+    folder?: string;
+    graph: Graph;
+    /**
+     * Key in the exporting group; an import records it as bundle_key
+     */
+    key: string;
+    name: string;
+};
+
+export type BundleFolder = {
+    key: string;
+    name: string;
+};
+
+export type BundleFragmentPart = {
+    /**
+     * The event every selected node runs under; null when none is reached from an event source
+     */
+    event: string | null;
+    /**
+     * The selected nodes and the edges between them
+     */
+    graph: Graph;
+};
+
+export type BundleMain = {
+    description: string;
+    graph: Graph;
+    name: string;
+};
+
+export type BundleRefBody = {
+    id: string;
+    key: string;
 };
 
 export type Button = {
@@ -1474,6 +1556,26 @@ export type ExecutionRecordRef = {
     record_id: number;
 };
 
+export type ExportBlueprintsInputBody = {
+    /**
+     * subs: the sub blueprint keys to export
+     */
+    blueprints?: Array<string> | null;
+    /**
+     * The commit to export; what is not committed is never exported
+     */
+    commit: number;
+    kind: 'subs' | 'fragment' | 'group';
+    /**
+     * Added in front of every KV node's key; each prefixed key must still be a valid key
+     */
+    kv_prefix?: string;
+    /**
+     * fragment: IDs of the selected main blueprint nodes
+     */
+    nodes?: Array<string> | null;
+};
+
 export type ExprIssue = {
     code: string;
     detail: string;
@@ -2046,6 +2148,19 @@ export type ImageStorage = {
     actual: 'metadata' | 'stored';
     downgraded: boolean;
     wanted: 'metadata' | 'stored';
+};
+
+export type ImportedBlueprintItem = {
+    bundle_key: string;
+    id: number;
+    /**
+     * The sub blueprint's key in this group
+     */
+    key: string;
+    /**
+     * Its name in the head commit
+     */
+    name: string;
 };
 
 export type Input = {
@@ -2764,6 +2879,22 @@ export type PreviewAccessModeOutputBody = {
      * Groups that never chose a service bot and would start being served by the instance bot
      */
     instance_bot_groups: number;
+};
+
+export type PreviewBlueprintImportInputBody = {
+    bundle_id: string;
+    /**
+     * Keys of the bundle's sub blueprints; empty matches all of them
+     */
+    keys: Array<string> | null;
+    /**
+     * Literal KV keys the bundle's KV nodes use
+     */
+    kv_keys: Array<string> | null;
+    /**
+     * KV keys the bundle builds from a template; judged by their literal start
+     */
+    kv_templates: Array<string> | null;
 };
 
 export type ProfileCache = {
@@ -3736,6 +3867,10 @@ export type UserBotDisabledOutputBody = {
 
 export type WorkspaceBlueprintBody = {
     /**
+     * Where an imported blueprint came from; only used when the commit creates the blueprint
+     */
+    bundle?: BundleRefBody;
+    /**
      * Only used when the commit creates the blueprint
      */
     description?: string;
@@ -4561,6 +4696,57 @@ export type RunBlueprintDryRunResponses = {
 
 export type RunBlueprintDryRunResponse = RunBlueprintDryRunResponses[keyof RunBlueprintDryRunResponses];
 
+export type ExportBlueprintsData = {
+    body: ExportBlueprintsInputBody;
+    path: {
+        group_id: number;
+    };
+    query?: never;
+    url: '/api/groups/{group_id}/blueprint-export';
+};
+
+export type ExportBlueprintsErrors = {
+    /**
+     * Bad Request
+     */
+    400: ErrorModel;
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type ExportBlueprintsError = ExportBlueprintsErrors[keyof ExportBlueprintsErrors];
+
+export type ExportBlueprintsResponses = {
+    /**
+     * OK
+     */
+    200: Bundle;
+};
+
+export type ExportBlueprintsResponse = ExportBlueprintsResponses[keyof ExportBlueprintsResponses];
+
 export type PreviewBlueprintGcData = {
     body?: never;
     path: {
@@ -4676,6 +4862,57 @@ export type RunBlueprintGcResponses = {
 };
 
 export type RunBlueprintGcResponse = RunBlueprintGcResponses[keyof RunBlueprintGcResponses];
+
+export type PreviewBlueprintImportData = {
+    body: PreviewBlueprintImportInputBody;
+    path: {
+        group_id: number;
+    };
+    query?: never;
+    url: '/api/groups/{group_id}/blueprint-import-preview';
+};
+
+export type PreviewBlueprintImportErrors = {
+    /**
+     * Bad Request
+     */
+    400: ErrorModel;
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type PreviewBlueprintImportError = PreviewBlueprintImportErrors[keyof PreviewBlueprintImportErrors];
+
+export type PreviewBlueprintImportResponses = {
+    /**
+     * OK
+     */
+    200: BlueprintImportPreview;
+};
+
+export type PreviewBlueprintImportResponse = PreviewBlueprintImportResponses[keyof PreviewBlueprintImportResponses];
 
 export type GetBlueprintOptionsData = {
     body?: never;

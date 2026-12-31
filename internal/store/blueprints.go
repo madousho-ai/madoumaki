@@ -234,3 +234,9 @@ func ListGroupsWithGC(ctx context.Context, db *gorm.DB, before time.Time) ([]Gro
 		Order("id").Find(&out).Error
 	return out, translate(err)
 }
+
+func ListBlueprintsByBundle(ctx context.Context, db *gorm.DB, groupID int64, bundleID string) ([]Blueprint, error) {
+	var out []Blueprint
+	err := db.WithContext(ctx).Where("group_id = ? AND bundle_id = ?", groupID, bundleID).Order("id").Find(&out).Error
+	return out, translate(err)
+}

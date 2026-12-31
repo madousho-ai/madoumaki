@@ -43,6 +43,14 @@ type WorkspaceBlueprint struct {
 	Graph  Graph  `json:"graph"`
 	// Description only takes effect when the commit creates the blueprint's row.
 	Description *string `json:"description,omitempty"`
+	// Bundle, like Description, only takes effect when the commit creates the blueprint's row.
+	Bundle *BundleRef `json:"bundle,omitempty"`
+}
+
+// BundleRef is where an imported blueprint came from: the bundle's ID and its key in that bundle.
+type BundleRef struct {
+	ID  string `json:"id"`
+	Key string `json:"key"`
 }
 
 func EmptySet() Set {

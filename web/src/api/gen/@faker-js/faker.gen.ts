@@ -2,7 +2,7 @@
 
 import { faker, type Faker } from '@faker-js/faker';
 
-import type { AccessModeBody, ActionFailureItem, ActionFailuresOutputBody, ActionLogItem, ActionLogTarget, ActionMention, ActionRecipient, ActionStep, ActionTarget, AddAllowlistEntryData, AddAllowlistEntryErrors, AddAllowlistEntryResponses, AddAllowlistInputBody, AddedBy, AddLabelsNode, AdmissionRequestItem, AllBlueprintGcPreview, AllBlueprintGcRun, AllowlistGroupRef, AllowlistItem, Answer, AnswerSummary, ApproveAdmissionRequestData, ApproveAdmissionRequestErrors, ApproveAdmissionRequestResponses, ApproveJoinRequestNode, Attempt, BanNode, BlueprintBypassBody, BlueprintCheck, BlueprintCommitDetail, BlueprintCommitDiff, BlueprintCommitRef, BlueprintCommitResult, BlueprintDiffItem, BlueprintEdgeDiff, BlueprintEditor, BlueprintEvent, BlueprintFieldChange, BlueprintFolderDiff, BlueprintFolderItem, BlueprintGcPreview, BlueprintGcRun, BlueprintGroupLlmUpstream, BlueprintHistoryEntry, BlueprintIssues, BlueprintItem, BlueprintLimits, BlueprintList, BlueprintLlmUpstreamOptions, BlueprintNodeDiff, BlueprintNodeKind, BlueprintOptions, BlueprintPatched, BlueprintPlainInput, BlueprintPlatformLlmUpstream, BlueprintPort, BlueprintPresence, BlueprintPresetOption, BlueprintProblem, BlueprintQuickItem, BlueprintSettings, BlueprintSignature, BlueprintTrace, BlueprintTraceList, BlueprintTraceSummary, BlueprintTurnedOff, BlueprintVar, BotLeaderOutputBody, BotOwnerBody, BotRegistrantBody, BotSettingsBody, BotStatus, Button, Call, CallBlueprintNode, CancelRecordExportData, CancelRecordExportErrors, Chat, CheckBlueprintSetData, CheckBlueprintSetErrors, CheckBlueprintSetResponses, ClearBlueprintTracesData, ClearBlueprintTracesErrors, ClearGroupKvData, ClearGroupKvErrors, ClearGroupKvInputBody, ClearGroupKvResponses, ClearGroupServiceBotData, ClearGroupServiceBotErrors, ClearGroupServiceBotResponses, ClearProfileCacheData, ClearProfileCacheErrors, ClearProfileCacheInputBody, CommitBlueprintsData, CommitBlueprintsErrors, CommitBlueprintsInputBody, CommitBlueprintsResponses, CommittedBlueprint, ConditionNode, ConditionStep, CreateGroupLlmUpstreamData, CreateGroupLlmUpstreamErrors, CreateGroupLlmUpstreamInputBody, CreateGroupLlmUpstreamResponses, CreateLlmUpstreamData, CreateLlmUpstreamErrors, CreateLlmUpstreamInputBody, CreateLlmUpstreamPresetData, CreateLlmUpstreamPresetErrors, CreateLlmUpstreamPresetResponses, CreateLlmUpstreamResponses, CreateLlmUpstreamTemplateData, CreateLlmUpstreamTemplateErrors, CreateLlmUpstreamTemplateResponses, CreateLoginRequestErrors, CreateLoginRequestResponses, CreatePresetInputBody, CreateRecordExportBody, CreateRecordExportData, CreateRecordExportErrors, CreateRecordExportResponses, CreateTemplateInputBody, DecisionImages, DecisionNode, DecisionStep, DeclineJoinRequestNode, DelegationBody, DeleteAllSessionsErrors, DeletedExecutionRecords, DeleteExecutionRecordsData, DeleteExecutionRecordsErrors, DeleteExecutionRecordsFilter, DeleteExecutionRecordsInputBody, DeleteExecutionRecordsResponses, DeleteGroupLlmUpstreamData, DeleteGroupLlmUpstreamErrors, DeleteGroupRetentionCapData, DeleteGroupRetentionCapErrors, DeleteGroupRetentionCapResponses, DeleteLlmUpstreamData, DeleteLlmUpstreamErrors, DeleteLlmUpstreamGroupQuotaData, DeleteLlmUpstreamGroupQuotaErrors, DeleteLlmUpstreamKeyData, DeleteLlmUpstreamKeyErrors, DeleteLlmUpstreamPresetData, DeleteLlmUpstreamPresetErrors, DeleteLlmUpstreamTemplateData, DeleteLlmUpstreamTemplateErrors, DeleteMessageNode, DeleteMyBotData, DeleteMyBotErrors, DeleteRecordExportData, DeleteRecordExportErrors, DeleteSessionData, DeleteSessionErrors, DiffBlueprintCommitData, DiffBlueprintCommitErrors, DiffBlueprintCommitResponses, DmAdminsNode, DownloadRecordExportData, DownloadRecordExportErrors, DownloadRecordExportResponses, DryRunButton, DryRunForm, DryRunInputBody, DryRunMessage, DryRunOutputBody, DryRunPerson, DryRunReply, DryRunReplyPerson, DryRunSample, Edge, EditGroupKvData, EditGroupKvErrors, EditGroupKvResponses, Enrichment, Entity, ErrorDetail, ErrorModel, EventSourceNode, ExecBot, ExecBotOwner, ExecutionRecordDetail, ExecutionRecordItem, ExecutionRecordRef, ExprIssue, FailedSummary, FailedTracesItem, FailedTracesOutputBody, File, FindExecutionRecordByTraceData, FindExecutionRecordByTraceErrors, FindExecutionRecordByTraceResponses, Frame, FrameBlueprint, GetAccessModeErrors, GetAccessModeResponses, GetBlueprintCommitData, GetBlueprintCommitErrors, GetBlueprintCommitResponses, GetBlueprintOptionsData, GetBlueprintOptionsErrors, GetBlueprintOptionsResponses, GetBlueprintSettingsErrors, GetBlueprintSettingsResponses, GetBlueprintTraceData, GetBlueprintTraceErrors, GetBlueprintTraceResponses, GetBotLeaderErrors, GetBotLeaderResponses, GetBotRegistrantData, GetBotRegistrantErrors, GetBotRegistrantResponses, GetBotSettingsErrors, GetBotSettingsResponses, GetBotStatusErrors, GetBotStatusResponses, GetExecutionRecordData, GetExecutionRecordErrors, GetExecutionRecordResponses, GetGrantDefaultsErrors, GetGrantDefaultsResponses, GetGroupData, GetGroupErrors, GetGroupGrantsData, GetGroupGrantsErrors, GetGroupGrantsResponses, GetGroupImageData, GetGroupImageErrors, GetGroupImageResponses, GetGroupKvData, GetGroupKvEntryData, GetGroupKvEntryErrors, GetGroupKvEntryResponses, GetGroupKvErrors, GetGroupKvLimitsData, GetGroupKvLimitsErrors, GetGroupKvLimitsResponses, GetGroupKvResponses, GetGroupKvSettingsErrors, GetGroupKvSettingsResponses, GetGroupLookupBudgetData, GetGroupLookupBudgetErrors, GetGroupLookupBudgetResponses, GetGroupResponses, GetGroupRetentionData, GetGroupRetentionErrors, GetGroupRetentionResponses, GetGroupServiceBotData, GetGroupServiceBotErrors, GetGroupServiceBotResponses, GetGroupUsageData, GetGroupUsageErrors, GetGroupUsageResponses, GetInstanceBotGrantData, GetInstanceBotGrantErrors, GetInstanceBotGrantResponses, GetLlmUpstreamData, GetLlmUpstreamErrors, GetLlmUpstreamResponses, GetLlmUpstreamSettingsErrors, GetLlmUpstreamSettingsResponses, GetLookupBudgetDefaultsErrors, GetLookupBudgetDefaultsResponses, GetMeErrors, GetMeResponses, GetMyBotData, GetMyBotErrors, GetMyBotImpactData, GetMyBotImpactErrors, GetMyBotImpactResponses, GetMyBotResponses, GetProfileCacheErrors, GetProfileCacheResponses, GetRecordExportSettingsErrors, GetRecordExportSettingsResponses, GetRetentionSettingsErrors, GetRetentionSettingsResponses, GetRootUsageData, GetRootUsageErrors, GetRootUsageResponses, GrantExceptions, GrantSet, Graph, GraphInvalidError, GroupAdminItem, GroupBody, GroupGcResult, GroupGrants, GroupKvBusyFailure, GroupKvBusyFailuresOutputBody, GroupKvClearResponse, GroupKvEditBody, GroupKvEditResponse, GroupKvEntry, GroupKvEntryDetail, GroupKvLimits, GroupKvLimitsRequest, GroupKvLimitValue, GroupKvMember, GroupKvSettings, GroupKvStatus, GroupLimit, GroupLimitsBody, GroupLlmUpstream, GroupLlmUpstreamQuota, GroupLlmUpstreamQuotasOutputBody, GroupLlmUpstreamsBody, GroupLookupBudget, GroupPlatformLlmUpstream, GroupPreset, GroupQuota, GroupQuotaMeter, GroupRecordExports, GroupRetention, GroupServiceBotBody, GroupSettingsBody, GroupSettingsInputBody, GroupTemplate, GroupTemplateRef, ImageEntry, ImageStorage, Input, InputGot, InstanceBotGrantBody, InviteLink, Join, JoinRequest, KickNode, KvReadNode, KvResult, KvStep, KvWriteNode, ListActionFailuresData, ListActionFailuresErrors, ListActionFailuresResponses, ListActionLogsData, ListActionLogsErrors, ListActionLogsResponses, ListAdmissionRequestsData, ListAdmissionRequestsErrors, ListAdmissionRequestsResponses, ListAllGroupsData, ListAllGroupsErrors, ListAllGroupsResponses, ListAllowlistData, ListAllowlistErrors, ListAllowlistResponses, ListBlueprintCommitsData, ListBlueprintCommitsErrors, ListBlueprintCommitsResponses, ListBlueprintsData, ListBlueprintsErrors, ListBlueprintsResponses, ListBlueprintTracesData, ListBlueprintTracesErrors, ListBlueprintTracesResponses, ListExecutionRecordsData, ListExecutionRecordsErrors, ListExecutionRecordsResponses, ListFailedTracesData, ListFailedTracesErrors, ListFailedTracesResponses, ListGroupKvBusyFailuresData, ListGroupKvBusyFailuresErrors, ListGroupKvBusyFailuresResponses, ListGroupKvEntriesData, ListGroupKvEntriesErrors, ListGroupKvEntriesResponses, ListGroupKvMembersData, ListGroupKvMembersErrors, ListGroupKvMembersResponses, ListGroupLlmUpstreamQuotasData, ListGroupLlmUpstreamQuotasErrors, ListGroupLlmUpstreamQuotasResponses, ListGroupLlmUpstreamsData, ListGroupLlmUpstreamsErrors, ListGroupLlmUpstreamsResponses, ListGroupQuotasOutputBody, ListLlmUpstreamGroupQuotasData, ListLlmUpstreamGroupQuotasErrors, ListLlmUpstreamGroupQuotasResponses, ListLlmUpstreamsErrors, ListLlmUpstreamsOutputBody, ListLlmUpstreamsResponses, ListLlmUpstreamTemplatesErrors, ListLlmUpstreamTemplatesResponses, ListMyBotsErrors, ListMyBotsResponses, ListMyGroupsErrors, ListMyGroupsResponses, ListQuotaFailuresData, ListQuotaFailuresErrors, ListQuotaFailuresResponses, ListRecordExportsData, ListRecordExportsErrors, ListRecordExportsResponses, ListSessionsErrors, ListSessionsResponses, ListTemplatesOutputBody, ListUserBotsData, ListUserBotsErrors, ListUserBotsOutputBody, ListUserBotsResponses, LlmUpstreamDelegationBody, LlmUpstreamEffective, LlmUpstreamGroupQuota, LlmUpstreamLimits, LlmUpstreamPreset, LlmUpstreamQuota, LlmUpstreamRef, LlmUpstreamRetry, LlmUpstreamSettingsBody, LlmUpstreamSettingsBodyWritable, LlmUpstreamTemplate, LlmUpstreamTestResult, LoginRequestBody, LogoutErrors, LookupBudget, LookupBudgetOverride, MainBlueprintDisabledBody, MeBody, Media, MergeActor, MergeConflictError, MergeConflictItem, MergeHead, MergeRenamed, Message, Missing, MuteNode, MyBotChat, MyBotDetail, MyBotGroup, MyBotImpactOutputBody, MyBotItem, MyBotsBody, MyGroupItem, MyGroupsOutputBody, NumberedPageActionLogItem, NumberedPageExecutionRecordItem, NumberedPageGroupKvEntry, NumberedPageGroupKvMember, Origin, PageAdmissionRequestItem, PageAllowlistItem, PageBlueprintHistoryEntry, PageRootGroupItem, Person, PlatformLlmUpstream, PlatformLlmUpstreamDetail, PollBody, PollLoginRequestErrors, PollLoginRequestResponses, PreviewAccessModeData, PreviewAccessModeErrors, PreviewAccessModeOutputBody, PreviewAccessModeResponses, PreviewAllBlueprintGcErrors, PreviewAllBlueprintGcResponses, PreviewBlueprintGcData, PreviewBlueprintGcErrors, PreviewBlueprintGcResponses, PreviewRecordExportData, PreviewRecordExportErrors, PreviewRecordExportResponses, ProfileCache, ProfileCacheKind, ProfileCacheTtl, ProfileUse, ProgramIdentityBody, ProgramIdentityBodyWritable, ProgramIdentityInput, QuickConditionNode, QuotaFailureItem, QuotaFailureLlmUpstream, QuotaFailuresOutputBody, Read, RecordedAt, RecordExportBackend, RecordExportBody, RecordExportDelegationBody, RecordExportLimit, RecordExportListBody, RecordExportPreviewBody, RecordExportQueryBody, RecordExportQuota, RecordExportSettingsBody, RecordExportSettingsBodyWritable, RecordExportSettingsInputBody, RecordExportSubmitter, RecordExportWindow, RecordSinkNode, RefField, RefreshBody, RefreshGroupInfoData, RefreshGroupInfoErrors, RefreshGroupInfoResponses, RefType, RejectAdmissionRequestData, RejectAdmissionRequestErrors, RemoveAllowlistEntryData, RemoveAllowlistEntryErrors, ReportBlueprintPresenceData, ReportBlueprintPresenceErrors, ReportBlueprintPresenceInputBody, ReportBlueprintPresenceResponses, RestoreAdmissionRequestData, RestoreAdmissionRequestErrors, RestoreBlueprintCommitData, RestoreBlueprintCommitErrors, RestoreBlueprintCommitInputBody, RestoreBlueprintCommitResponses, RetentionCapped, RetentionOwn, RetentionPair, RetentionSettings, RetryMyBotData, RetryMyBotErrors, RootGroupItem, RootGroupKv, RootRef, RootServiceBot, RootUserBotItem, RunAllBlueprintGcErrors, RunAllBlueprintGcResponses, RunBlueprintDryRunData, RunBlueprintDryRunErrors, RunBlueprintDryRunResponses, RunBlueprintGcData, RunBlueprintGcErrors, RunBlueprintGcResponses, SendMessageNode, SentImage, ServiceBotBody, ServiceBotCandidate, ServiceBotCurrent, ServiceBotMainBot, ServiceBotOwner, SessionItem, SessionsOutputBody, SetAccessModeData, SetAccessModeErrors, SetAccessModeInputBody, SetAccessModeOutputBody, SetAccessModeResponses, SetBlueprintBypassData, SetBlueprintBypassErrors, SetBlueprintBypassResponses, SetBlueprintSettingsData, SetBlueprintSettingsErrors, SetBlueprintSettingsResponses, SetBotRegistrantData, SetBotRegistrantErrors, SetBotRegistrantInputBody, SetBotRegistrantResponses, SetBotSettingsData, SetBotSettingsErrors, SetBotSettingsResponses, SetGrantDefaultsData, SetGrantDefaultsErrors, SetGrantDefaultsResponses, SetGroupGrantsData, SetGroupGrantsErrors, SetGroupGrantsResponses, SetGroupKvLimitsData, SetGroupKvLimitsErrors, SetGroupKvLimitsResponses, SetGroupKvSettingsData, SetGroupKvSettingsErrors, SetGroupKvSettingsResponses, SetGroupLimitsData, SetGroupLimitsErrors, SetGroupLimitsInputBody, SetGroupLimitsResponses, SetGroupLookupBudgetData, SetGroupLookupBudgetErrors, SetGroupLookupBudgetResponses, SetGroupRetentionCapData, SetGroupRetentionCapErrors, SetGroupRetentionCapResponses, SetGroupRetentionData, SetGroupRetentionErrors, SetGroupRetentionResponses, SetGroupServiceBotData, SetGroupServiceBotErrors, SetGroupServiceBotResponses, SetGroupSettingsData, SetGroupSettingsErrors, SetGroupSettingsResponses, SetInstanceBotGrantData, SetInstanceBotGrantErrors, SetInstanceBotGrantInputBody, SetInstanceBotGrantResponses, SetLlmUpstreamDelegationData, SetLlmUpstreamDelegationErrors, SetLlmUpstreamDelegationResponses, SetLlmUpstreamGroupQuotaData, SetLlmUpstreamGroupQuotaErrors, SetLlmUpstreamGroupQuotaResponses, SetLlmUpstreamSettingsData, SetLlmUpstreamSettingsErrors, SetLlmUpstreamSettingsInputBody, SetLlmUpstreamSettingsResponses, SetLookupBudgetDefaultsData, SetLookupBudgetDefaultsErrors, SetLookupBudgetDefaultsResponses, SetMainBlueprintDisabledData, SetMainBlueprintDisabledErrors, SetMainBlueprintDisabledResponses, SetMyBotGrantData, SetMyBotGrantErrors, SetMyBotGrantInputBody, SetProfileCacheData, SetProfileCacheErrors, SetProfileCacheInputBody, SetProfileCacheResponses, SetRecordExportDelegationData, SetRecordExportDelegationErrors, SetRecordExportDelegationResponses, SetRecordExportSettingsData, SetRecordExportSettingsErrors, SetRecordExportSettingsResponses, SetRetentionSettingsData, SetRetentionSettingsErrors, SetRetentionSettingsResponses, SetServiceBotDelegationData, SetServiceBotDelegationErrors, SetServiceBotDelegationResponses, SetServiceBotInputBody, SetUserBotDisabledData, SetUserBotDisabledErrors, SetUserBotDisabledInputBody, SetUserBotDisabledResponses, Shape, Snapshot, StartNode, Step, StepError, StepInput, StepLabels, StepRecord, StopNode, Subject, Summary, SwitchEval, SwitchNode, TestGroupLlmUpstreamData, TestGroupLlmUpstreamErrors, TestGroupLlmUpstreamResponses, TestLlmUpstreamData, TestLlmUpstreamErrors, TestLlmUpstreamResponses, TestLlmUpstreamTemplateData, TestLlmUpstreamTemplateErrors, TestLlmUpstreamTemplateResponses, Trace, TraceBot, UnbindMyBotData, UnbindMyBotErrors, UnbindMyBotInputBody, UpdateBlueprintData, UpdateBlueprintErrors, UpdateBlueprintInputBody, UpdateBlueprintResponses, UpdateGroupLlmUpstreamData, UpdateGroupLlmUpstreamErrors, UpdateGroupLlmUpstreamInputBody, UpdateGroupLlmUpstreamResponses, UpdateLlmUpstreamData, UpdateLlmUpstreamErrors, UpdateLlmUpstreamInputBody, UpdateLlmUpstreamPresetData, UpdateLlmUpstreamPresetErrors, UpdateLlmUpstreamPresetResponses, UpdateLlmUpstreamResponses, UpdateLlmUpstreamTemplateData, UpdateLlmUpstreamTemplateErrors, UpdateLlmUpstreamTemplateResponses, UpdatePresetInputBody, UpdateTemplateInputBody, UsageBody, UsageGroup, UsageLlmUpstream, UsageLlmUpstreamRef, UsageRow, UserBotDisabledOutputBody, WorkspaceBlueprintBody, WorkspaceBody } from '../types.gen';
+import type { AccessModeBody, ActionFailureItem, ActionFailuresOutputBody, ActionLogItem, ActionLogTarget, ActionMention, ActionRecipient, ActionStep, ActionTarget, AddAllowlistEntryData, AddAllowlistEntryErrors, AddAllowlistEntryResponses, AddAllowlistInputBody, AddedBy, AddLabelsNode, AdmissionRequestItem, AllBlueprintGcPreview, AllBlueprintGcRun, AllowlistGroupRef, AllowlistItem, Answer, AnswerSummary, ApproveAdmissionRequestData, ApproveAdmissionRequestErrors, ApproveAdmissionRequestResponses, ApproveJoinRequestNode, Attempt, BanNode, BlueprintBypassBody, BlueprintCheck, BlueprintCommitDetail, BlueprintCommitDiff, BlueprintCommitRef, BlueprintCommitResult, BlueprintDiffItem, BlueprintEdgeDiff, BlueprintEditor, BlueprintEvent, BlueprintFieldChange, BlueprintFolderDiff, BlueprintFolderItem, BlueprintGcPreview, BlueprintGcRun, BlueprintGroupLlmUpstream, BlueprintHistoryEntry, BlueprintImportPreview, BlueprintIssues, BlueprintItem, BlueprintLimits, BlueprintList, BlueprintLlmUpstreamOptions, BlueprintNodeDiff, BlueprintNodeKind, BlueprintOptions, BlueprintPatched, BlueprintPlainInput, BlueprintPlatformLlmUpstream, BlueprintPort, BlueprintPresence, BlueprintPresetOption, BlueprintProblem, BlueprintQuickItem, BlueprintSettings, BlueprintSignature, BlueprintTrace, BlueprintTraceList, BlueprintTraceSummary, BlueprintTurnedOff, BlueprintVar, BotLeaderOutputBody, BotOwnerBody, BotRegistrantBody, BotSettingsBody, BotStatus, Bundle, BundleBlueprint, BundleFolder, BundleFragmentPart, BundleMain, BundleRefBody, Button, Call, CallBlueprintNode, CancelRecordExportData, CancelRecordExportErrors, Chat, CheckBlueprintSetData, CheckBlueprintSetErrors, CheckBlueprintSetResponses, ClearBlueprintTracesData, ClearBlueprintTracesErrors, ClearGroupKvData, ClearGroupKvErrors, ClearGroupKvInputBody, ClearGroupKvResponses, ClearGroupServiceBotData, ClearGroupServiceBotErrors, ClearGroupServiceBotResponses, ClearProfileCacheData, ClearProfileCacheErrors, ClearProfileCacheInputBody, CommitBlueprintsData, CommitBlueprintsErrors, CommitBlueprintsInputBody, CommitBlueprintsResponses, CommittedBlueprint, ConditionNode, ConditionStep, CreateGroupLlmUpstreamData, CreateGroupLlmUpstreamErrors, CreateGroupLlmUpstreamInputBody, CreateGroupLlmUpstreamResponses, CreateLlmUpstreamData, CreateLlmUpstreamErrors, CreateLlmUpstreamInputBody, CreateLlmUpstreamPresetData, CreateLlmUpstreamPresetErrors, CreateLlmUpstreamPresetResponses, CreateLlmUpstreamResponses, CreateLlmUpstreamTemplateData, CreateLlmUpstreamTemplateErrors, CreateLlmUpstreamTemplateResponses, CreateLoginRequestErrors, CreateLoginRequestResponses, CreatePresetInputBody, CreateRecordExportBody, CreateRecordExportData, CreateRecordExportErrors, CreateRecordExportResponses, CreateTemplateInputBody, DecisionImages, DecisionNode, DecisionStep, DeclineJoinRequestNode, DelegationBody, DeleteAllSessionsErrors, DeletedExecutionRecords, DeleteExecutionRecordsData, DeleteExecutionRecordsErrors, DeleteExecutionRecordsFilter, DeleteExecutionRecordsInputBody, DeleteExecutionRecordsResponses, DeleteGroupLlmUpstreamData, DeleteGroupLlmUpstreamErrors, DeleteGroupRetentionCapData, DeleteGroupRetentionCapErrors, DeleteGroupRetentionCapResponses, DeleteLlmUpstreamData, DeleteLlmUpstreamErrors, DeleteLlmUpstreamGroupQuotaData, DeleteLlmUpstreamGroupQuotaErrors, DeleteLlmUpstreamKeyData, DeleteLlmUpstreamKeyErrors, DeleteLlmUpstreamPresetData, DeleteLlmUpstreamPresetErrors, DeleteLlmUpstreamTemplateData, DeleteLlmUpstreamTemplateErrors, DeleteMessageNode, DeleteMyBotData, DeleteMyBotErrors, DeleteRecordExportData, DeleteRecordExportErrors, DeleteSessionData, DeleteSessionErrors, DiffBlueprintCommitData, DiffBlueprintCommitErrors, DiffBlueprintCommitResponses, DmAdminsNode, DownloadRecordExportData, DownloadRecordExportErrors, DownloadRecordExportResponses, DryRunButton, DryRunForm, DryRunInputBody, DryRunMessage, DryRunOutputBody, DryRunPerson, DryRunReply, DryRunReplyPerson, DryRunSample, Edge, EditGroupKvData, EditGroupKvErrors, EditGroupKvResponses, Enrichment, Entity, ErrorDetail, ErrorModel, EventSourceNode, ExecBot, ExecBotOwner, ExecutionRecordDetail, ExecutionRecordItem, ExecutionRecordRef, ExportBlueprintsData, ExportBlueprintsErrors, ExportBlueprintsInputBody, ExportBlueprintsResponses, ExprIssue, FailedSummary, FailedTracesItem, FailedTracesOutputBody, File, FindExecutionRecordByTraceData, FindExecutionRecordByTraceErrors, FindExecutionRecordByTraceResponses, Frame, FrameBlueprint, GetAccessModeErrors, GetAccessModeResponses, GetBlueprintCommitData, GetBlueprintCommitErrors, GetBlueprintCommitResponses, GetBlueprintOptionsData, GetBlueprintOptionsErrors, GetBlueprintOptionsResponses, GetBlueprintSettingsErrors, GetBlueprintSettingsResponses, GetBlueprintTraceData, GetBlueprintTraceErrors, GetBlueprintTraceResponses, GetBotLeaderErrors, GetBotLeaderResponses, GetBotRegistrantData, GetBotRegistrantErrors, GetBotRegistrantResponses, GetBotSettingsErrors, GetBotSettingsResponses, GetBotStatusErrors, GetBotStatusResponses, GetExecutionRecordData, GetExecutionRecordErrors, GetExecutionRecordResponses, GetGrantDefaultsErrors, GetGrantDefaultsResponses, GetGroupData, GetGroupErrors, GetGroupGrantsData, GetGroupGrantsErrors, GetGroupGrantsResponses, GetGroupImageData, GetGroupImageErrors, GetGroupImageResponses, GetGroupKvData, GetGroupKvEntryData, GetGroupKvEntryErrors, GetGroupKvEntryResponses, GetGroupKvErrors, GetGroupKvLimitsData, GetGroupKvLimitsErrors, GetGroupKvLimitsResponses, GetGroupKvResponses, GetGroupKvSettingsErrors, GetGroupKvSettingsResponses, GetGroupLookupBudgetData, GetGroupLookupBudgetErrors, GetGroupLookupBudgetResponses, GetGroupResponses, GetGroupRetentionData, GetGroupRetentionErrors, GetGroupRetentionResponses, GetGroupServiceBotData, GetGroupServiceBotErrors, GetGroupServiceBotResponses, GetGroupUsageData, GetGroupUsageErrors, GetGroupUsageResponses, GetInstanceBotGrantData, GetInstanceBotGrantErrors, GetInstanceBotGrantResponses, GetLlmUpstreamData, GetLlmUpstreamErrors, GetLlmUpstreamResponses, GetLlmUpstreamSettingsErrors, GetLlmUpstreamSettingsResponses, GetLookupBudgetDefaultsErrors, GetLookupBudgetDefaultsResponses, GetMeErrors, GetMeResponses, GetMyBotData, GetMyBotErrors, GetMyBotImpactData, GetMyBotImpactErrors, GetMyBotImpactResponses, GetMyBotResponses, GetProfileCacheErrors, GetProfileCacheResponses, GetRecordExportSettingsErrors, GetRecordExportSettingsResponses, GetRetentionSettingsErrors, GetRetentionSettingsResponses, GetRootUsageData, GetRootUsageErrors, GetRootUsageResponses, GrantExceptions, GrantSet, Graph, GraphInvalidError, GroupAdminItem, GroupBody, GroupGcResult, GroupGrants, GroupKvBusyFailure, GroupKvBusyFailuresOutputBody, GroupKvClearResponse, GroupKvEditBody, GroupKvEditResponse, GroupKvEntry, GroupKvEntryDetail, GroupKvLimits, GroupKvLimitsRequest, GroupKvLimitValue, GroupKvMember, GroupKvSettings, GroupKvStatus, GroupLimit, GroupLimitsBody, GroupLlmUpstream, GroupLlmUpstreamQuota, GroupLlmUpstreamQuotasOutputBody, GroupLlmUpstreamsBody, GroupLookupBudget, GroupPlatformLlmUpstream, GroupPreset, GroupQuota, GroupQuotaMeter, GroupRecordExports, GroupRetention, GroupServiceBotBody, GroupSettingsBody, GroupSettingsInputBody, GroupTemplate, GroupTemplateRef, ImageEntry, ImageStorage, ImportedBlueprintItem, Input, InputGot, InstanceBotGrantBody, InviteLink, Join, JoinRequest, KickNode, KvReadNode, KvResult, KvStep, KvWriteNode, ListActionFailuresData, ListActionFailuresErrors, ListActionFailuresResponses, ListActionLogsData, ListActionLogsErrors, ListActionLogsResponses, ListAdmissionRequestsData, ListAdmissionRequestsErrors, ListAdmissionRequestsResponses, ListAllGroupsData, ListAllGroupsErrors, ListAllGroupsResponses, ListAllowlistData, ListAllowlistErrors, ListAllowlistResponses, ListBlueprintCommitsData, ListBlueprintCommitsErrors, ListBlueprintCommitsResponses, ListBlueprintsData, ListBlueprintsErrors, ListBlueprintsResponses, ListBlueprintTracesData, ListBlueprintTracesErrors, ListBlueprintTracesResponses, ListExecutionRecordsData, ListExecutionRecordsErrors, ListExecutionRecordsResponses, ListFailedTracesData, ListFailedTracesErrors, ListFailedTracesResponses, ListGroupKvBusyFailuresData, ListGroupKvBusyFailuresErrors, ListGroupKvBusyFailuresResponses, ListGroupKvEntriesData, ListGroupKvEntriesErrors, ListGroupKvEntriesResponses, ListGroupKvMembersData, ListGroupKvMembersErrors, ListGroupKvMembersResponses, ListGroupLlmUpstreamQuotasData, ListGroupLlmUpstreamQuotasErrors, ListGroupLlmUpstreamQuotasResponses, ListGroupLlmUpstreamsData, ListGroupLlmUpstreamsErrors, ListGroupLlmUpstreamsResponses, ListGroupQuotasOutputBody, ListLlmUpstreamGroupQuotasData, ListLlmUpstreamGroupQuotasErrors, ListLlmUpstreamGroupQuotasResponses, ListLlmUpstreamsErrors, ListLlmUpstreamsOutputBody, ListLlmUpstreamsResponses, ListLlmUpstreamTemplatesErrors, ListLlmUpstreamTemplatesResponses, ListMyBotsErrors, ListMyBotsResponses, ListMyGroupsErrors, ListMyGroupsResponses, ListQuotaFailuresData, ListQuotaFailuresErrors, ListQuotaFailuresResponses, ListRecordExportsData, ListRecordExportsErrors, ListRecordExportsResponses, ListSessionsErrors, ListSessionsResponses, ListTemplatesOutputBody, ListUserBotsData, ListUserBotsErrors, ListUserBotsOutputBody, ListUserBotsResponses, LlmUpstreamDelegationBody, LlmUpstreamEffective, LlmUpstreamGroupQuota, LlmUpstreamLimits, LlmUpstreamPreset, LlmUpstreamQuota, LlmUpstreamRef, LlmUpstreamRetry, LlmUpstreamSettingsBody, LlmUpstreamSettingsBodyWritable, LlmUpstreamTemplate, LlmUpstreamTestResult, LoginRequestBody, LogoutErrors, LookupBudget, LookupBudgetOverride, MainBlueprintDisabledBody, MeBody, Media, MergeActor, MergeConflictError, MergeConflictItem, MergeHead, MergeRenamed, Message, Missing, MuteNode, MyBotChat, MyBotDetail, MyBotGroup, MyBotImpactOutputBody, MyBotItem, MyBotsBody, MyGroupItem, MyGroupsOutputBody, NumberedPageActionLogItem, NumberedPageExecutionRecordItem, NumberedPageGroupKvEntry, NumberedPageGroupKvMember, Origin, PageAdmissionRequestItem, PageAllowlistItem, PageBlueprintHistoryEntry, PageRootGroupItem, Person, PlatformLlmUpstream, PlatformLlmUpstreamDetail, PollBody, PollLoginRequestErrors, PollLoginRequestResponses, PreviewAccessModeData, PreviewAccessModeErrors, PreviewAccessModeOutputBody, PreviewAccessModeResponses, PreviewAllBlueprintGcErrors, PreviewAllBlueprintGcResponses, PreviewBlueprintGcData, PreviewBlueprintGcErrors, PreviewBlueprintGcResponses, PreviewBlueprintImportData, PreviewBlueprintImportErrors, PreviewBlueprintImportInputBody, PreviewBlueprintImportResponses, PreviewRecordExportData, PreviewRecordExportErrors, PreviewRecordExportResponses, ProfileCache, ProfileCacheKind, ProfileCacheTtl, ProfileUse, ProgramIdentityBody, ProgramIdentityBodyWritable, ProgramIdentityInput, QuickConditionNode, QuotaFailureItem, QuotaFailureLlmUpstream, QuotaFailuresOutputBody, Read, RecordedAt, RecordExportBackend, RecordExportBody, RecordExportDelegationBody, RecordExportLimit, RecordExportListBody, RecordExportPreviewBody, RecordExportQueryBody, RecordExportQuota, RecordExportSettingsBody, RecordExportSettingsBodyWritable, RecordExportSettingsInputBody, RecordExportSubmitter, RecordExportWindow, RecordSinkNode, RefField, RefreshBody, RefreshGroupInfoData, RefreshGroupInfoErrors, RefreshGroupInfoResponses, RefType, RejectAdmissionRequestData, RejectAdmissionRequestErrors, RemoveAllowlistEntryData, RemoveAllowlistEntryErrors, ReportBlueprintPresenceData, ReportBlueprintPresenceErrors, ReportBlueprintPresenceInputBody, ReportBlueprintPresenceResponses, RestoreAdmissionRequestData, RestoreAdmissionRequestErrors, RestoreBlueprintCommitData, RestoreBlueprintCommitErrors, RestoreBlueprintCommitInputBody, RestoreBlueprintCommitResponses, RetentionCapped, RetentionOwn, RetentionPair, RetentionSettings, RetryMyBotData, RetryMyBotErrors, RootGroupItem, RootGroupKv, RootRef, RootServiceBot, RootUserBotItem, RunAllBlueprintGcErrors, RunAllBlueprintGcResponses, RunBlueprintDryRunData, RunBlueprintDryRunErrors, RunBlueprintDryRunResponses, RunBlueprintGcData, RunBlueprintGcErrors, RunBlueprintGcResponses, SendMessageNode, SentImage, ServiceBotBody, ServiceBotCandidate, ServiceBotCurrent, ServiceBotMainBot, ServiceBotOwner, SessionItem, SessionsOutputBody, SetAccessModeData, SetAccessModeErrors, SetAccessModeInputBody, SetAccessModeOutputBody, SetAccessModeResponses, SetBlueprintBypassData, SetBlueprintBypassErrors, SetBlueprintBypassResponses, SetBlueprintSettingsData, SetBlueprintSettingsErrors, SetBlueprintSettingsResponses, SetBotRegistrantData, SetBotRegistrantErrors, SetBotRegistrantInputBody, SetBotRegistrantResponses, SetBotSettingsData, SetBotSettingsErrors, SetBotSettingsResponses, SetGrantDefaultsData, SetGrantDefaultsErrors, SetGrantDefaultsResponses, SetGroupGrantsData, SetGroupGrantsErrors, SetGroupGrantsResponses, SetGroupKvLimitsData, SetGroupKvLimitsErrors, SetGroupKvLimitsResponses, SetGroupKvSettingsData, SetGroupKvSettingsErrors, SetGroupKvSettingsResponses, SetGroupLimitsData, SetGroupLimitsErrors, SetGroupLimitsInputBody, SetGroupLimitsResponses, SetGroupLookupBudgetData, SetGroupLookupBudgetErrors, SetGroupLookupBudgetResponses, SetGroupRetentionCapData, SetGroupRetentionCapErrors, SetGroupRetentionCapResponses, SetGroupRetentionData, SetGroupRetentionErrors, SetGroupRetentionResponses, SetGroupServiceBotData, SetGroupServiceBotErrors, SetGroupServiceBotResponses, SetGroupSettingsData, SetGroupSettingsErrors, SetGroupSettingsResponses, SetInstanceBotGrantData, SetInstanceBotGrantErrors, SetInstanceBotGrantInputBody, SetInstanceBotGrantResponses, SetLlmUpstreamDelegationData, SetLlmUpstreamDelegationErrors, SetLlmUpstreamDelegationResponses, SetLlmUpstreamGroupQuotaData, SetLlmUpstreamGroupQuotaErrors, SetLlmUpstreamGroupQuotaResponses, SetLlmUpstreamSettingsData, SetLlmUpstreamSettingsErrors, SetLlmUpstreamSettingsInputBody, SetLlmUpstreamSettingsResponses, SetLookupBudgetDefaultsData, SetLookupBudgetDefaultsErrors, SetLookupBudgetDefaultsResponses, SetMainBlueprintDisabledData, SetMainBlueprintDisabledErrors, SetMainBlueprintDisabledResponses, SetMyBotGrantData, SetMyBotGrantErrors, SetMyBotGrantInputBody, SetProfileCacheData, SetProfileCacheErrors, SetProfileCacheInputBody, SetProfileCacheResponses, SetRecordExportDelegationData, SetRecordExportDelegationErrors, SetRecordExportDelegationResponses, SetRecordExportSettingsData, SetRecordExportSettingsErrors, SetRecordExportSettingsResponses, SetRetentionSettingsData, SetRetentionSettingsErrors, SetRetentionSettingsResponses, SetServiceBotDelegationData, SetServiceBotDelegationErrors, SetServiceBotDelegationResponses, SetServiceBotInputBody, SetUserBotDisabledData, SetUserBotDisabledErrors, SetUserBotDisabledInputBody, SetUserBotDisabledResponses, Shape, Snapshot, StartNode, Step, StepError, StepInput, StepLabels, StepRecord, StopNode, Subject, Summary, SwitchEval, SwitchNode, TestGroupLlmUpstreamData, TestGroupLlmUpstreamErrors, TestGroupLlmUpstreamResponses, TestLlmUpstreamData, TestLlmUpstreamErrors, TestLlmUpstreamResponses, TestLlmUpstreamTemplateData, TestLlmUpstreamTemplateErrors, TestLlmUpstreamTemplateResponses, Trace, TraceBot, UnbindMyBotData, UnbindMyBotErrors, UnbindMyBotInputBody, UpdateBlueprintData, UpdateBlueprintErrors, UpdateBlueprintInputBody, UpdateBlueprintResponses, UpdateGroupLlmUpstreamData, UpdateGroupLlmUpstreamErrors, UpdateGroupLlmUpstreamInputBody, UpdateGroupLlmUpstreamResponses, UpdateLlmUpstreamData, UpdateLlmUpstreamErrors, UpdateLlmUpstreamInputBody, UpdateLlmUpstreamPresetData, UpdateLlmUpstreamPresetErrors, UpdateLlmUpstreamPresetResponses, UpdateLlmUpstreamResponses, UpdateLlmUpstreamTemplateData, UpdateLlmUpstreamTemplateErrors, UpdateLlmUpstreamTemplateResponses, UpdatePresetInputBody, UpdateTemplateInputBody, UsageBody, UsageGroup, UsageLlmUpstream, UsageLlmUpstreamRef, UsageRow, UserBotDisabledOutputBody, WorkspaceBlueprintBody, WorkspaceBody } from '../types.gen';
 
 export type Options = {
     faker?: Faker;
@@ -612,6 +612,22 @@ export const fakeBotStatus = (options?: Options): BotStatus => {
     };
 };
 
+export const fakeBundleFolder = (options?: Options): BundleFolder => {
+    const f = options?.faker ?? faker;
+    return {
+        key: f.string.sample(),
+        name: f.string.sample()
+    };
+};
+
+export const fakeBundleRefBody = (options?: Options): BundleRefBody => {
+    const f = options?.faker ?? faker;
+    return {
+        id: f.string.uuid(),
+        key: f.string.alpha({ length: { min: 0, max: 64 } })
+    };
+};
+
 export const fakeButton = (options?: Options): Button => {
     const f = options?.faker ?? faker;
     return {
@@ -1087,6 +1103,21 @@ export const fakeExecutionRecordRef = (options?: Options): ExecutionRecordRef =>
     };
 };
 
+export const fakeExportBlueprintsInputBody = (options?: Options): ExportBlueprintsInputBody => {
+    const f = options?.faker ?? faker;
+    return {
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { blueprints: f.datatype.boolean() ? f.helpers.multiple(() => f.string.sample(), { count: { min: 0, max: 1001 } }) : null },
+        commit: f.number.int(),
+        kind: f.helpers.arrayElement([
+            'subs',
+            'fragment',
+            'group'
+        ]),
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { kv_prefix: f.string.alpha({ length: { min: 0, max: 64 } }) },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { nodes: f.datatype.boolean() ? f.helpers.multiple(() => f.string.sample(), { count: { min: 0, max: 50 } }) : null }
+    };
+};
+
 export const fakeExprIssue = (options?: Options): ExprIssue => {
     const f = options?.faker ?? faker;
     return {
@@ -1534,6 +1565,24 @@ export const fakeImageStorage = (options?: Options): ImageStorage => {
         actual: f.helpers.arrayElement(['metadata', 'stored']),
         downgraded: f.datatype.boolean(),
         wanted: f.helpers.arrayElement(['metadata', 'stored'])
+    };
+};
+
+export const fakeImportedBlueprintItem = (options?: Options): ImportedBlueprintItem => {
+    const f = options?.faker ?? faker;
+    return {
+        bundle_key: f.string.sample(),
+        id: f.number.int(),
+        key: f.string.sample(),
+        name: f.string.sample()
+    };
+};
+
+export const fakeBlueprintImportPreview = (options?: Options): BlueprintImportPreview => {
+    const f = options?.faker ?? faker;
+    return {
+        imported: f.datatype.boolean() ? f.helpers.multiple(() => fakeImportedBlueprintItem(options)) : null,
+        kv_collisions: f.datatype.boolean() ? f.helpers.multiple(() => f.string.sample()) : null
     };
 };
 
@@ -2241,6 +2290,16 @@ export const fakePreviewAccessModeOutputBody = (options?: Options): PreviewAcces
     return {
         added_to_allowlist: f.number.int(),
         instance_bot_groups: f.number.int()
+    };
+};
+
+export const fakePreviewBlueprintImportInputBody = (options?: Options): PreviewBlueprintImportInputBody => {
+    const f = options?.faker ?? faker;
+    return {
+        bundle_id: f.string.alpha({ length: { min: 0, max: 64 } }),
+        keys: f.datatype.boolean() ? f.helpers.multiple(() => f.string.sample(), { count: { min: 0, max: 1001 } }) : null,
+        kv_keys: f.datatype.boolean() ? f.helpers.multiple(() => f.string.sample(), { count: { min: 0, max: 2000 } }) : null,
+        kv_templates: f.datatype.boolean() ? f.helpers.multiple(() => f.string.sample(), { count: { min: 0, max: 2000 } }) : null
     };
 };
 
@@ -3672,6 +3731,53 @@ export const fakeGraph = (options?: Options): Graph => {
     };
 };
 
+export const fakeBundleBlueprint = (options?: Options): BundleBlueprint => {
+    const f = options?.faker ?? faker;
+    return {
+        description: f.lorem.sentence(),
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { folder: f.string.sample() },
+        graph: fakeGraph(options),
+        key: f.string.sample(),
+        name: f.string.sample()
+    };
+};
+
+export const fakeBundleFragmentPart = (options?: Options): BundleFragmentPart => {
+    const f = options?.faker ?? faker;
+    return {
+        event: f.datatype.boolean() ? f.string.sample() : null,
+        graph: fakeGraph(options)
+    };
+};
+
+export const fakeBundleMain = (options?: Options): BundleMain => {
+    const f = options?.faker ?? faker;
+    return {
+        description: f.lorem.sentence(),
+        graph: fakeGraph(options),
+        name: f.string.sample()
+    };
+};
+
+export const fakeBundle = (options?: Options): Bundle => {
+    const f = options?.faker ?? faker;
+    return {
+        blueprints: f.datatype.boolean() ? f.helpers.multiple(() => fakeBundleBlueprint(options)) : null,
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { folders: f.datatype.boolean() ? f.helpers.multiple(() => fakeBundleFolder(options)) : null },
+        format: f.string.sample(),
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { fragment: fakeBundleFragmentPart(options) },
+        id: f.string.uuid(),
+        kind: f.helpers.arrayElement([
+            'subs',
+            'fragment',
+            'group'
+        ]),
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { kv_prefix: f.string.sample() },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { main: fakeBundleMain(options) },
+        version: f.number.int()
+    };
+};
+
 export const fakeCommittedBlueprint = (options?: Options): CommittedBlueprint => {
     const f = options?.faker ?? faker;
     return {
@@ -3824,6 +3930,7 @@ export const fakeUserBotDisabledOutputBody = (options?: Options): UserBotDisable
 export const fakeWorkspaceBlueprintBody = (options?: Options): WorkspaceBlueprintBody => {
     const f = options?.faker ?? faker;
     return {
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { bundle: fakeBundleRefBody(options) },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { description: f.lorem.sentence() },
         folder: f.datatype.boolean() ? f.string.sample() : null,
         graph: fakeGraph(options),
@@ -4376,6 +4483,32 @@ export const fakeRestoreBlueprintCommitResponse500 = (options?: Options): Restor
 
 export const fakeRestoreBlueprintCommitResponse503 = (options?: Options): RestoreBlueprintCommitErrors[503] => fakeErrorModel(options);
 
+export const fakeExportBlueprintsRequest = (options?: Options): Omit<ExportBlueprintsData, 'url'> => {
+    const f = options?.faker ?? faker;
+    return {
+        body: fakeExportBlueprintsInputBody(options),
+        path: {
+            group_id: f.number.int()
+        }
+    };
+};
+
+export const fakeExportBlueprintsResponse200 = (options?: Options): ExportBlueprintsResponses[200] => fakeBundle(options);
+
+export const fakeExportBlueprintsResponse400 = (options?: Options): ExportBlueprintsErrors[400] => fakeErrorModel(options);
+
+export const fakeExportBlueprintsResponse401 = (options?: Options): ExportBlueprintsErrors[401] => fakeErrorModel(options);
+
+export const fakeExportBlueprintsResponse403 = (options?: Options): ExportBlueprintsErrors[403] => fakeErrorModel(options);
+
+export const fakeExportBlueprintsResponse404 = (options?: Options): ExportBlueprintsErrors[404] => fakeErrorModel(options);
+
+export const fakeExportBlueprintsResponse422 = (options?: Options): ExportBlueprintsErrors[422] => fakeErrorModel(options);
+
+export const fakeExportBlueprintsResponse500 = (options?: Options): ExportBlueprintsErrors[500] => fakeErrorModel(options);
+
+export const fakeExportBlueprintsResponse503 = (options?: Options): ExportBlueprintsErrors[503] => fakeErrorModel(options);
+
 export const fakePreviewBlueprintGcRequest = (options?: Options): Omit<PreviewBlueprintGcData, 'url'> => {
     const f = options?.faker ?? faker;
     return {
@@ -4429,6 +4562,32 @@ export const fakeRunBlueprintGcResponse422 = (options?: Options): RunBlueprintGc
 export const fakeRunBlueprintGcResponse500 = (options?: Options): RunBlueprintGcErrors[500] => fakeErrorModel(options);
 
 export const fakeRunBlueprintGcResponse503 = (options?: Options): RunBlueprintGcErrors[503] => fakeErrorModel(options);
+
+export const fakePreviewBlueprintImportRequest = (options?: Options): Omit<PreviewBlueprintImportData, 'url'> => {
+    const f = options?.faker ?? faker;
+    return {
+        body: fakePreviewBlueprintImportInputBody(options),
+        path: {
+            group_id: f.number.int()
+        }
+    };
+};
+
+export const fakePreviewBlueprintImportResponse200 = (options?: Options): PreviewBlueprintImportResponses[200] => fakeBlueprintImportPreview(options);
+
+export const fakePreviewBlueprintImportResponse400 = (options?: Options): PreviewBlueprintImportErrors[400] => fakeErrorModel(options);
+
+export const fakePreviewBlueprintImportResponse401 = (options?: Options): PreviewBlueprintImportErrors[401] => fakeErrorModel(options);
+
+export const fakePreviewBlueprintImportResponse403 = (options?: Options): PreviewBlueprintImportErrors[403] => fakeErrorModel(options);
+
+export const fakePreviewBlueprintImportResponse404 = (options?: Options): PreviewBlueprintImportErrors[404] => fakeErrorModel(options);
+
+export const fakePreviewBlueprintImportResponse422 = (options?: Options): PreviewBlueprintImportErrors[422] => fakeErrorModel(options);
+
+export const fakePreviewBlueprintImportResponse500 = (options?: Options): PreviewBlueprintImportErrors[500] => fakeErrorModel(options);
+
+export const fakePreviewBlueprintImportResponse503 = (options?: Options): PreviewBlueprintImportErrors[503] => fakeErrorModel(options);
 
 export const fakeGetBlueprintOptionsRequest = (options?: Options): Omit<GetBlueprintOptionsData, 'url'> => {
     const f = options?.faker ?? faker;

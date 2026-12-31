@@ -23,6 +23,8 @@ import { conflictPlaceholders } from '../testing/conflict'
 import NodeShell from '../blueprint/nodes/NodeShell.vue'
 import { canvasHostKey, canvasKey, type CanvasHost } from '../blueprint/context'
 import { inject, provide } from 'vue'
+import type { Bundle } from '../api/gen/types.gen'
+import { abandonImport, activeImport, importBundle } from '../blueprint/import/session'
 
 const api = vi.hoisted(() => ({
   listBlueprints: vi.fn(),
@@ -36,6 +38,8 @@ const api = vi.hoisted(() => ({
   getBlueprintTrace: vi.fn(),
   runBlueprintDryRun: vi.fn(),
   setMainBlueprintDisabled: vi.fn(),
+  previewBlueprintImport: vi.fn(),
+  exportBlueprints: vi.fn(),
 }))
 const toast = vi.hoisted(() => ({ success: vi.fn(), warning: vi.fn(), info: vi.fn() }))
 const canvasApi = vi.hoisted(() => ({ keepVisible: vi.fn() }))
@@ -3356,6 +3360,276 @@ describe('BlueprintEditorPage', () => {
       expect(toast.warning.mock.calls).toEqual([[t('blueprintConflict.mergedLeft', { name: 'Bob', n: 1 })]])
       expect(wrapper.get('[data-testid="conflict-summary"]').text()).toBe(t('blueprintConflict.left', { n: 1 }))
       expect(useWorkspaceStore().base).toBe(32)
+    })
+  })
+  // ---- T146 / T147（US8）：导入模式、导出入口 ----
+  describe('importing and exporting bundles (US8)', () => {
+    const ID = 'Q6RZ3WJ7KDN2XYMBTAHLVFPSGE'
+    // 片段：n1（快捷判断 c1）→ n2（打标签 l1）；n1 的「否」和 n2 的出口空着
+    const FRAG: Bundle = {
+      format: 'madoumaki.blueprints',
+      version: 2,
+      id: ID,
+      kind: 'fragment',
+      blueprints: [],
+      fragment: {
+        event: 'message',
+        graph: {
+          schema: 4,
+          nodes: [
+            { id: 'n1', kind: 'condition', name: '有链接', ref: 'c1', pos: [100, 40], config: { expr: 'true' } },
+            { id: 'n2', kind: 'add_labels', name: '标广告', ref: 'l1', pos: [340, 80], config: { labels: ['ad'] } },
+          ],
+          edges: [{ from: 'n1', port: 'yes', to: 'n2' }],
+        },
+      },
+    }
+    // 带一个 jev 协议的决策节点：引用名 d1 和主蓝图的 k1 撞了
+    const FRAG_DECISION: Bundle = {
+      ...FRAG,
+      fragment: { event: 'message', graph: { schema: 4, nodes: [{ id: 'n3', kind: 'decision', name: '再判断', ref: 'd1', pos: [0, 0], config: { questions: [], protocol: 'jev' } }], edges: [] } },
+    }
+
+    // 节点 ID 用 Math.random 抽：每个字符连抽 6 次拼成一个 ID
+    function drawIds(chars: string[]) {
+      const queue = chars.flatMap((c) => Array.from({ length: 6 }, () => ('abcdefghijklmnopqrstuvwxyz0123456789'.indexOf(c) + 0.5) / 36))
+      return vi.spyOn(Math, 'random').mockImplementation(() => {
+        const r = queue.shift()
+        if (r === undefined) throw new Error('random drawn more often than expected')
+        return r
+      })
+    }
+
+    const HandleStub = defineComponent({ name: 'Handle', setup: () => () => h('i') })
+    const PlaceCanvas = defineComponent({
+      props: {
+        nodes: { type: Array as PropType<CanvasNode[]>, required: true },
+        readonly: Boolean,
+        placing: { type: String as PropType<string | null>, default: null },
+      },
+      emits: ['select'],
+      setup(props, { expose }) {
+        expose(canvasApi)
+        const host: CanvasHost = inject(canvasHostKey)!
+        provide(canvasKey, { ...host, ports: () => ({ inputs: [], outputs: [] }), isValidConnection: () => false, dragState: () => null, link: () => undefined, readonly: () => true, walk: () => null })
+        return () => h('div', { 'data-testid': 'canvas' }, props.nodes.map((n) => h(NodeShell, { id: n.id, kind: n.type, name: n.data.name })))
+      },
+    })
+
+    async function mountEditor(actions: string[], path = '/groups/12/blueprints') {
+      const router = createRouter({
+        history: createMemoryHistory(),
+        routes: [
+          { path: '/groups/:groupId/blueprints', component: BlueprintEditorPage },
+          { path: '/groups/:groupId/blueprints/:blueprintId', component: BlueprintEditorPage },
+        ],
+      })
+      await router.push(path)
+      const wrapper = mount(defineComponent({ setup: () => () => h(RouterView) }), {
+        global: {
+          plugins: [i18n, router],
+          stubs: { BlueprintCanvas: PlaceCanvas, Handle: HandleStub, TraceView: TraceStub, ExprInput: ExprStub, DryRunDialog: DryDialogStub, DryRunDrawer: DryDrawerStub, NModal: ModalStub, Modal: ModalStub, NDrawer: Show, Drawer: Show, NDrawerContent: Pass, DrawerContent: Pass },
+          provide: { [groupKey as symbol]: { group: ref(group(actions)), setGroup: vi.fn(), reload: vi.fn() } },
+        },
+      })
+      await flushPromises()
+      return { wrapper, router }
+    }
+    type Mounted = Awaited<ReturnType<typeof mountEditor>>['wrapper']
+
+    const has = (w: Mounted, id: string) => w.find(`[data-testid="${id}"]`).exists()
+    const canvas = (w: Mounted) => w.getComponent(PlaceCanvas)
+    const mainIds = () => (useWorkspaceStore().view.main.graph.nodes ?? []).map((n) => n.id)
+
+    async function startImport(bundle: Bundle = FRAG) {
+      const r = importBundle(useWorkspaceStore(), bundle, { folder: { kind: 'none' } })
+      expect('result' in r && r.result.placing).toBe(true)
+      await flushPromises()
+    }
+
+    async function place(w: Mounted, at: { x: number; y: number }, ids = ['p', 'q']) {
+      const random = drawIds(ids)
+      canvas(w).vm.$emit('place', at)
+      await flushPromises()
+      random.mockRestore()
+    }
+
+    async function select(w: Mounted, ids: string[]) {
+      canvas(w).vm.$emit('update:nodes', canvas(w).props('nodes').map((n) => ({ ...n, selected: ids.includes(n.id) })))
+      await flushPromises()
+    }
+
+    beforeEach(() => {
+      api.previewBlueprintImport.mockResolvedValue(res({ kv_collisions: [], imported: [] }))
+      api.exportBlueprints.mockResolvedValue(res({ ...FRAG }))
+    })
+
+    afterEach(() => {
+      abandonImport()
+    })
+
+    describe('toolbar', () => {
+      it('offers import and whole group export to a manager', async () => {
+        const { wrapper } = await mountEditor(MANAGE)
+        expect([has(wrapper, 'open-import'), wrapper.get('[data-testid="open-export-group"]').attributes('disabled')]).toEqual([true, undefined])
+      })
+
+      it('offers no import read-only, but still the whole group export', async () => {
+        const { wrapper } = await mountEditor([])
+        expect([has(wrapper, 'open-import'), has(wrapper, 'open-export-group')]).toEqual([false, true])
+        await wrapper.get('[data-testid="open-export-group"]').trigger('click')
+        await flushPromises()
+        expect(wrapper.get('[data-testid="export-bundle-what"]').text()).toBe(t('blueprintExport.what.group', { n: 1, folders: 0 }))
+        await wrapper.get('#export-bundle-form').trigger('submit')
+        await flushPromises()
+        expect(api.exportBlueprints.mock.calls[0][0]).toEqual({ path: { group_id: 12 }, body: { commit: 31, kind: 'group' } })
+      })
+
+      it('cannot export a group that never committed', async () => {
+        api.listBlueprints.mockResolvedValue(res(list({ head: undefined, blueprints: [{ ...list().blueprints![0], id: 0, version: 0 }] })))
+        const { wrapper } = await mountEditor(MANAGE)
+        expect(wrapper.get('[data-testid="open-export-group"]').attributes('disabled')).toBe('')
+      })
+    })
+
+    describe('exporting the selected nodes', () => {
+      it('offers it on the main blueprint for the selected nodes, the event source left out', async () => {
+        const { wrapper } = await mountEditor(MANAGE)
+        await select(wrapper, ['message', 'k1', 'r1'])
+        await wrapper.get('[data-testid="export-picked"]').trigger('click')
+        await flushPromises()
+        expect(wrapper.get('[data-testid="export-bundle-what"]').text()).toBe(t('blueprintExport.what.fragment', { n: 2 }))
+        await wrapper.get('#export-bundle-form').trigger('submit')
+        await flushPromises()
+        expect(api.exportBlueprints.mock.calls[0][0]).toEqual({ path: { group_id: 12 }, body: { commit: 31, kind: 'fragment', nodes: ['k1', 'r1'] } })
+      })
+
+      it('offers it for a single selected node too', async () => {
+        const { wrapper } = await mountEditor(MANAGE)
+        expect(has(wrapper, 'export-picked')).toBe(false)
+        await select(wrapper, ['k1'])
+        expect(has(wrapper, 'export-picked')).toBe(true)
+      })
+
+      it('does not offer it for the event source alone', async () => {
+        const { wrapper } = await mountEditor(MANAGE)
+        await select(wrapper, ['message'])
+        expect(has(wrapper, 'export-picked')).toBe(false)
+      })
+
+      it('does not offer it on a sub blueprint', async () => {
+        const { wrapper } = await mountEditor(MANAGE, '/groups/12/blueprints/k3f9a2')
+        await select(wrapper, ['s1'])
+        expect(has(wrapper, 'export-picked')).toBe(false)
+      })
+
+      it('offers it read-only too', async () => {
+        const { wrapper } = await mountEditor([])
+        await select(wrapper, ['k1'])
+        expect(has(wrapper, 'export-picked')).toBe(true)
+      })
+    })
+
+    describe('import mode', () => {
+      it('places the fragment where the blank canvas is clicked, marking the entries and exits', async () => {
+        const { wrapper } = await mountEditor(MANAGE)
+        expect(canvas(wrapper).props('placing')).toBeNull()
+        await startImport()
+        expect(canvas(wrapper).props('placing')).toBe(t('blueprintImport.placeHint', { n: 2 }))
+        await place(wrapper, { x: 600.4, y: 299.6 })
+        expect(mainIds()).toEqual(['message', 'k1', 'r1', 'pppppp', 'qqqqqq'])
+        expect((useWorkspaceStore().view.main.graph.nodes ?? []).slice(3).map((n) => n.pos)).toEqual([[600, 300], [840, 340]])
+        expect(canvas(wrapper).props('placing')).toBeNull()
+        expect(wrapper.get('[data-testid="placed-notice"] span').text()).toBe(t('blueprintImport.placed', { n: 2, entries: 1, exits: 2 }))
+        expect(wrapper.findAll('[data-testid^="node-entry-"], [data-testid^="node-exit-"]').map((e) => [e.attributes('data-testid'), e.text()])).toEqual([
+          ['node-entry-pppppp', t('blueprintImport.entry')],
+          ['node-exit-pppppp', t('blueprintImport.exit', { ports: t('blueprintTerms.port.no') })],
+          ['node-exit-qqqqqq', t('blueprintImport.exit', { ports: t('blueprintTerms.port.out') })],
+        ])
+        expect(activeImport(12)).toBeNull()
+      })
+
+      it('takes the notice and the marks away when closed', async () => {
+        const { wrapper } = await mountEditor(MANAGE)
+        await startImport()
+        await place(wrapper, { x: 0, y: 0 })
+        await wrapper.get('[data-testid="placed-close"]').trigger('click')
+        expect([has(wrapper, 'placed-notice'), wrapper.findAll('[data-testid^="node-entry-"], [data-testid^="node-exit-"]').length]).toEqual([false, 0])
+      })
+
+      it('gives the import up from the canvas, leaving the main blueprint alone', async () => {
+        const { wrapper } = await mountEditor(MANAGE)
+        await startImport()
+        canvas(wrapper).vm.$emit('cancelPlace')
+        await flushPromises()
+        expect([canvas(wrapper).props('placing'), activeImport(12), mainIds()]).toEqual([null, null, ['message', 'k1', 'r1']])
+      })
+
+      it('asks for the LLM upstreams of placed decision nodes, picking none, and writes the picked one when done', async () => {
+        const { wrapper } = await mountEditor(MANAGE)
+        await startImport(FRAG_DECISION)
+        await place(wrapper, { x: 0, y: 0 }, ['p'])
+        const select = wrapper.get('[data-testid="placed-upstreams"] [data-testid="import-upstream-main-pppppp-select"]')
+        expect((select.element as HTMLSelectElement).value).toBe('')
+        await select.setValue('platform:3')
+        await wrapper.get('[data-testid="placed-upstreams-done"]').trigger('click')
+        await flushPromises()
+        const node = useWorkspaceStore().view.main.graph.nodes?.find((n) => n.id === 'pppppp')
+        expect([node?.ref, (node?.config as { llm_upstream?: unknown }).llm_upstream]).toEqual(['d2', { kind: 'platform', id: 3 }])
+        expect(has(wrapper, 'placed-upstreams')).toBe(false)
+      })
+
+      it('leaves the LLM upstreams empty when skipped', async () => {
+        const { wrapper } = await mountEditor(MANAGE)
+        await startImport(FRAG_DECISION)
+        await place(wrapper, { x: 0, y: 0 }, ['p'])
+        await wrapper.get('[data-testid="import-upstream-main-pppppp-select"]').setValue('platform:3')
+        await wrapper.get('[data-testid="placed-upstreams-skip"]').trigger('click')
+        await flushPromises()
+        const node = useWorkspaceStore().view.main.graph.nodes?.find((n) => n.id === 'pppppp')
+        expect([(node?.config as { llm_upstream?: unknown }).llm_upstream, has(wrapper, 'placed-upstreams')]).toEqual([undefined, false])
+      })
+
+      it('says the fragment goes on the main blueprint while on a sub blueprint, and goes there', async () => {
+        const { wrapper, router } = await mountEditor(MANAGE, '/groups/12/blueprints/k3f9a2')
+        await startImport()
+        expect(wrapper.get('[data-testid="placing-elsewhere"] span').text()).toBe(t('blueprintImport.placeOnMain'))
+        expect(canvas(wrapper).props('placing')).toBeNull()
+        await wrapper.get('[data-testid="placing-go-main"]').trigger('click')
+        await flushPromises()
+        expect(router.currentRoute.value.fullPath).toBe('/groups/12/blueprints')
+        expect([has(wrapper, 'placing-elsewhere'), canvas(wrapper).props('placing')]).toEqual([false, t('blueprintImport.placeHint', { n: 2 })])
+      })
+
+      it('gives the import up from a sub blueprint', async () => {
+        const { wrapper } = await mountEditor(MANAGE, '/groups/12/blueprints/k3f9a2')
+        await startImport()
+        await wrapper.get('[data-testid="placing-abandon"]').trigger('click')
+        await flushPromises()
+        expect([has(wrapper, 'placing-elsewhere'), activeImport(12)]).toEqual([false, null])
+      })
+
+      it('shows no import mode to a read-only user', async () => {
+        const { wrapper } = await mountEditor([])
+        await startImport()
+        expect([canvas(wrapper).props('placing'), has(wrapper, 'placing-elsewhere')]).toEqual([null, false])
+      })
+
+      it('goes to the main blueprint after importing a fragment from a sub blueprint', async () => {
+        const { wrapper, router } = await mountEditor(MANAGE, '/groups/12/blueprints/k3f9a2')
+        await wrapper.get('[data-testid="open-import"]').trigger('click')
+        await flushPromises()
+        const input = wrapper.get('[data-testid="import-file"]')
+        Object.defineProperty(input.element, 'files', { value: [new File([JSON.stringify(FRAG)], 'frag.madoumaki.json', { type: 'application/json' })], configurable: true })
+        await input.trigger('change')
+        await vi.waitFor(() => {
+          expect(wrapper.find('[data-testid="import-submit"]').exists()).toBe(true)
+        })
+        await wrapper.get('[data-testid="import-submit"]').trigger('click')
+        await flushPromises()
+        expect(router.currentRoute.value.fullPath).toBe('/groups/12/blueprints')
+        expect(canvas(wrapper).props('placing')).toBe(t('blueprintImport.placeHint', { n: 2 }))
+      })
     })
   })
 })

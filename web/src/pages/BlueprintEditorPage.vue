@@ -69,6 +69,10 @@ import StartInspector from '../blueprint/inspector/StartInspector.vue'
 import CallInspector from '../blueprint/inspector/CallInspector.vue'
 import { folderGroups, nextName, startEvent, subList, type CallConfig, type StartConfig } from '../blueprint/sub'
 import { eventVars } from '../blueprint/expr/complete'
+import ImportDialog from '../blueprint/import/ImportDialog.vue'
+import UpstreamPicker from '../blueprint/import/UpstreamPicker.vue'
+import { abandonImport, activeImport, placeFragment, type ImportResult, type UpstreamNeed } from '../blueprint/import/session'
+import ExportDialog, { type ExportKind } from '../blueprint/export/ExportDialog.vue'
 import '../blueprint/editor.css'
 
 type Notice = { tone: 'tone-red' | 'tone-warning' | 'tone-good'; text: string; issues?: string }
@@ -312,6 +316,7 @@ provide(canvasHostKey, {
   portIssues: (id: string, port: string) => (errorMap.value.nodes.get(id) ?? []).filter((i: Issue) => i.path === `ports/${port}`),
   upstreamName: (r: { kind?: string; id?: number } | undefined) => (r?.kind ? upstreamNames.value.get(`${r.kind}:${r.id}`) ?? null : null),
   inSub: () => !isMain.value,
+  placedMark: (id: string) => placedMarks.value.get(id) ?? null,
   conflictCount: (id: string) => ws.pendingConflicts.filter((c) => c.blueprint === key.value && c.node === id && !c.port).length,
 })
 
@@ -745,6 +750,61 @@ function deleteEdge(id: string) {
 }
 
 const picked = computed(() => nodes.value.filter((n) => n.selected && deletable(n.id)))
+// 导出片段：主蓝图上框选的节点，消息源不算（片段从执行线接进去）
+const exportPicked = computed(() => (isMain.value ? nodes.value.filter((n) => n.selected && n.type !== 'event_source').map((n) => n.id) : []))
+
+const importOpen = ref(false)
+const exportOpen = ref(false)
+const exportKind = ref<ExportKind>('group')
+const exportNodes = ref<string[]>([])
+
+function openExport(kind: ExportKind) {
+  exportKind.value = kind
+  exportNodes.value = kind === 'fragment' ? exportPicked.value : []
+  exportOpen.value = true
+}
+
+// 导入模式：带片段的 bundle 写完子蓝图后，等用户在主蓝图画布上点一下
+const pendingImport = computed(() => (canManage.value ? activeImport(groupId.value) : null))
+const placing = computed(() => (pendingImport.value && isMain.value && !readonly.value ? t('blueprintImport.placeHint', { n: pendingImport.value.graph.nodes?.length ?? 0 }) : null))
+const placedMarks = ref<Map<string, { entry: boolean; exits: string[] }>>(new Map())
+const placedNote = ref<string | null>(null)
+const upstreamNeeds = ref<UpstreamNeed[]>([])
+const upstreamOpen = ref(false)
+const upstreamPicker = ref<InstanceType<typeof UpstreamPicker> | null>(null)
+
+function onImported(r: ImportResult) {
+  message.success(t('blueprintImport.done', { n: Object.keys(r.keys).length - r.replaced.length, replaced: r.replaced.length }))
+  if (r.placing && !isMain.value) openBlueprint(MAIN_KEY)
+}
+
+function onPlace(at: { x: number; y: number }) {
+  const placed = placeFragment(ws, [Math.round(at.x), Math.round(at.y)])
+  if (!placed) return
+  const marks = new Map<string, { entry: boolean; exits: string[] }>()
+  for (const id of placed.entries) marks.set(id, { entry: true, exits: [] })
+  for (const x of placed.exits) {
+    const m = marks.get(x.node) ?? { entry: false, exits: [] }
+    m.exits.push(x.port)
+    marks.set(x.node, m)
+  }
+  placedMarks.value = marks
+  placedNote.value = t('blueprintImport.placed', { n: placed.nodes.length, entries: placed.entries.length, exits: placed.exits.length })
+  if (placed.needsUpstream.length) {
+    upstreamNeeds.value = placed.needsUpstream
+    upstreamOpen.value = true
+  }
+}
+
+function closePlaced() {
+  placedMarks.value = new Map()
+  placedNote.value = null
+}
+
+function applyUpstreams() {
+  upstreamPicker.value?.apply()
+  upstreamOpen.value = false
+}
 
 function deletePicked() {
   if (readonly.value) return
@@ -1624,6 +1684,31 @@ watch([groupId, userId], () => void load(), { immediate: true })
               </NButton>
             </template>
             <NButton
+              v-if="canManage && ws.status === 'ready'"
+              size="small"
+              class="rg-subtle"
+              data-testid="open-import"
+              @click="importOpen = true"
+            >
+              <AppIcon
+                name="upload"
+                :size="14"
+              />{{ t('blueprintImport.open') }}
+            </NButton>
+            <NButton
+              size="small"
+              class="rg-subtle"
+              :disabled="ws.base === null"
+              :title="ws.base === null ? t('blueprintExport.never') : t('blueprintExport.title.group')"
+              data-testid="open-export-group"
+              @click="openExport('group')"
+            >
+              <AppIcon
+                name="download"
+                :size="14"
+              />{{ t('blueprintExport.openGroup') }}
+            </NButton>
+            <NButton
               v-if="canManage"
               size="small"
               type="primary"
@@ -1667,6 +1752,57 @@ watch([groupId, userId], () => void load(), { immediate: true })
           :aria-label="t('common.close')"
           data-testid="notice-close"
           @click="notice = null"
+        >
+          <AppIcon
+            name="cross"
+            :size="13"
+          />
+        </button>
+      </div>
+
+      <div
+        v-if="pendingImport && !isMain"
+        class="rg-notice tone-warning"
+        role="status"
+        data-testid="placing-elsewhere"
+      >
+        <AppIcon
+          name="branch"
+          :size="16"
+        /><span>{{ t('blueprintImport.placeOnMain') }}</span>
+        <NButton
+          size="tiny"
+          class="rg-subtle"
+          data-testid="placing-go-main"
+          @click="openBlueprint(MAIN_KEY)"
+        >
+          {{ t('blueprintImport.goMain') }}
+        </NButton>
+        <NButton
+          size="tiny"
+          class="rg-subtle"
+          data-testid="placing-abandon"
+          @click="abandonImport()"
+        >
+          {{ t('blueprintImport.placeCancel') }}
+        </NButton>
+      </div>
+      <div
+        v-if="placedNote && isMain"
+        class="rg-notice tone-good"
+        role="status"
+        data-testid="placed-notice"
+      >
+        <AppIcon
+          name="check"
+          :size="16"
+        /><span>{{ placedNote }}</span>
+        <button
+          type="button"
+          class="bp-notice-close"
+          :aria-label="t('common.close')"
+          data-testid="placed-close"
+          @click="closePlaced"
         >
           <AppIcon
             name="cross"
@@ -1829,20 +1965,37 @@ watch([groupId, userId], () => void load(), { immediate: true })
             :label="title"
             :highlight="highlighted"
             :cover="canvasCover"
+            :placing="placing"
+            @place="onPlace"
+            @cancel-place="abandonImport()"
             @connect="onConnect"
             @drag-end="history.seal()"
             @select="(s) => (selection = s)"
             @drop-kind="onDropKind"
           />
           <div
-            v-if="picked.length > 1 && !readonly"
+            v-if="(picked.length > 1 && !readonly) || exportPicked.length"
             class="bp-multi"
             role="toolbar"
             :aria-label="t('blueprintEditor.edit.picked', { n: picked.length })"
             data-testid="multi-bar"
           >
-            <span>{{ t('blueprintEditor.edit.picked', { n: picked.length }) }}</span>
+            <span>{{ t('blueprintEditor.edit.picked', { n: Math.max(picked.length, exportPicked.length) }) }}</span>
             <NButton
+              v-if="exportPicked.length"
+              size="tiny"
+              class="rg-subtle"
+              :disabled="ws.base === null"
+              data-testid="export-picked"
+              @click="openExport('fragment')"
+            >
+              <AppIcon
+                name="download"
+                :size="12"
+              />{{ t('blueprintExport.openFragment') }}
+            </NButton>
+            <NButton
+              v-if="picked.length > 1 && !readonly"
               size="tiny"
               class="rg-danger"
               data-testid="delete-picked"
@@ -2812,6 +2965,47 @@ watch([groupId, userId], () => void load(), { immediate: true })
           /><span>{{ settingError }}</span>
         </div>
       </SettingsDrawer>
+
+      <ImportDialog
+        v-if="canManage"
+        v-model:show="importOpen"
+        @imported="onImported"
+      />
+      <ExportDialog
+        v-model:show="exportOpen"
+        :kind="exportKind"
+        :nodes="exportNodes"
+        :commitable="canManage"
+        @commit="openCommit"
+      />
+      <DialogShell
+        v-if="canManage"
+        v-model:show="upstreamOpen"
+        :title="t('blueprintImport.upstream.title')"
+        width="min(520px, calc(100vw - 30px))"
+        testid="placed-upstreams"
+      >
+        <UpstreamPicker
+          ref="upstreamPicker"
+          :needs="upstreamNeeds"
+        />
+        <template #footer>
+          <NButton
+            class="rg-subtle"
+            data-testid="placed-upstreams-skip"
+            @click="upstreamOpen = false"
+          >
+            {{ t('blueprintImport.upstream.skip') }}
+          </NButton>
+          <NButton
+            type="primary"
+            data-testid="placed-upstreams-done"
+            @click="applyUpstreams"
+          >
+            {{ t('blueprintImport.upstream.done') }}
+          </NButton>
+        </template>
+      </DialogShell>
 
       <CommitDialog
         v-if="canManage"

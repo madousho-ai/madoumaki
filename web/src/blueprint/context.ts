@@ -80,6 +80,8 @@ export interface CanvasHost {
   upstreamName: (ref: { kind?: string; id?: number } | undefined) => string | null
   // 合到一半时这个节点上还没处理的冲突
   conflictCount?: (nodeId: string) => number
+  // 刚放下的片段：哪些节点是入口、哪些执行输出空着（出口），接线时看
+  placedMark?: (nodeId: string) => { entry: boolean; exits: string[] } | null
   // 没接线的执行输出：主蓝图里到此为止，子蓝图里回到主蓝图
   inSub?: () => boolean
 }

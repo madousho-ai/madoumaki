@@ -24,6 +24,7 @@ import * as fx from './fixtures'
 import * as hist from './history'
 import * as tr from './traces'
 import { mergeDemo, mergeDemoOf } from './merge'
+import { exportBundle } from './export'
 import { graphScope } from './scope'
 import { STATIC } from './static'
 
@@ -108,6 +109,20 @@ function refusal(body: WorkspaceBody): Response | null {
   }
   if (errors.length) return HttpResponse.json({ title: 'Unprocessable Entity', status: 422, errors }, { status: 422, headers: { 'X-Madoumaki-Reason': 'invalid_input' } })
   return null
+}
+
+// 提交新建的子蓝图记下它来自哪个 bundle（已有的蓝图、主蓝图不记），导入预览靠它认出「以前导入过」
+const bundleRefs = new Map<number, Map<string, { id: string; key: string }>>()
+const bundleRefsOf = (groupId: number) => bundleRefs.get(groupId) ?? bundleRefs.set(groupId, new Map()).get(groupId) ?? new Map<string, { id: string; key: string }>()
+
+function kvCollisions(keys: readonly string[], templates: readonly string[]): string[] {
+  const names = fx.kvEntries('', 1, 100_000).items.map((e) => e.name)
+  const hit = keys.filter((k) => names.includes(k))
+  for (const t of templates) {
+    const lead = t.split('{{')[0]
+    if (lead && names.some((n) => n.startsWith(lead))) hit.push(t)
+  }
+  return [...new Set(hit)]
 }
 
 // 每个群只演示一次：Bob 的提交写进历史后，用户在它上面再提交就是普通的快进
@@ -540,6 +555,36 @@ function handlerParts() {
       const editors = groupId === fx.GROUP_ID ? fx.presenceEditors(Date.now()).filter((e) => e.tab !== body.tab) : []
       return HttpResponse.json({ editors, ...(head ? { head: head.ref } : {}) })
     }),
+    pick.exportBlueprints(async ({ params, request }) => {
+      const groupId = id(params, 'group_id')
+      if (!fx.MY_GROUPS.some((g) => g.id === groupId)) return problem(404, 'Not Found')
+      const body = await request.json()
+      const c = chain(groupId).find((x) => x.ref.id === body.commit)
+      if (!c) return problem(404, 'Not Found')
+      const r = exportBundle(c, body, {
+        protocolOf,
+        nodeEvents: (g) => checkGraph(g, true, new Map()).node_events ?? {},
+        newId: () => crypto.randomUUID().replaceAll('-', ''),
+      })
+      if ('bundle' in r) return HttpResponse.json(r.bundle)
+      return HttpResponse.json({ title: 'Unprocessable Entity', status: r.status, errors: r.errors }, { status: r.status, headers: r.reason ? { 'X-Madoumaki-Reason': r.reason } : undefined })
+    }),
+    pick.previewBlueprintImport(async ({ params, request }) => {
+      const groupId = id(params, 'group_id')
+      if (!manages(groupId)) return problem(404, 'Not Found')
+      const body = await request.json()
+      if (body.bundle_id.length > 64) return HttpResponse.json({ title: 'Unprocessable Entity', status: 422, errors: [{ location: 'body.bundle_id', message: 'expected length <= 64' }] }, { status: 422 })
+      const keys = body.keys ?? []
+      const refs = bundleRefsOf(groupId)
+      const imported = (headOf(groupId)?.blueprints ?? [])
+        .flatMap((b) => {
+          const r = refs.get(b.key)
+          return r?.id === body.bundle_id && (!keys.length || keys.includes(r.key)) ? [{ bundle_key: r.key, id: b.id, key: b.key, name: b.name }] : []
+        })
+        .sort((a, b) => (a.bundle_key < b.bundle_key ? -1 : a.bundle_key > b.bundle_key ? 1 : 0))
+      const kv_collisions = groupId === fx.KV_HIDDEN_GROUP_ID ? [] : kvCollisions(body.kv_keys ?? [], body.kv_templates ?? [])
+      return HttpResponse.json({ kv_collisions, imported })
+    }),
     pick.setMainBlueprintDisabled(async ({ params, request }) => {
       const groupId = id(params, 'group_id')
       if (!manages(groupId)) return problem(404, 'Not Found')
@@ -702,6 +747,7 @@ function handlerParts() {
         restored_from: null,
       }
       chain(groupId).push(commit)
+      for (const [k, b] of Object.entries(body.blueprints)) if (b.bundle && k !== 'main' && !before.has(k)) bundleRefsOf(groupId).set(k, b.bundle)
       const kept = new Set((set.get('main')?.graph.nodes ?? []).map((n) => n.id))
       bypassesOf(groupId).forEach((n, _, all) => {
         if (!kept.has(n)) all.delete(n)

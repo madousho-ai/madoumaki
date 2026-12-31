@@ -102,9 +102,9 @@ function conflictDemo(head: fx.MockCommit, main: CommittedBlueprint, body: Works
     blueprints: {
       ...Object.fromEntries(Object.entries(body.blueprints).filter(([k]) => k !== 'main' && !blueprints.some((b) => b.key === k))),
       main: { name: main.name, folder: main.folder, graph: mine },
-      [fx.UNCALLED_SUB_KEY]: { ...asBody(welcome), name: '新人欢迎词' },
-      [fx.BROKEN_SUB_KEY]: asBody(broken),
-      kmine01: { name: '复读检测(2)', folder: null, graph: clone(SUB_GRAPH) },
+      [fx.UNCALLED_SUB_KEY]: { ...asBody(welcome), name: '新人欢迎词', description: '' },
+      [fx.BROKEN_SUB_KEY]: { ...asBody(broken), description: '' },
+      kmine01: { name: '复读检测(2)', folder: null, graph: clone(SUB_GRAPH), description: '复读的另一种查法', bundle: { id: 'demo-bundle-repeat', key: 'krpt001' } },
     },
     deleted: [],
     folders: Object.fromEntries(folders.map((f) => [f.key, f.key === f1.key ? '反广告' : f.name])),

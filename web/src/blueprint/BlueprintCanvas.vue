@@ -39,12 +39,16 @@ const props = defineProps<{
   label?: string
   highlight?: string | null
   cover?: () => number
+  // 导入模式：点一下画布把片段放在那里
+  placing?: string | null
 }>()
 const emit = defineEmits<{
   connect: [conn: Connection]
   select: [sel: { node: string | null; edge: string | null }]
   dropKind: [kind: NodeKind, position: { x: number; y: number }]
   dragEnd: []
+  place: [position: { x: number; y: number }]
+  cancelPlace: []
 }>()
 const MIN_ZOOM = 0.28
 const edgeTypes = { default: markRaw(ExecEdge) }
@@ -270,6 +274,12 @@ function validate(c: ConnectionLike) {
   return problem(c) === null
 }
 
+function onPaneClick(e: MouseEvent) {
+  const vf = instance.value
+  if (!props.placing || !vf) return
+  emit('place', vf.screenToFlowPosition({ x: e.clientX, y: e.clientY }))
+}
+
 function onInit(vf: VueFlowInstance) {
   instance.value = vf
   void vf.fitView(FIT).then(() => (zoom.value = vf.getViewport().zoom))
@@ -438,6 +448,7 @@ defineExpose({ fit, reveal, keepVisible, centerPosition })
   <div
     ref="root"
     class="bp-canvas"
+    :class="{ placing: !!placing }"
     :style="{ '--bp-unreachable-label': JSON.stringify(t('blueprintEditor.unreachable')) }"
     :aria-label="t('blueprintEditor.canvas')"
     role="region"
@@ -471,6 +482,7 @@ defineExpose({ fit, reveal, keepVisible, centerPosition })
       @connect-end="onConnectEnd"
       @node-drag-stop="emit('dragEnd')"
       @selection-change="onSelection"
+      @pane-click="onPaneClick"
       @edge-mouse-enter="onEdgeHover"
       @edge-mouse-move="onEdgeHover"
       @edge-mouse-leave="edgeHint = null"
@@ -485,6 +497,25 @@ defineExpose({ fit, reveal, keepVisible, centerPosition })
       />
       <ConnectionWatch @change="onConnection" />
     </VueFlow>
+    <div
+      v-if="placing"
+      class="bp-placing"
+      role="status"
+      data-testid="placing-bar"
+    >
+      <AppIcon
+        name="branch"
+        :size="13"
+      /><span>{{ placing }}</span>
+      <button
+        type="button"
+        class="bp-placing-cancel"
+        data-testid="placing-cancel"
+        @click="emit('cancelPlace')"
+      >
+        {{ t('blueprintImport.placeCancel') }}
+      </button>
+    </div>
     <div
       v-if="marqueeStyle"
       class="bp-marquee"
@@ -743,6 +774,60 @@ defineExpose({ fit, reveal, keepVisible, centerPosition })
 .bp-canvas :deep(.bp-edge.selected .vue-flow__edge-path) {
   stroke-width: 3;
   filter: drop-shadow(0 0 3px color-mix(in srgb, var(--ink) 40%, transparent));
+}
+/* 导入模式：画布上整片变成「放在这里」的靶子，金色虚线框加十字光标 */
+.bp-canvas.placing {
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.bp-canvas.placing :deep(.vue-flow__pane) {
+  cursor: crosshair;
+}
+.bp-placing {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 24px);
+  padding: 6px 8px 6px 12px;
+  border: 1px dashed var(--accent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  box-shadow: var(--node-shadow);
+  color: var(--ink);
+  font-size: 12px;
+  transform: translateX(-50%);
+  animation: bp-placing-in 0.22s ease-out;
+}
+.bp-placing > .icon {
+  flex: none;
+  color: var(--accent);
+}
+.bp-placing-cancel {
+  flex: none;
+  padding: 2px 9px;
+  border: 1px solid var(--edge);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--soft);
+  font: inherit;
+  cursor: pointer;
+}
+.bp-placing-cancel:hover {
+  color: var(--ink);
+}
+@keyframes bp-placing-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -6px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bp-placing {
+    animation: none;
+  }
 }
 .bp-marquee {
   position: absolute;

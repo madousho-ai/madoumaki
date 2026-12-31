@@ -2,7 +2,7 @@
 
 import { http, type HttpHandler, HttpResponse, type HttpResponseResolver, type RequestHandlerOptions as RequestHandlerOptions2 } from 'msw';
 
-import type { AddAllowlistEntryData, AddAllowlistEntryResponses, ApproveAdmissionRequestResponses, CancelRecordExportResponses, CheckBlueprintSetData, CheckBlueprintSetResponses, ClearBlueprintTracesResponses, ClearGroupKvData, ClearGroupKvResponses, ClearGroupServiceBotResponses, ClearProfileCacheData, ClearProfileCacheResponses, ClientOptions, CommitBlueprintsData, CommitBlueprintsResponses, CreateGroupLlmUpstreamData, CreateGroupLlmUpstreamResponses, CreateLlmUpstreamData, CreateLlmUpstreamPresetData, CreateLlmUpstreamPresetResponses, CreateLlmUpstreamResponses, CreateLlmUpstreamTemplateData, CreateLlmUpstreamTemplateResponses, CreateLoginRequestResponses, CreateRecordExportData, CreateRecordExportResponses, DeleteAllSessionsResponses, DeleteExecutionRecordsData, DeleteExecutionRecordsResponses, DeleteGroupLlmUpstreamResponses, DeleteGroupRetentionCapResponses, DeleteLlmUpstreamGroupQuotaResponses, DeleteLlmUpstreamKeyResponses, DeleteLlmUpstreamPresetResponses, DeleteLlmUpstreamResponses, DeleteLlmUpstreamTemplateResponses, DeleteMyBotResponses, DeleteRecordExportResponses, DeleteSessionResponses, DiffBlueprintCommitResponses, DownloadRecordExportResponses, EditGroupKvData, EditGroupKvResponses, FindExecutionRecordByTraceResponses, GetAccessModeResponses, GetBlueprintCommitResponses, GetBlueprintOptionsResponses, GetBlueprintSettingsResponses, GetBlueprintTraceResponses, GetBotLeaderResponses, GetBotRegistrantResponses, GetBotSettingsResponses, GetBotStatusResponses, GetExecutionRecordResponses, GetGrantDefaultsResponses, GetGroupGrantsResponses, GetGroupImageResponses, GetGroupKvEntryResponses, GetGroupKvLimitsResponses, GetGroupKvResponses, GetGroupKvSettingsResponses, GetGroupLookupBudgetResponses, GetGroupResponses, GetGroupRetentionResponses, GetGroupServiceBotResponses, GetGroupUsageResponses, GetInstanceBotGrantResponses, GetLlmUpstreamResponses, GetLlmUpstreamSettingsResponses, GetLookupBudgetDefaultsResponses, GetMeResponses, GetMyBotImpactResponses, GetMyBotResponses, GetProfileCacheResponses, GetRecordExportSettingsResponses, GetRetentionSettingsResponses, GetRootUsageResponses, ListActionFailuresResponses, ListActionLogsResponses, ListAdmissionRequestsResponses, ListAllGroupsResponses, ListAllowlistResponses, ListBlueprintCommitsResponses, ListBlueprintsResponses, ListBlueprintTracesResponses, ListExecutionRecordsResponses, ListFailedTracesResponses, ListGroupKvBusyFailuresResponses, ListGroupKvEntriesResponses, ListGroupKvMembersResponses, ListGroupLlmUpstreamQuotasResponses, ListGroupLlmUpstreamsResponses, ListLlmUpstreamGroupQuotasResponses, ListLlmUpstreamsResponses, ListLlmUpstreamTemplatesResponses, ListMyBotsResponses, ListMyGroupsResponses, ListQuotaFailuresResponses, ListRecordExportsResponses, ListSessionsResponses, ListUserBotsResponses, LogoutResponses, PollLoginRequestResponses, PreviewAccessModeResponses, PreviewAllBlueprintGcResponses, PreviewBlueprintGcResponses, PreviewRecordExportData, PreviewRecordExportResponses, RefreshGroupInfoResponses, RejectAdmissionRequestResponses, RemoveAllowlistEntryResponses, ReportBlueprintPresenceData, ReportBlueprintPresenceResponses, RestoreAdmissionRequestResponses, RestoreBlueprintCommitData, RestoreBlueprintCommitResponses, RetryMyBotResponses, RunAllBlueprintGcResponses, RunBlueprintDryRunData, RunBlueprintDryRunResponses, RunBlueprintGcResponses, SetAccessModeData, SetAccessModeResponses, SetBlueprintBypassData, SetBlueprintBypassResponses, SetBlueprintSettingsData, SetBlueprintSettingsResponses, SetBotRegistrantData, SetBotRegistrantResponses, SetBotSettingsData, SetBotSettingsResponses, SetGrantDefaultsData, SetGrantDefaultsResponses, SetGroupGrantsData, SetGroupGrantsResponses, SetGroupKvLimitsData, SetGroupKvLimitsResponses, SetGroupKvSettingsData, SetGroupKvSettingsResponses, SetGroupLimitsData, SetGroupLimitsResponses, SetGroupLookupBudgetData, SetGroupLookupBudgetResponses, SetGroupRetentionCapData, SetGroupRetentionCapResponses, SetGroupRetentionData, SetGroupRetentionResponses, SetGroupServiceBotData, SetGroupServiceBotResponses, SetGroupSettingsData, SetGroupSettingsResponses, SetInstanceBotGrantData, SetInstanceBotGrantResponses, SetLlmUpstreamDelegationData, SetLlmUpstreamDelegationResponses, SetLlmUpstreamGroupQuotaData, SetLlmUpstreamGroupQuotaResponses, SetLlmUpstreamSettingsData, SetLlmUpstreamSettingsResponses, SetLookupBudgetDefaultsData, SetLookupBudgetDefaultsResponses, SetMainBlueprintDisabledData, SetMainBlueprintDisabledResponses, SetMyBotGrantData, SetMyBotGrantResponses, SetProfileCacheData, SetProfileCacheResponses, SetRecordExportDelegationData, SetRecordExportDelegationResponses, SetRecordExportSettingsData, SetRecordExportSettingsResponses, SetRetentionSettingsData, SetRetentionSettingsResponses, SetServiceBotDelegationData, SetServiceBotDelegationResponses, SetUserBotDisabledData, SetUserBotDisabledResponses, TestGroupLlmUpstreamResponses, TestLlmUpstreamResponses, TestLlmUpstreamTemplateResponses, UnbindMyBotData, UnbindMyBotResponses, UpdateBlueprintData, UpdateBlueprintResponses, UpdateGroupLlmUpstreamData, UpdateGroupLlmUpstreamResponses, UpdateLlmUpstreamData, UpdateLlmUpstreamPresetData, UpdateLlmUpstreamPresetResponses, UpdateLlmUpstreamResponses, UpdateLlmUpstreamTemplateData, UpdateLlmUpstreamTemplateResponses } from './types.gen';
+import type { AddAllowlistEntryData, AddAllowlistEntryResponses, ApproveAdmissionRequestResponses, CancelRecordExportResponses, CheckBlueprintSetData, CheckBlueprintSetResponses, ClearBlueprintTracesResponses, ClearGroupKvData, ClearGroupKvResponses, ClearGroupServiceBotResponses, ClearProfileCacheData, ClearProfileCacheResponses, ClientOptions, CommitBlueprintsData, CommitBlueprintsResponses, CreateGroupLlmUpstreamData, CreateGroupLlmUpstreamResponses, CreateLlmUpstreamData, CreateLlmUpstreamPresetData, CreateLlmUpstreamPresetResponses, CreateLlmUpstreamResponses, CreateLlmUpstreamTemplateData, CreateLlmUpstreamTemplateResponses, CreateLoginRequestResponses, CreateRecordExportData, CreateRecordExportResponses, DeleteAllSessionsResponses, DeleteExecutionRecordsData, DeleteExecutionRecordsResponses, DeleteGroupLlmUpstreamResponses, DeleteGroupRetentionCapResponses, DeleteLlmUpstreamGroupQuotaResponses, DeleteLlmUpstreamKeyResponses, DeleteLlmUpstreamPresetResponses, DeleteLlmUpstreamResponses, DeleteLlmUpstreamTemplateResponses, DeleteMyBotResponses, DeleteRecordExportResponses, DeleteSessionResponses, DiffBlueprintCommitResponses, DownloadRecordExportResponses, EditGroupKvData, EditGroupKvResponses, ExportBlueprintsData, ExportBlueprintsResponses, FindExecutionRecordByTraceResponses, GetAccessModeResponses, GetBlueprintCommitResponses, GetBlueprintOptionsResponses, GetBlueprintSettingsResponses, GetBlueprintTraceResponses, GetBotLeaderResponses, GetBotRegistrantResponses, GetBotSettingsResponses, GetBotStatusResponses, GetExecutionRecordResponses, GetGrantDefaultsResponses, GetGroupGrantsResponses, GetGroupImageResponses, GetGroupKvEntryResponses, GetGroupKvLimitsResponses, GetGroupKvResponses, GetGroupKvSettingsResponses, GetGroupLookupBudgetResponses, GetGroupResponses, GetGroupRetentionResponses, GetGroupServiceBotResponses, GetGroupUsageResponses, GetInstanceBotGrantResponses, GetLlmUpstreamResponses, GetLlmUpstreamSettingsResponses, GetLookupBudgetDefaultsResponses, GetMeResponses, GetMyBotImpactResponses, GetMyBotResponses, GetProfileCacheResponses, GetRecordExportSettingsResponses, GetRetentionSettingsResponses, GetRootUsageResponses, ListActionFailuresResponses, ListActionLogsResponses, ListAdmissionRequestsResponses, ListAllGroupsResponses, ListAllowlistResponses, ListBlueprintCommitsResponses, ListBlueprintsResponses, ListBlueprintTracesResponses, ListExecutionRecordsResponses, ListFailedTracesResponses, ListGroupKvBusyFailuresResponses, ListGroupKvEntriesResponses, ListGroupKvMembersResponses, ListGroupLlmUpstreamQuotasResponses, ListGroupLlmUpstreamsResponses, ListLlmUpstreamGroupQuotasResponses, ListLlmUpstreamsResponses, ListLlmUpstreamTemplatesResponses, ListMyBotsResponses, ListMyGroupsResponses, ListQuotaFailuresResponses, ListRecordExportsResponses, ListSessionsResponses, ListUserBotsResponses, LogoutResponses, PollLoginRequestResponses, PreviewAccessModeResponses, PreviewAllBlueprintGcResponses, PreviewBlueprintGcResponses, PreviewBlueprintImportData, PreviewBlueprintImportResponses, PreviewRecordExportData, PreviewRecordExportResponses, RefreshGroupInfoResponses, RejectAdmissionRequestResponses, RemoveAllowlistEntryResponses, ReportBlueprintPresenceData, ReportBlueprintPresenceResponses, RestoreAdmissionRequestResponses, RestoreBlueprintCommitData, RestoreBlueprintCommitResponses, RetryMyBotResponses, RunAllBlueprintGcResponses, RunBlueprintDryRunData, RunBlueprintDryRunResponses, RunBlueprintGcResponses, SetAccessModeData, SetAccessModeResponses, SetBlueprintBypassData, SetBlueprintBypassResponses, SetBlueprintSettingsData, SetBlueprintSettingsResponses, SetBotRegistrantData, SetBotRegistrantResponses, SetBotSettingsData, SetBotSettingsResponses, SetGrantDefaultsData, SetGrantDefaultsResponses, SetGroupGrantsData, SetGroupGrantsResponses, SetGroupKvLimitsData, SetGroupKvLimitsResponses, SetGroupKvSettingsData, SetGroupKvSettingsResponses, SetGroupLimitsData, SetGroupLimitsResponses, SetGroupLookupBudgetData, SetGroupLookupBudgetResponses, SetGroupRetentionCapData, SetGroupRetentionCapResponses, SetGroupRetentionData, SetGroupRetentionResponses, SetGroupServiceBotData, SetGroupServiceBotResponses, SetGroupSettingsData, SetGroupSettingsResponses, SetInstanceBotGrantData, SetInstanceBotGrantResponses, SetLlmUpstreamDelegationData, SetLlmUpstreamDelegationResponses, SetLlmUpstreamGroupQuotaData, SetLlmUpstreamGroupQuotaResponses, SetLlmUpstreamSettingsData, SetLlmUpstreamSettingsResponses, SetLookupBudgetDefaultsData, SetLookupBudgetDefaultsResponses, SetMainBlueprintDisabledData, SetMainBlueprintDisabledResponses, SetMyBotGrantData, SetMyBotGrantResponses, SetProfileCacheData, SetProfileCacheResponses, SetRecordExportDelegationData, SetRecordExportDelegationResponses, SetRecordExportSettingsData, SetRecordExportSettingsResponses, SetRetentionSettingsData, SetRetentionSettingsResponses, SetServiceBotDelegationData, SetServiceBotDelegationResponses, SetUserBotDisabledData, SetUserBotDisabledResponses, TestGroupLlmUpstreamResponses, TestLlmUpstreamResponses, TestLlmUpstreamTemplateResponses, UnbindMyBotData, UnbindMyBotResponses, UpdateBlueprintData, UpdateBlueprintResponses, UpdateGroupLlmUpstreamData, UpdateGroupLlmUpstreamResponses, UpdateLlmUpstreamData, UpdateLlmUpstreamPresetData, UpdateLlmUpstreamPresetResponses, UpdateLlmUpstreamResponses, UpdateLlmUpstreamTemplateData, UpdateLlmUpstreamTemplateResponses } from './types.gen';
 
 export type RequestHandlerOptions = RequestHandlerOptions2 & {
     baseUrl?: ClientOptions['baseUrl'];
@@ -440,6 +440,37 @@ export function handleRunBlueprintDryRun(response?: HandleRunBlueprintDryRunResp
     }, options);
 }
 
+export type HandleExportBlueprintsResponse = {
+    body: ExportBlueprintsResponses[200];
+    status?: 200;
+};
+
+/**
+ * Handler for the `POST /api/groups/{group_id}/blueprint-export` operation.
+ */
+export function handleExportBlueprints(response?: HandleExportBlueprintsResponse | HttpResponseResolver<{
+    group_id: string;
+}, ExportBlueprintsData['body']>, options?: RequestHandlerOptions): HttpHandler {
+    return http.post<{
+        group_id: string;
+    }, ExportBlueprintsData['body']>(`${options?.baseUrl ?? '*'}/api/groups/:group_id/blueprint-export`, info => {
+        if (typeof response === 'function') {
+            return response(info);
+        }
+        const body = response?.body;
+        if (body !== undefined) {
+            return HttpResponse.json(body, { status: response?.status ?? 200 });
+        }
+        if (options?.responseFallback === 'passthrough') {
+            return;
+        }
+        return new Response('Not Implemented', {
+            status: 501,
+            statusText: 'Not Implemented'
+        });
+    }, options);
+}
+
 export type HandlePreviewBlueprintGcResponse = {
     body: PreviewBlueprintGcResponses[200];
     status?: 200;
@@ -485,6 +516,37 @@ export function handleRunBlueprintGc(response?: HandleRunBlueprintGcResponse | H
     return http.post<{
         group_id: string;
     }, never>(`${options?.baseUrl ?? '*'}/api/groups/:group_id/blueprint-gc`, info => {
+        if (typeof response === 'function') {
+            return response(info);
+        }
+        const body = response?.body;
+        if (body !== undefined) {
+            return HttpResponse.json(body, { status: response?.status ?? 200 });
+        }
+        if (options?.responseFallback === 'passthrough') {
+            return;
+        }
+        return new Response('Not Implemented', {
+            status: 501,
+            statusText: 'Not Implemented'
+        });
+    }, options);
+}
+
+export type HandlePreviewBlueprintImportResponse = {
+    body: PreviewBlueprintImportResponses[200];
+    status?: 200;
+};
+
+/**
+ * Handler for the `POST /api/groups/{group_id}/blueprint-import-preview` operation.
+ */
+export function handlePreviewBlueprintImport(response?: HandlePreviewBlueprintImportResponse | HttpResponseResolver<{
+    group_id: string;
+}, PreviewBlueprintImportData['body']>, options?: RequestHandlerOptions): HttpHandler {
+    return http.post<{
+        group_id: string;
+    }, PreviewBlueprintImportData['body']>(`${options?.baseUrl ?? '*'}/api/groups/:group_id/blueprint-import-preview`, info => {
         if (typeof response === 'function') {
             return response(info);
         }
@@ -4313,6 +4375,10 @@ export type MswHandlerFactories = {
      */
     runBlueprintDryRun: typeof handleRunBlueprintDryRun;
     /**
+     * Handler for the `POST /api/groups/{group_id}/blueprint-export` operation.
+     */
+    exportBlueprints: typeof handleExportBlueprints;
+    /**
      * Handler for the `GET /api/groups/{group_id}/blueprint-gc` operation.
      */
     previewBlueprintGc: typeof handlePreviewBlueprintGc;
@@ -4320,6 +4386,10 @@ export type MswHandlerFactories = {
      * Handler for the `POST /api/groups/{group_id}/blueprint-gc` operation.
      */
     runBlueprintGc: typeof handleRunBlueprintGc;
+    /**
+     * Handler for the `POST /api/groups/{group_id}/blueprint-import-preview` operation.
+     */
+    previewBlueprintImport: typeof handlePreviewBlueprintImport;
     /**
      * Handler for the `GET /api/groups/{group_id}/blueprint-options` operation.
      */
@@ -4851,8 +4921,10 @@ export function createMswHandlers(config: RequestHandlerOptions = {}): CreateMsw
         diffBlueprintCommit: wrap(handleDiffBlueprintCommit),
         restoreBlueprintCommit: wrap(handleRestoreBlueprintCommit),
         runBlueprintDryRun: wrap(handleRunBlueprintDryRun),
+        exportBlueprints: wrap(handleExportBlueprints),
         previewBlueprintGc: wrap(handlePreviewBlueprintGc),
         runBlueprintGc: wrap(handleRunBlueprintGc),
+        previewBlueprintImport: wrap(handlePreviewBlueprintImport),
         getBlueprintOptions: wrap(handleGetBlueprintOptions),
         reportBlueprintPresence: wrap(handleReportBlueprintPresence),
         listBlueprints: wrap(handleListBlueprints),
@@ -5063,8 +5135,10 @@ export function createMswHandlers(config: RequestHandlerOptions = {}): CreateMsw
             invoke(pick.listBlueprintCommits, overrides.listBlueprintCommits),
             invoke(pick.commitBlueprints, overrides.commitBlueprints),
             invoke(pick.runBlueprintDryRun, overrides.runBlueprintDryRun),
+            invoke(pick.exportBlueprints, overrides.exportBlueprints),
             invoke(pick.previewBlueprintGc, overrides.previewBlueprintGc),
             invoke(pick.runBlueprintGc, overrides.runBlueprintGc),
+            invoke(pick.previewBlueprintImport, overrides.previewBlueprintImport),
             invoke(pick.getBlueprintOptions, overrides.getBlueprintOptions),
             invoke(pick.reportBlueprintPresence, overrides.reportBlueprintPresence),
             invoke(pick.listBlueprints, overrides.listBlueprints),

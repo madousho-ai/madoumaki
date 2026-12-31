@@ -13,6 +13,7 @@ import FolderTree from '../blueprint/FolderTree.vue'
 import HistoryPanel from '../blueprint/commit/HistoryPanel.vue'
 import WorkspaceBar from '../blueprint/commit/WorkspaceBar.vue'
 import PresenceBar from '../blueprint/PresenceBar.vue'
+import ExportDialog from '../blueprint/export/ExportDialog.vue'
 import { usePresenceReporter } from '../blueprint/presence'
 import { useAuthStore } from '../stores/auth'
 import type { BlueprintIssues } from '../api/gen/types.gen'
@@ -42,6 +43,13 @@ usePresenceReporter({
   enabled: () => canManage.value && treeReady.value,
 })
 const historyOpen = ref(false)
+const exportOpen = ref(false)
+const exportKeys = ref<string[]>([])
+
+function openExport(keys: string[]) {
+  exportKeys.value = keys
+  exportOpen.value = true
+}
 // 抽屉第一次打开才挂上：它要的消息和确认框只在打开时才用得到
 const historyMounted = ref(false)
 watch(historyOpen, (open) => {
@@ -305,8 +313,15 @@ watch(
           :group-id="groupId"
           :current="key"
           :readonly="!canManage"
+          @export="openExport"
         />
       </aside>
+      <ExportDialog
+        v-if="treeReady"
+        v-model:show="exportOpen"
+        kind="subs"
+        :blueprints="exportKeys"
+      />
       <BlueprintEditorPage
         class="gb-editor"
         :blueprint-key="key"

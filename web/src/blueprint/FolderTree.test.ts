@@ -395,7 +395,8 @@ describe('FolderTree', () => {
     const w = await mountTree({ readonly: true })
     expect(has(w, 'tree-deleted-k2')).toBe(true)
     expect(w.findAll('[data-testid^="tree-new"], [data-testid^="tree-rename-"], [data-testid^="tree-delete-"], [data-testid^="tree-restore-"]')).toEqual([])
-    expect(w.findAll('button').map((b) => b.attributes('data-testid'))).toEqual(['tree-toggle'])
+    // 导出只要「看」（http-ui.md）：只读时留下的按钮只有展开收起和勾选导出，写操作的一个都没有
+    expect(w.findAll('button').map((b) => b.attributes('data-testid')).sort()).toEqual(['tree-pick-export', 'tree-toggle'])
   })
 
   // T136 / T138：文件夹只有一层（http-ui.md §2 蓝图页、spec US7）。实现还没做，这里的 testid 是给实现者的约定：
@@ -1073,5 +1074,97 @@ describe('FolderTree: conflicts of a merge (T120)', () => {
     ws.setFolders({ fa: 'Greetings' })
     await flushPromises()
     expect(marked(w)).toEqual([])
+  })
+  // 勾选导出：导出的是已提交的状态，没提交过的勾不了；导出要「看」，只读也能用
+  describe('picking sub blueprints to export', () => {
+    placeholders({ 'blueprintTree.pickExport': [], 'blueprintTree.picked': ['n'], 'blueprintTree.pickGo': [], 'blueprintTree.pickOne': ['name'], 'blueprintTree.pickUncommitted': [] })
+
+    function picking() {
+      const ws = workspace()
+      ws.base = 41
+      ws.setBlueprint('k9', { name: 'Draft', folder: null, graph: sub() })
+      return ws
+    }
+    const pickButton = (w: Wrapper) => w.get('[data-testid="tree-pick-export"]')
+    const box = (w: Wrapper, key: string) => w.get(`[data-testid="tree-pick-${key}"]`)
+
+    it('can start only once something was committed and there is a sub blueprint', async () => {
+      const ws = picking()
+      expect(pickButton(await mountTree()).attributes('disabled')).toBeUndefined()
+      ws.base = null
+      expect(pickButton(await mountTree()).attributes('disabled')).toBe('')
+      ws.base = 41
+      ws.committed = { main: ws.committed.main }
+      ws.remove('k9')
+      expect(pickButton(await mountTree()).attributes('disabled')).toBe('')
+    })
+
+    it('offers a box on every sub blueprint, the never committed one disabled', async () => {
+      picking()
+      const w = await mountTree()
+      expect([has(w, 'tree-pick-bar'), has(w, 'tree-pick-k1')]).toEqual([false, false])
+      await pickButton(w).trigger('click')
+      expect(w.findAll('[data-testid^="tree-pick-k"]').map((b) => [b.attributes('data-testid'), b.attributes('disabled') ?? null])).toEqual([
+        ['tree-pick-k1', null],
+        ['tree-pick-k9', ''],
+        ['tree-pick-k2', null],
+      ])
+      expect(box(w, 'k9').attributes('title')).toBe(t('blueprintTree.pickUncommitted'))
+      expect(box(w, 'k1').attributes('aria-label')).toBe(t('blueprintTree.pickOne', { name: 'Ad check' }))
+    })
+
+    it('hands over the ticked keys in the order ticked and leaves the picking', async () => {
+      picking()
+      const w = await mountTree()
+      await pickButton(w).trigger('click')
+      expect(w.get('[data-testid="tree-pick-go"]').attributes('disabled')).toBe('')
+      await box(w, 'k2').setValue(true)
+      await box(w, 'k1').setValue(true)
+      expect(w.get('[data-testid="tree-pick-bar"] span').text()).toBe(t('blueprintTree.picked', { n: 2 }))
+      await w.get('[data-testid="tree-pick-go"]').trigger('click')
+      expect(w.emitted('export')).toEqual([[['k2', 'k1']]])
+      expect([has(w, 'tree-pick-bar'), has(w, 'tree-pick-k1')]).toEqual([false, false])
+    })
+
+    it('unticks a box ticked twice', async () => {
+      picking()
+      const w = await mountTree()
+      await pickButton(w).trigger('click')
+      await box(w, 'k2').setValue(true)
+      await box(w, 'k1').setValue(true)
+      await box(w, 'k2').setValue(false)
+      await w.get('[data-testid="tree-pick-go"]').trigger('click')
+      expect(w.emitted('export')).toEqual([[['k1']]])
+    })
+
+    it('does not take the never committed one even when its box fires', async () => {
+      picking()
+      const w = await mountTree()
+      await pickButton(w).trigger('click')
+      box(w, 'k9').element.dispatchEvent(new Event('change'))
+      await box(w, 'k1').setValue(true)
+      await w.get('[data-testid="tree-pick-go"]').trigger('click')
+      expect(w.emitted('export')).toEqual([[['k1']]])
+    })
+
+    it('leaves the picking on cancel, handing over nothing and forgetting the ticks', async () => {
+      picking()
+      const w = await mountTree()
+      await pickButton(w).trigger('click')
+      await box(w, 'k1').setValue(true)
+      await w.get('[data-testid="tree-pick-cancel"]').trigger('click')
+      expect([has(w, 'tree-pick-bar'), w.emitted('export')]).toEqual([false, undefined])
+      await pickButton(w).trigger('click')
+      expect([(box(w, 'k1').element as HTMLInputElement).checked, w.get('[data-testid="tree-pick-go"]').attributes('disabled')]).toEqual([false, ''])
+    })
+
+    it('works read-only too', async () => {
+      picking()
+      const w = await mountTree({ readonly: true })
+      await pickButton(w).trigger('click')
+      await box(w, 'k2').setValue(true)
+      await w.get('[data-testid="tree-pick-go"]').trigger('click')
+      expect(w.emitted('export')).toEqual([[['k2']]])
+    })
   })
 })

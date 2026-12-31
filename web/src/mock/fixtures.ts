@@ -434,6 +434,9 @@ export function presenceEditors(now: number): BlueprintEditor[] {
 // 演示 Valkey 不可用：名单空、head 照给
 export const PRESENCE_UNAVAILABLE_GROUP_ID = 13
 
+// 导入预览里演示「没有查看群KV库的权限」：撞键列表恒空
+export const KV_HIDDEN_GROUP_ID = 13
+
 // 开关直通时演示 503
 export const BYPASS_UNAVAILABLE_GROUP_ID = 14
 
@@ -447,6 +450,8 @@ export function signature(graph: Graph): BlueprintItem['signature'] {
 // 广告检测开着调试模式，演示树上的「调试中」；页面拿 Date.now() 比，所以要跟着真实时间走
 const debugUntil = () => new Date(Date.now() + 45 * 60_000).toISOString()
 
+export const MAIN_DESCRIPTION = '本群唯一的主蓝图'
+
 export function blueprintList(head: MockCommit | null, mainDisabled = false, bypasses: string[] = []): BlueprintList {
   const items: BlueprintItem[] = head
     ? head.blueprints.map((b) => ({
@@ -456,7 +461,7 @@ export function blueprintList(head: MockCommit | null, mainDisabled = false, byp
         name: b.name,
         folder: b.folder,
         version: b.version,
-        description: b.is_main ? '本群唯一的主蓝图' : '',
+        description: b.is_main ? MAIN_DESCRIPTION : '',
         debug_until: b.key === AD_SUB_KEY ? debugUntil() : null,
         signature: signature(b.graph),
       }))
@@ -897,6 +902,7 @@ const KV_MEMBERS: Record<string, GroupKvMember[]> = {
 }
 
 const KV_STRINGS: Record<string, string> = {
+  'ad:hits': '42',
   'cd:111': '1',
   'daily:111': '17',
   'note:111': '加我领福利 速来',

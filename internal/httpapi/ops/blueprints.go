@@ -126,6 +126,12 @@ type WorkspaceBlueprintBody struct {
 	Folder      *string         `json:"folder" nullable:"true" doc:"Folder key; null when not in a folder"`
 	Graph       blueprint.Graph `json:"graph"`
 	Description *string         `json:"description,omitempty" required:"false" doc:"Only used when the commit creates the blueprint"`
+	Bundle      *BundleRefBody  `json:"bundle,omitempty" required:"false" doc:"Where an imported blueprint came from; only used when the commit creates the blueprint"`
+}
+
+type BundleRefBody struct {
+	ID  string `json:"id" maxLength:"64"`
+	Key string `json:"key" maxLength:"64"`
 }
 
 // WorkspaceBody is the request body shared by check, dry run and commit (data-model §4.2).
@@ -140,6 +146,9 @@ func (w WorkspaceBody) toBlueprint() blueprint.WorkspaceBody {
 	out := blueprint.WorkspaceBody{Base: w.Base, Deleted: w.Deleted, Folders: w.Folders, Blueprints: make(map[string]blueprint.WorkspaceBlueprint, len(w.Blueprints))}
 	for k, b := range w.Blueprints {
 		wb := blueprint.WorkspaceBlueprint{Name: b.Name, Graph: b.Graph, Description: b.Description}
+		if b.Bundle != nil {
+			wb.Bundle = &blueprint.BundleRef{ID: b.Bundle.ID, Key: b.Bundle.Key}
+		}
 		if b.Folder != nil {
 			wb.Folder = *b.Folder
 		}
@@ -154,7 +163,11 @@ func workspaceBody(w *blueprint.WorkspaceBody) *WorkspaceBody {
 	}
 	out := &WorkspaceBody{Base: w.Base, Deleted: w.Deleted, Folders: w.Folders, Blueprints: make(map[string]WorkspaceBlueprintBody, len(w.Blueprints))}
 	for k, b := range w.Blueprints {
-		out.Blueprints[k] = WorkspaceBlueprintBody{Name: b.Name, Folder: folderPtr(b.Folder), Graph: b.Graph}
+		wb := WorkspaceBlueprintBody{Name: b.Name, Folder: folderPtr(b.Folder), Graph: b.Graph, Description: b.Description}
+		if b.Bundle != nil {
+			wb.Bundle = &BundleRefBody{ID: b.Bundle.ID, Key: b.Bundle.Key}
+		}
+		out.Blueprints[k] = wb
 	}
 	return out
 }

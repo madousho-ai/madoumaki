@@ -50,7 +50,6 @@ async function mountAt(path: string) {
         children: [
           { path: '', name: 'groupHome', component: page },
           { path: 'blueprints', name: 'groupBlueprints', component: page },
-          { path: 'blueprints/import', name: 'blueprintImport', component: page },
           { path: 'blueprints/:blueprintId', name: 'blueprintEditor', component: page },
           { path: 'records', name: 'groupRecords', component: page },
           { path: 'records/by-trace/:traceId', name: 'recordByTrace', component: page },
@@ -155,12 +154,6 @@ describe('GroupLayout', () => {
     i18n.global.locale.value = 'zh-CN'
     wrapper = await mountAt('/groups/12')
     expect(wrapper.get('[data-testid="subnav-kv"]').text()).toBe('群KV库')
-  })
-
-  it('marks the blueprints page current while importing a blueprint', async () => {
-    api.getGroup.mockResolvedValue(ok(['group.blueprints.view']))
-    const wrapper = await mountAt('/groups/12/blueprints/import')
-    expect(wrapper.get('[data-testid="subnav-blueprints"]').attributes('aria-current')).toBe('page')
   })
 
   it('marks the execution records page current when opening one by execution ID', async () => {

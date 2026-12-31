@@ -24,6 +24,8 @@ const hasPorts = computed(() => ports.value.inputs.length + ports.value.outputs.
 const errors = computed(() => canvas.errorCount(props.id))
 const warnings = computed(() => canvas.warningCount(props.id))
 const conflicts = computed(() => canvas.conflictCount?.(props.id) ?? 0)
+const placed = computed(() => canvas.placedMark?.(props.id) ?? null)
+const exitNames = computed(() => (placed.value?.exits ?? []).map((p) => portName(p)).join(t('blueprintTerms.listSep')))
 const category = computed(() => CATEGORY[props.kind])
 const walk = computed(() => canvas.walk(props.id))
 const walkClass = computed(() => {
@@ -93,7 +95,7 @@ function connectable(p: CanvasPort, input: boolean) {
 <template>
   <div
     class="bp-node"
-    :class="[`cat-${category}`, walkClass, { selected, 'has-error': errors > 0, 'has-warning': !errors && warnings > 0, 'has-conflict': conflicts > 0 }]"
+    :class="[`cat-${category}`, walkClass, { selected, 'has-error': errors > 0, 'has-warning': !errors && warnings > 0, 'has-conflict': conflicts > 0, 'placed-entry': !!placed?.entry, 'placed-exit': !!placed?.exits.length }]"
     :data-step="walk && walk !== 'dim' ? walk.step : undefined"
     :data-testid="`node-${id}`"
   >
@@ -158,6 +160,22 @@ function connectable(p: CanvasPort, input: boolean) {
         <span class="sr-only">{{ t('blueprintEditor.issueWarnings', { n: warnings }) }}</span>
       </span>
     </header>
+    <div
+      v-if="placed && (placed.entry || placed.exits.length)"
+      class="bp-node-placed"
+    >
+      <span
+        v-if="placed.entry"
+        class="bp-node-placed-tag entry"
+        :data-testid="`node-entry-${id}`"
+      >{{ t('blueprintImport.entry') }}</span>
+      <span
+        v-if="placed.exits.length"
+        class="bp-node-placed-tag exit"
+        :title="t('blueprintImport.exitTitle', { ports: exitNames })"
+        :data-testid="`node-exit-${id}`"
+      >{{ t('blueprintImport.exit', { ports: exitNames }) }}</span>
+    </div>
     <p
       v-if="description"
       class="bp-node-desc"
@@ -287,6 +305,35 @@ function connectable(p: CanvasPort, input: boolean) {
 .bp-node.has-conflict {
   outline: 1.5px dashed var(--warning);
   outline-offset: 4px;
+}
+.bp-node.placed-entry,
+.bp-node.placed-exit {
+  box-shadow:
+    var(--node-shadow),
+    0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+/* 入口 / 出口的签条挂在节点顶上，不占节点的高度，端口位置不跟着变 */
+.bp-node-placed {
+  position: absolute;
+  bottom: 100%;
+  left: 6px;
+  display: flex;
+  gap: 4px;
+  margin-bottom: 3px;
+  pointer-events: none;
+}
+.bp-node-placed-tag {
+  padding: 0 6px;
+  border-radius: 3px 3px 0 0;
+  background: var(--accent);
+  color: var(--on-accent);
+  font: 600 10px / 1.6 var(--mono);
+  white-space: nowrap;
+}
+.bp-node-placed-tag.exit {
+  background: color-mix(in srgb, var(--accent) 22%, var(--surface));
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 .bp-node-conflict {
   --tone: var(--warning);

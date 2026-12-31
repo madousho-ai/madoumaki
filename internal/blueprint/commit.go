@@ -48,6 +48,16 @@ func (s *Service) Commit(ctx context.Context, groupID, by int64, req WorkspaceBo
 				return nil, invalid("blueprints/"+k+"/description", code)
 			}
 		}
+		if bd := b.Bundle; bd != nil {
+			for f, v := range map[string]string{"id": bd.ID, "key": bd.Key} {
+				switch {
+				case v == "":
+					return nil, invalid("blueprints/"+k+"/bundle/"+f, nodes.CodeRequired)
+				case len(v) > MaxBundleRef:
+					return nil, invalid("blueprints/"+k+"/bundle/"+f, nodes.CodeTooLong)
+				}
+			}
+		}
 	}
 	if err := s.checkSize(ctx, groupID, req); err != nil {
 		return nil, err
@@ -68,7 +78,8 @@ type candidate struct {
 	base  *loadedCommit
 	off   map[string][]TurnedOff
 	check Result
-	descs map[string]string
+	// rows are what a commit writes into a blueprint row it creates, by key.
+	rows map[string]newRow
 	// kind is store.CommitKindNormal when empty.
 	kind         string
 	restoredFrom *int64
@@ -155,18 +166,12 @@ func (s *Service) candidate(ctx context.Context, groupID int64, req WorkspaceBod
 		return nil, res.Err
 	}
 	if merged != nil && (len(merged.conflicts) > 0 || res.HasErrors()) {
-		return nil, merged.err(set, res)
+		return nil, merged.err(set, res, req)
 	}
 	if res.HasErrors() {
 		return nil, &OpError{Reason: ReasonGraphInvalid, Issues: &res}
 	}
-	descs := map[string]string{}
-	for k, b := range req.Blueprints {
-		if b.Description != nil {
-			descs[k] = *b.Description
-		}
-	}
-	return &candidate{head: h, set: set, base: base, off: off, check: res, descs: descs, mine: mine}, nil
+	return &candidate{head: h, set: set, base: base, off: off, check: res, rows: newRows(req), mine: mine}, nil
 }
 
 func stripChanged(set Set) (Set, error) {
@@ -222,8 +227,19 @@ func (s *Service) merge(ctx context.Context, groupID, h int64, base *loadedCommi
 
 // err is the 409 conflict of a merge: the conflicts, the check of the merged set and the merged set as a
 // workspace on the head, my value at each conflict.
-func (m *mergeState) err(set Set, res Result) error {
+func (m *mergeState) err(set Set, res Result, req WorkspaceBody) error {
 	ws := restoreWorkspace(set, m.head.set, m.head.set.Base)
+	// A blueprint the head does not have yet keeps the description and bundle it was sent with:
+	// they only take effect when the resubmitted commit creates its row.
+	for k, b := range ws.Blueprints {
+		if _, inHead := m.head.set.Blueprints[k]; inHead {
+			continue
+		}
+		if sent, ok := req.Blueprints[k]; ok {
+			b.Description, b.Bundle = sent.Description, sent.Bundle
+			ws.Blueprints[k] = b
+		}
+	}
 	for k, b := range set.Blueprints {
 		if hb, ok := m.head.set.Blueprints[k]; ok {
 			if same, err := sameBlueprint(b, hb); err == nil && same {
@@ -355,7 +371,7 @@ func (s *Service) writeCommit(ctx context.Context, tx *gorm.DB, groupID, by int6
 		// commit's second parent shows what this user wrote; with B as the second parent the history
 		// could not tell what was merged. P never becomes the head: head_commit_id is only moved by the
 		// conditional update below, to the merge commit.
-		p, versions, err := s.insertCommit(ctx, tx, groupID, by, c.mine.set, c.descs, nil, now, &store.BlueprintCommit{
+		p, versions, err := s.insertCommit(ctx, tx, groupID, by, c.mine.set, c.rows, nil, now, &store.BlueprintCommit{
 			GroupID: groupID, ParentID: c.mine.parent, Kind: store.CommitKindMine, CommittedBy: by, Message: message,
 			CreatedAt: now, SupersededAt: &now,
 		})
@@ -371,7 +387,7 @@ func (s *Service) writeCommit(ctx context.Context, tx *gorm.DB, groupID, by int6
 	if mergeParent != nil {
 		kind = store.CommitKindMerge
 	}
-	commit, _, err := s.insertCommit(ctx, tx, groupID, by, c.set, c.descs, mineVersions, now, &store.BlueprintCommit{
+	commit, _, err := s.insertCommit(ctx, tx, groupID, by, c.set, c.rows, mineVersions, now, &store.BlueprintCommit{
 		GroupID: groupID, ParentID: c.head, MergeParentID: mergeParent, Kind: kind, CommittedBy: by, Message: message,
 		CreatedAt: now, RestoredFrom: c.restoredFrom,
 	})
@@ -404,13 +420,13 @@ func (s *Service) writeCommit(ctx context.Context, tx *gorm.DB, groupID, by int6
 // insertCommit writes the versions set needs and commit c with its items. A changed blueprint whose graph
 // equals one already written for "mine" (reuse, by key) points at that version instead of a new one. It
 // returns the version written or reused for each key.
-func (s *Service) insertCommit(ctx context.Context, tx *gorm.DB, groupID, by int64, set Set, descs map[string]string,
+func (s *Service) insertCommit(ctx context.Context, tx *gorm.DB, groupID, by int64, set Set, rows map[string]newRow,
 	reuse map[string]int64, now time.Time, c *store.BlueprintCommit) (*store.BlueprintCommit, map[string]int64, error) {
 	items := make([]store.BlueprintCommitItem, 0, len(set.Blueprints))
 	versions := map[string]int64{}
 	for _, k := range set.Keys() {
 		b := set.Blueprints[k]
-		row, err := s.ensureRow(ctx, tx, groupID, by, k, descs[k], now)
+		row, err := s.ensureRow(ctx, tx, groupID, by, k, rows[k], now)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -464,7 +480,31 @@ func (s *Service) sameAsVersion(ctx context.Context, tx *gorm.DB, groupID int64,
 	return doc == v.Graph, nil
 }
 
-func (s *Service) ensureRow(ctx context.Context, tx *gorm.DB, groupID, by int64, key, description string, now time.Time) (*store.Blueprint, error) {
+type newRow struct {
+	Description string
+	Bundle      *BundleRef
+}
+
+func newRows(req WorkspaceBody) map[string]newRow {
+	out := map[string]newRow{}
+	for k, b := range req.Blueprints {
+		var r newRow
+		if b.Description != nil {
+			r.Description = *b.Description
+		}
+		if b.Bundle != nil {
+			bd := *b.Bundle
+			r.Bundle = &bd
+		}
+		out[k] = r
+	}
+	return out
+}
+
+// The main blueprint never records a bundle: a group import replaces its graph, but the row is the
+// group's own and outlives any one import.
+func (s *Service) ensureRow(ctx context.Context, tx *gorm.DB, groupID, by int64, key string, init newRow, now time.Time) (*store.Blueprint, error) {
+	description := init.Description
 	if key == MainKey {
 		return store.EnsureMainBlueprint(ctx, tx, groupID, by, description)
 	}
@@ -473,6 +513,10 @@ func (s *Service) ensureRow(ctx context.Context, tx *gorm.DB, groupID, by int64,
 		return b, err
 	}
 	b = &store.Blueprint{GroupID: groupID, Key: key, Description: description, NextVersion: 1, CreatedBy: by, CreatedAt: now, UpdatedAt: now}
+	if init.Bundle != nil {
+		id, bk := init.Bundle.ID, init.Bundle.Key
+		b.BundleID, b.BundleKey = &id, &bk
+	}
 	if err := store.InsertBlueprint(ctx, tx, b); err != nil {
 		return nil, err
 	}

@@ -52,7 +52,7 @@ function mountCanvas(
   readonly = false,
   graph = GRAPH,
   edgeWarnings?: Map<string, string>,
-  extra: { walkedNodes?: Map<string, { step: number; failed: boolean }>; walkedEdges?: Set<string>; unreachable?: Set<string> } = {},
+  extra: { walkedNodes?: Map<string, { step: number; failed: boolean }>; walkedEdges?: Set<string>; unreachable?: Set<string>; placing?: string | null } = {},
 ) {
   const table = portTable(OPTIONS)
   const flow = graphToFlow(graph, table)
@@ -240,6 +240,41 @@ describe('BlueprintCanvas', () => {
       expect(drawn).toBe(false)
       expect(picked(nodes.value)).toEqual([])
       expect(at('contextmenu', 0, 0, pane)).toBe(true)
+    })
+  })
+
+  // 导入模式：点空白处把片段放在那里，位置换成流坐标
+  describe('placing an imported fragment', () => {
+    async function placingCanvas(placing: string | null) {
+      const m = mountCanvas(false, GRAPH, undefined, { placing })
+      await flushPromises()
+      const flow = m.wrapper.findComponent(VueFlow).vm as unknown as { setViewport: (v: { x: number; y: number; zoom: number }) => Promise<boolean> }
+      await flow.setViewport({ x: 100, y: 50, zoom: 2 })
+      return { ...m, canvas: m.wrapper.findComponent(BlueprintCanvas) }
+    }
+    const click = (target: Element, x: number, y: number) => target.dispatchEvent(new MouseEvent('click', { clientX: x, clientY: y, bubbles: true, cancelable: true }))
+
+    it('shows the hint and places where the blank canvas is clicked, in flow coordinates', async () => {
+      const { wrapper, canvas } = await placingCanvas('点画布空白处放下 6 个节点')
+      expect(wrapper.get('[data-testid="placing-bar"] span').text()).toBe('点画布空白处放下 6 个节点')
+      // 视口平移 (100, 50)、放大 2 倍：(316 − 100) / 2 = 108，(146 − 50) / 2 = 48，都在 4 的网格上
+      click(wrapper.get('.vue-flow__pane').element, 316, 146)
+      await flushPromises()
+      expect(canvas.emitted('place')).toEqual([[{ x: 108, y: 48 }]])
+    })
+
+    it('gives up placing from the hint', async () => {
+      const { wrapper, canvas } = await placingCanvas('放下')
+      await wrapper.get('[data-testid="placing-cancel"]').trigger('click')
+      expect([canvas.emitted('cancelPlace'), canvas.emitted('place')]).toEqual([[[]], undefined])
+    })
+
+    it('places nothing and shows no hint when not placing', async () => {
+      const { wrapper, canvas } = await placingCanvas(null)
+      expect(wrapper.find('[data-testid="placing-bar"]').exists()).toBe(false)
+      click(wrapper.get('.vue-flow__pane').element, 300, 140)
+      await flushPromises()
+      expect(canvas.emitted('place')).toBeUndefined()
     })
   })
 

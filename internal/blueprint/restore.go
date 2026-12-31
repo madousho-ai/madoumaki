@@ -59,7 +59,7 @@ func (s *Service) Restore(ctx context.Context, groupID, by, oldID, seenHead int6
 	if same {
 		return out, nil
 	}
-	c := &candidate{head: h, set: set, base: head, off: out.TurnedOff, check: res, descs: map[string]string{}, kind: store.CommitKindRestore, restoredFrom: &oldID}
+	c := &candidate{head: h, set: set, base: head, off: out.TurnedOff, check: res, rows: map[string]newRow{}, kind: store.CommitKindRestore, restoredFrom: &oldID}
 	out.Commit, err = s.write(ctx, groupID, by, c, "")
 	if errors.Is(err, errHeadChanged) {
 		return nil, ErrHeadMoved

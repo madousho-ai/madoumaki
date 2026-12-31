@@ -10,6 +10,7 @@ import { useIssueText } from './text'
 import { MAIN_KEY, useWorkspaceStore, type WorkspaceBlueprint } from './workspace'
 
 const props = defineProps<{ groupId: number; current: string; readonly?: boolean }>()
+const emit = defineEmits<{ export: [keys: string[]] }>()
 const { t } = useI18n()
 const router = useRouter()
 const ws = useWorkspaceStore()
@@ -254,6 +255,28 @@ function onDragEnd() {
   over.value = null
 }
 
+// 勾选要导出的子蓝图：导出的是已提交的状态，没提交过的勾不了。只读的人也能导出（导出要「看」）
+const picking = ref(false)
+const chosen = ref<string[]>([])
+const exportable = (key: string) => key in ws.committed
+
+function togglePicking() {
+  picking.value = !picking.value
+  chosen.value = []
+}
+
+function toggleChosen(key: string) {
+  if (!exportable(key)) return
+  chosen.value = chosen.value.includes(key) ? chosen.value.filter((k) => k !== key) : [...chosen.value, key]
+}
+
+function exportChosen() {
+  if (!chosen.value.length) return
+  emit('export', [...chosen.value])
+  picking.value = false
+  chosen.value = []
+}
+
 function moveTo(key: string, folder: string | null) {
   const b = ws.view[key] as WorkspaceBlueprint | undefined
   if (!b || key === MAIN_KEY) return
@@ -277,6 +300,22 @@ function moveTo(key: string, folder: string | null) {
         :title="t('blueprintTree.countLabel', { n: subs.length, max: limit })"
         data-testid="tree-count"
       >{{ subs.length }} / {{ limit }}</span>
+      <button
+        type="button"
+        class="bp-icon-button ft-new"
+        :class="{ active: picking }"
+        :aria-pressed="picking"
+        :disabled="!subs.length || ws.base === null"
+        :aria-label="t('blueprintTree.pickExport')"
+        :title="t('blueprintTree.pickExport')"
+        data-testid="tree-pick-export"
+        @click="togglePicking"
+      >
+        <AppIcon
+          name="download"
+          :size="14"
+        />
+      </button>
       <button
         v-if="!readonly"
         type="button"
@@ -548,6 +587,17 @@ function moveTo(key: string, folder: string | null) {
               >
             </div>
             <template v-else>
+              <input
+                v-if="picking"
+                type="checkbox"
+                class="ft-pick"
+                :checked="chosen.includes(b.key)"
+                :disabled="!exportable(b.key)"
+                :title="exportable(b.key) ? undefined : t('blueprintTree.pickUncommitted')"
+                :aria-label="t('blueprintTree.pickOne', { name: b.name })"
+                :data-testid="`tree-pick-${b.key}`"
+                @change="toggleChosen(b.key)"
+              >
               <RouterLink
                 :to="linkTo(b.key)"
                 class="ft-link"
@@ -697,6 +747,32 @@ function moveTo(key: string, folder: string | null) {
       >
         {{ readonly ? t('blueprintTree.noSubs') : t('blueprintTree.noSubsHint') }}
       </p>
+      <div
+        v-if="picking"
+        class="ft-pick-bar"
+        role="toolbar"
+        :aria-label="t('blueprintTree.pickExport')"
+        data-testid="tree-pick-bar"
+      >
+        <span>{{ t('blueprintTree.picked', { n: chosen.length }) }}</span>
+        <button
+          type="button"
+          class="rg-link"
+          :disabled="!chosen.length"
+          data-testid="tree-pick-go"
+          @click="exportChosen"
+        >
+          {{ t('blueprintTree.pickGo') }}
+        </button>
+        <button
+          type="button"
+          class="rg-link"
+          data-testid="tree-pick-cancel"
+          @click="togglePicking"
+        >
+          {{ t('common.cancel') }}
+        </button>
+      </div>
     </div>
   </nav>
 </template>
@@ -773,6 +849,32 @@ function moveTo(key: string, folder: string | null) {
   width: 2px;
   border-radius: 1px;
   background: var(--accent);
+}
+.ft-pick {
+  flex: none;
+  align-self: center;
+  margin: 0 0 0 8px;
+  accent-color: var(--accent);
+}
+.ft-head .ft-new.active {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.ft-pick-bar {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+  padding: 6px 10px;
+  border: 1px dashed color-mix(in srgb, var(--accent) 50%, var(--edge));
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+  font-size: 12px;
+}
+.ft-pick-bar > span {
+  flex: 1;
 }
 .ft-link {
   display: flex;

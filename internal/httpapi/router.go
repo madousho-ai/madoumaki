@@ -145,6 +145,7 @@ func RegisterOperations(api huma.API, deps Deps) {
 	}
 	ops.RegisterBlueprints(api, deps.Blueprints, deps.Records, checkLimiter)
 	ops.RegisterBlueprintCommits(api, deps.Blueprints)
+	ops.RegisterBundles(api, deps.Blueprints, deps.GroupKV)
 	var editors blueprint.EditorStore
 	if deps.Redis != nil {
 		editors = kv.NewStore(deps.Redis)
