@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -462,4 +463,162 @@ func TestValidateSetKVKeyFreeTextUsesTheEvtShapeOfTheLine(t *testing.T) {
 	assertIssues(t, "member_join kv_key_free_text", issuesWithCode(onJoin, "main", "kv_key_free_text"), []issue{})
 	assertIssues(t, "join_request kv_key_free_text", issuesWithCode(onRequest, "main", "kv_key_free_text"),
 		[]issue{{sevWarning, "nodes/k1/config/key", "kv_key_free_text"}})
+}
+
+func labels(id string) GraphNode {
+	return GraphNode{ID: id, Kind: nodes.KindAddLabels, Name: id, Ref: id, Config: json.RawMessage(`{"labels":["广告"]}`)}
+}
+
+func record(id string) GraphNode {
+	return GraphNode{ID: id, Kind: nodes.KindRecordSink, Name: id, Ref: id, Config: json.RawMessage(`{"image_storage":"metadata"}`)}
+}
+
+// ban is a ban node whose participant is the reference path.
+func ban(id, participant string) GraphNode {
+	return GraphNode{ID: id, Kind: nodes.KindBan, Name: id, Ref: id, Config: json.RawMessage(`{}`),
+		Inputs: map[string]nodes.Input{"participant": {Ref: participant}}}
+}
+
+// G2. The later line is the one whose entry comes later in the event order
+// (message, member_join, join_request), whatever the order of the edges in the
+// document. The meeting node and what follows it take the earlier event and
+// are bound once, so the meeting gives exactly one event_mixed.
+func TestValidateSetRejectsMessageAndMemberJoinLinesMeetingAtOneInput(t *testing.T) {
+	ns := []GraphNode{labels("l1"), labels("l2"), labels("l3"), record("r1")}
+	messageLine := []Edge{edge("message", "out", "l1"), edge("l1", "out", "l3")}
+	joinLine := []Edge{edge("member_join", "out", "l2"), edge("l2", "out", "l3")}
+	tail := []Edge{edge("l3", "out", "r1")}
+	cases := []struct {
+		name  string
+		edges []Edge
+	}{
+		{"message line listed first", slices.Concat(messageLine, joinLine, tail)},
+		{"member_join line listed first", slices.Concat(joinLine, messageLine, tail)},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			res := validateSet(mainSet(mainGraph(ns, c.edges...)))
+
+			want := map[string]string{
+				"message": "message", "l1": "message", "l3": "message", "r1": "message",
+				"member_join": "member_join", "l2": "member_join",
+				"join_request": "join_request",
+			}
+			if got := res.Blueprints["main"].NodeEvents; !maps.Equal(got, want) {
+				t.Errorf("node events = %v, want %v", got, want)
+			}
+			assertIssues(t, "main issues", issuesOf(res, "main"), []issue{{sevError, "edges/l2/out", "event_mixed"}})
+		})
+	}
+}
+
+// All three lines meet at l4: one event_mixed on each of the two later lines.
+// The expected order is the one issuesOf sorts by (location, then code).
+func TestValidateSetRejectsEachLaterLineWhenThreeEventsMeet(t *testing.T) {
+	g := mainGraph([]GraphNode{labels("l1"), labels("l2"), labels("l3"), labels("l4"), record("r1")},
+		edge("join_request", "out", "l3"), edge("l3", "out", "l4"),
+		edge("member_join", "out", "l2"), edge("l2", "out", "l4"),
+		edge("message", "out", "l1"), edge("l1", "out", "l4"),
+		edge("l4", "out", "r1"))
+
+	res := validateSet(mainSet(g))
+
+	want := map[string]string{
+		"message": "message", "l1": "message", "l4": "message", "r1": "message",
+		"member_join": "member_join", "l2": "member_join",
+		"join_request": "join_request", "l3": "join_request",
+	}
+	if got := res.Blueprints["main"].NodeEvents; !maps.Equal(got, want) {
+		t.Errorf("node events = %v, want %v", got, want)
+	}
+	assertIssues(t, "main issues", issuesOf(res, "main"), []issue{
+		{sevError, "edges/l2/out", "event_mixed"},
+		{sevError, "edges/l3/out", "event_mixed"},
+	})
+}
+
+// G3.
+func TestValidateSetAcceptsTwoMessageLinesMeetingAtOneInput(t *testing.T) {
+	cond := GraphNode{ID: "c1", Kind: nodes.KindCondition, Name: "c1", Ref: "c1", Config: json.RawMessage(`{"expr":"evt.message.text == \"a\""}`)}
+	g := mainGraph([]GraphNode{cond, labels("l1"), labels("l2"), labels("l3"), record("r1")},
+		edge("message", "out", "c1"),
+		edge("c1", "yes", "l1"), edge("l1", "out", "l3"),
+		edge("c1", "no", "l2"), edge("l2", "out", "l3"),
+		edge("l3", "out", "r1"))
+
+	res := validateSet(mainSet(g))
+
+	assertIssues(t, "main issues", issuesOf(res, "main"), []issue{})
+}
+
+// G4, G5, G6: a ban node on the message line with the participant filled.
+func TestValidateSetBindsAParticipantInputByTheEventOfTheLine(t *testing.T) {
+	cases := []struct {
+		name string
+		ref  string
+		want []issue
+	}{
+		{"G4 a message where a participant goes", "evt.message", []issue{{sevError, "nodes/b1/inputs/participant", "ref_type"}}},
+		{"G5 a member_join property on a message line", "evt.member", []issue{{sevError, "nodes/b1/inputs/participant", "ref_unknown"}}},
+		{"G6 a plain input in the main blueprint", "input.x", []issue{{sevError, "nodes/b1/inputs/participant", "input_outside_sub"}}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			g := mainGraph([]GraphNode{ban("b1", c.ref)}, edge("message", "out", "b1"))
+
+			res := validateSet(mainSet(g))
+
+			assertIssues(t, "main issues", issuesOf(res, "main"), c.want)
+		})
+	}
+}
+
+func TestValidateSetGivesEachReachedNodeTheEventOfItsLine(t *testing.T) {
+	approve := GraphNode{ID: "ap1", Kind: nodes.KindApproveJoinRequest, Name: "ap1", Ref: "ap1", Config: json.RawMessage(`{}`),
+		Inputs: map[string]nodes.Input{"join_request": {Ref: "evt.join_request"}}}
+	g := mainGraph([]GraphNode{del("d1", "a1"), record("r1"), ban("b1", "evt.member"), approve, del("d2", "a2")},
+		edge("message", "out", "d1"), edge("d1", "out", "r1"),
+		edge("member_join", "out", "b1"),
+		edge("join_request", "out", "ap1"))
+
+	res := validateSet(mainSet(g))
+
+	want := map[string]string{
+		"message": "message", "d1": "message", "r1": "message",
+		"member_join": "member_join", "b1": "member_join",
+		"join_request": "join_request", "ap1": "join_request",
+	}
+	if got := res.Blueprints["main"].NodeEvents; !maps.Equal(got, want) {
+		t.Fatalf("node events = %v, want %v", got, want)
+	}
+	assertIssues(t, "main issues", issuesOf(res, "main"), []issue{{sevWarning, "nodes/d2", "unreachable"}})
+}
+
+// Downstream of a message / member_join meeting the nodes are bound once, by
+// the earlier event (message): an input that holds only for message reports
+// nothing more, one that holds only for member_join is ref_unknown.
+func TestValidateSetBindsWhatFollowsAMeetingByTheEarlierEvent(t *testing.T) {
+	cases := []struct {
+		name  string
+		after GraphNode
+		want  []issue
+	}{
+		{"an input that holds for message", del("d1", "a1"), []issue{{sevError, "edges/l2/out", "event_mixed"}}},
+		{"an input that holds only for member_join", ban("b1", "evt.member"), []issue{
+			{sevError, "edges/l2/out", "event_mixed"},
+			{sevError, "nodes/b1/inputs/participant", "ref_unknown"},
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			g := mainGraph([]GraphNode{labels("l1"), labels("l2"), labels("l3"), c.after, record("r1")},
+				edge("message", "out", "l1"), edge("l1", "out", "l3"),
+				edge("member_join", "out", "l2"), edge("l2", "out", "l3"),
+				edge("l3", "out", c.after.ID), edge(c.after.ID, "out", "r1"))
+
+			res := validateSet(mainSet(g))
+
+			assertIssues(t, "main issues", issuesOf(res, "main"), c.want)
+		})
+	}
 }

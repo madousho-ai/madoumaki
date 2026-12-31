@@ -38,6 +38,7 @@ const (
 	CodeBlueprintNameDup     = "dup_name"
 	CodeFolderMissing        = "folder_missing"
 	CodeUnreachable          = "unreachable"
+	CodeEventMixed           = "event_mixed"
 	CodeReserved             = "reserved"
 	CodeLabelsNotKept        = "labels_not_kept"
 	CodeLLMUpstreamNotFound  = "llm_upstream_not_found"
@@ -156,6 +157,7 @@ type graphCheck struct {
 	entries []int
 	events  []string
 	adj     [][]int
+	lines   []Edge
 	checks  []*llmupstreams.NodeCheck
 	vars    condexpr.Scope
 }
@@ -210,6 +212,7 @@ func (c *graphCheck) run(ctx context.Context) error {
 	c.parseConfigs()
 	c.checkEdges()
 	c.reach()
+	c.eventMixed()
 	for i, n := range c.g.Nodes {
 		if c.events[i] == "" && !slices.Contains(c.entries, i) && n.Kind != nodes.KindEventSource && n.Kind != nodes.KindStart {
 			c.warn(nodeLoc(n.ID), CodeUnreachable)
@@ -398,6 +401,7 @@ func (c *graphCheck) checkEdges() {
 			continue
 		}
 		adj[fi] = append(adj[fi], ti)
+		c.lines = append(c.lines, e)
 	}
 	onCycle := make([]bool, len(c.g.Nodes))
 	markCycles(adj, onCycle)
@@ -433,6 +437,20 @@ func (c *graphCheck) reach() {
 					queue = append(queue, w)
 				}
 			}
+		}
+	}
+}
+
+// eventMixed reports each line that carries a later event into a node an
+// earlier event already reached. Because reach lets the earlier event win and
+// binds everything downstream to it, only the line where the events meet
+// differs on its two ends, so each meeting is reported once and not again
+// further down.
+func (c *graphCheck) eventMixed() {
+	for _, e := range c.lines {
+		from, to := c.events[c.byID[e.From]], c.events[c.byID[e.To]]
+		if from != "" && to != "" && from != to {
+			c.add(edgeLoc(e), CodeEventMixed)
 		}
 	}
 }
