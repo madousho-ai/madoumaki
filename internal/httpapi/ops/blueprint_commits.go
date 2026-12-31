@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"reflect"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -216,6 +218,7 @@ func RegisterBlueprintCommits(api huma.API, svc *blueprint.Service) {
 	created := api.OpenAPI().Paths[base].Post
 	created.Responses["200"] = &huma.Response{Description: "Nothing changed; no commit was written", Content: created.Responses["201"].Content}
 	documentGraphInvalid(api, created)
+	documentConflict(api, created)
 
 	huma.Register(api, Action(huma.Operation{
 		OperationID: "getBlueprintCommit", Method: http.MethodGet, Path: base + "/{commit_id}",
@@ -298,6 +301,95 @@ func RegisterBlueprintCommits(api huma.API, svc *blueprint.Service) {
 func documentGraphInvalid(api huma.API, o *huma.Operation) {
 	schema := api.OpenAPI().Components.Schemas.Schema(reflect.TypeFor[GraphInvalidError](), true, "GraphInvalidError")
 	if r := o.Responses["422"]; r != nil {
+		for _, mt := range r.Content {
+			mt.Schema = schema
+		}
+	}
+}
+
+type MergeConflictItem struct {
+	ID        string          `json:"id" doc:"c1, c2, … in this response"`
+	Kind      string          `json:"kind" enum:"value,order,deleted,edge_target,callee" doc:"value: both sides changed it; order: both reordered a list kept by ID; deleted: one side deleted the node or blueprint the other changed; edge_target: an edge to a node the other side deleted; callee: a call to a sub blueprint the other side deleted"`
+	Blueprint string          `json:"blueprint,omitempty" doc:"Blueprint key; empty for a folder"`
+	Folder    string          `json:"folder,omitempty" doc:"Folder key, only for a folder name"`
+	Node      string          `json:"node,omitempty"`
+	Port      string          `json:"port,omitempty" doc:"Execution output, only for an edge"`
+	Path      string          `json:"path,omitempty" doc:"Field within the node, blueprint or folder, segments joined by dots (config.questions.ad); empty for an edge"`
+	Base      json.RawMessage `json:"base" nullable:"true" doc:"null when the item is not in the base"`
+	Theirs    json.RawMessage `json:"theirs" nullable:"true" doc:"The head's value; null when the head has none (deleted)"`
+	Mine      json.RawMessage `json:"mine" nullable:"true" doc:"null when mine has none (deleted)"`
+	By        MergeActor      `json:"by" doc:"Who made the head commit"`
+}
+
+type MergeActor struct {
+	ID   int64  `json:"id" doc:"Telegram user ID"`
+	Name string `json:"name" doc:"Display name; empty when unknown"`
+}
+
+type MergeHead struct {
+	ID int64      `json:"id"`
+	By MergeActor `json:"by"`
+	At time.Time  `json:"at"`
+}
+
+type MergeRenamed struct {
+	Blueprint string `json:"blueprint"`
+	Kind      string `json:"kind" enum:"id,ref,name" doc:"A node ID, a node's ref name, or a new sub blueprint's name"`
+	Node      string `json:"node,omitempty" doc:"The node's ID after the change"`
+	From      string `json:"from"`
+	To        string `json:"to"`
+}
+
+// MergeConflictError is the body of a commit's 409 conflict (contracts/commits.md §3.4).
+type MergeConflictError struct {
+	huma.ErrorModel
+
+	Head      *MergeHead                 `json:"head"`
+	Workspace *WorkspaceBody             `json:"workspace" doc:"The merge so far as changes on the head; my value at each conflict, the kept copy where one side deleted"`
+	Conflicts []MergeConflictItem        `json:"conflicts"`
+	Issues    map[string]BlueprintIssues `json:"issues" doc:"Check of the merged blueprints when it failed; empty otherwise"`
+	Renamed   []MergeRenamed             `json:"renamed"`
+}
+
+func mergeConflict(e *blueprint.OpError) huma.StatusError {
+	out := &MergeConflictError{Workspace: workspaceBody(e.Workspace),
+		Conflicts: []MergeConflictItem{}, Issues: map[string]BlueprintIssues{}, Renamed: []MergeRenamed{}}
+	if m, ok := huma.NewError(http.StatusConflict, "conflict").(*huma.ErrorModel); ok {
+		out.ErrorModel = *m
+	}
+	if e.Issues != nil {
+		out.Issues = issues(*e.Issues)
+	}
+	var by MergeActor
+	if h := e.Merge.Head; h != nil {
+		by = MergeActor{ID: h.CommittedBy.TelegramID}
+		if n := h.CommittedBy.DisplayName; n != nil {
+			by.Name = *n
+		}
+		out.Head = &MergeHead{ID: h.ID, By: by, At: h.CreatedAt.UTC()}
+	}
+	null := json.RawMessage("null")
+	or := func(v json.RawMessage) json.RawMessage {
+		if v == nil {
+			return null
+		}
+		return v
+	}
+	for i, c := range e.Merge.Conflicts {
+		it := MergeConflictItem{ID: "c" + strconv.Itoa(i+1), Kind: c.Kind, Blueprint: c.Path.Blueprint, Folder: c.Path.Folder, Node: c.Path.Node,
+			Port: c.Path.Port, Path: strings.ReplaceAll(c.Path.Field, "/", "."), Base: or(c.Base), Theirs: or(c.Theirs), Mine: or(c.Mine), By: by}
+		out.Conflicts = append(out.Conflicts, it)
+	}
+	for _, r := range e.Merge.Renamed {
+		out.Renamed = append(out.Renamed, MergeRenamed(r))
+	}
+	return out
+}
+
+// documentConflict replaces the plain 409 schema: commitBlueprints' conflict carries the merge.
+func documentConflict(api huma.API, o *huma.Operation) {
+	schema := api.OpenAPI().Components.Schemas.Schema(reflect.TypeFor[MergeConflictError](), true, "MergeConflictError")
+	if r := o.Responses["409"]; r != nil {
 		for _, mt := range r.Content {
 			mt.Schema = schema
 		}

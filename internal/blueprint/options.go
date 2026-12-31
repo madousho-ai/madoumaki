@@ -95,6 +95,7 @@ type Limits struct {
 	PlainInputHelp  int
 	TextConst       int
 	SwitchBranches  int
+	FolderName      int
 }
 
 type EditorOptions struct {
@@ -150,6 +151,7 @@ func limits() Limits {
 		// ValidNodeDescription (MaxNodeDescription).
 		PlainInputs: nodes.MaxPlainInputs, PlainInputName: nodes.MaxName, PlainInputHelp: nodes.MaxNodeDescription,
 		TextConst: nodes.MaxTextConst, SwitchBranches: nodes.MaxSwitchBranches,
+		FolderName: MaxFolderName,
 	}
 }
 

@@ -39,6 +39,23 @@ export function subList(view: Record<string, { name: string }>, main: string): S
     .sort((a, b) => a.name.localeCompare(b.name) || a.key.localeCompare(b.key))
 }
 
+export interface FolderGroup {
+  // null：不放文件夹
+  key: string | null
+  name: string
+  subs: SubEntry[]
+}
+
+// 文件夹按名字排在前，「不放文件夹」在最后；指向文件夹表里没有的键的子蓝图算不放文件夹（检查会报 folder_missing）
+export function folderGroups(view: Record<string, { name: string; folder: string | null }>, folders: Record<string, string>, main: string): FolderGroup[] {
+  const subs = subList(view, main)
+  const groups: FolderGroup[] = Object.entries(folders)
+    .map(([key, name]) => ({ key, name, subs: subs.filter((b) => view[b.key].folder === key) }))
+    .sort((a, b) => a.name.localeCompare(b.name) || a.key.localeCompare(b.key))
+  groups.push({ key: null, name: '', subs: subs.filter((b) => { const f = view[b.key].folder; return f === null || !(f in folders) }) })
+  return groups
+}
+
 const ID_CHARS = 'abcdefghijklmnopqrstuvwxyz0123456789'
 
 // 调用节点按 ID 存值，所以 ID 在浏览器里随机生成、改名不改；形状要合后端的 ^[A-Za-z0-9_-]{1,32}$

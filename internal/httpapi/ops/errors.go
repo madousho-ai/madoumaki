@@ -179,6 +179,9 @@ func blueprintOpErr(e *blueprint.OpError) error {
 	case blueprint.ReasonBaseGone:
 		status = http.StatusGone
 	}
+	if e.Merge != nil {
+		return huma.ErrorWithHeaders(mergeConflict(e), http.Header{"X-Madoumaki-Reason": {e.Reason}})
+	}
 	if e.Issues != nil {
 		return huma.ErrorWithHeaders(graphInvalid(status, e), http.Header{"X-Madoumaki-Reason": {e.Reason}})
 	}

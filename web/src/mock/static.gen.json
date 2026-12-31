@@ -825,7 +825,8 @@
       "plain_input_name": 32,
       "plain_input_help": 120,
       "text_const": 2000,
-      "switch_branches": 20
+      "switch_branches": 20,
+      "folder_name": 32
     },
     "service_kinds": [
       "join",
@@ -1455,6 +1456,17 @@
             "kind": "number"
           }
         }
+      }
+    },
+    "id_lists": {
+      "decision": {
+        "questions": "name"
+      },
+      "start": {
+        "inputs": "id"
+      },
+      "switch": {
+        "branches": "id"
       }
     }
   }

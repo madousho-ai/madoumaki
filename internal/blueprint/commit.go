@@ -72,6 +72,8 @@ type candidate struct {
 	// kind is store.CommitKindNormal when empty.
 	kind         string
 	restoredFrom *int64
+	// mine is set for a merge commit: "mine" is written first as commit P.
+	mine *mineCommit
 }
 
 func (s *Service) commitOnce(ctx context.Context, groupID, by int64, req WorkspaceBody, message string) (*CommitResult, error) {
@@ -123,19 +125,22 @@ func (s *Service) candidate(ctx context.Context, groupID int64, req WorkspaceBod
 	if err != nil {
 		return nil, err
 	}
-	if !sameID(req.Base, h) {
-		return nil, ErrConflict
+	if set, err = stripChanged(set); err != nil {
+		return nil, err
 	}
-	for k, b := range set.Blueprints {
-		if b.VersionID != nil {
-			continue
+	var mine *mineCommit
+	var merged *mergeState
+	if !sameID(req.Base, h) {
+		if h == nil {
+			return nil, ErrConflict
 		}
-		if b.Graph, err = stripProtocols(b.Graph); err != nil {
+		if merged, err = s.merge(ctx, groupID, *h, base, set); err != nil {
 			return nil, err
 		}
-		set.Blueprints[k] = b
+		mine = &mineCommit{set: set, parent: req.Base}
+		set, base = merged.set, merged.head
 	}
-	opts, err := s.validateOptions(ctx, groupID, req.Base)
+	opts, err := s.validateOptions(ctx, groupID, h)
 	if err != nil {
 		return nil, err
 	}
@@ -149,6 +154,9 @@ func (s *Service) candidate(ctx context.Context, groupID int64, req WorkspaceBod
 	if res.Err != nil {
 		return nil, res.Err
 	}
+	if merged != nil && (len(merged.conflicts) > 0 || res.HasErrors()) {
+		return nil, merged.err(set, res)
+	}
 	if res.HasErrors() {
 		return nil, &OpError{Reason: ReasonGraphInvalid, Issues: &res}
 	}
@@ -158,7 +166,76 @@ func (s *Service) candidate(ctx context.Context, groupID int64, req WorkspaceBod
 			descs[k] = *b.Description
 		}
 	}
-	return &candidate{head: h, set: set, base: base, off: off, check: res, descs: descs}, nil
+	return &candidate{head: h, set: set, base: base, off: off, check: res, descs: descs, mine: mine}, nil
+}
+
+func stripChanged(set Set) (Set, error) {
+	for k, b := range set.Blueprints {
+		if b.VersionID != nil {
+			continue
+		}
+		g, err := stripProtocols(b.Graph)
+		if err != nil {
+			return Set{}, err
+		}
+		b.Graph = g
+		set.Blueprints[k] = b
+	}
+	return set, nil
+}
+
+// mineCommit is "mine" of a merge, written as its own commit P before the merge commit.
+type mineCommit struct {
+	set    Set
+	parent *int64
+}
+
+type mergeState struct {
+	head      *loadedCommit
+	view      *HeadView
+	set       Set
+	conflicts []Conflict
+	renamed   []Renamed
+}
+
+// merge is step ② for a base that is no longer the head: Merge(B, H, M). A base of nil is a workspace
+// started before the group's first commit.
+func (s *Service) merge(ctx context.Context, groupID, h int64, base *loadedCommit, m Set) (*mergeState, error) {
+	head, err := loadCommit(ctx, s.o.DB, groupID, h)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, errHeadChanged
+	}
+	if err != nil {
+		return nil, err
+	}
+	b := EmptySet()
+	if base != nil {
+		b = base.set
+	}
+	set, conflicts, renamed := Merge(b, head.set, m)
+	view, err := s.headView(ctx, s.o.DB, groupID, head)
+	if err != nil {
+		return nil, err
+	}
+	return &mergeState{head: head, view: view, set: set, conflicts: conflicts, renamed: renamed}, nil
+}
+
+// err is the 409 conflict of a merge: the conflicts, the check of the merged set and the merged set as a
+// workspace on the head, my value at each conflict.
+func (m *mergeState) err(set Set, res Result) error {
+	ws := restoreWorkspace(set, m.head.set, m.head.set.Base)
+	for k, b := range set.Blueprints {
+		if hb, ok := m.head.set.Blueprints[k]; ok {
+			if same, err := sameBlueprint(b, hb); err == nil && same {
+				delete(ws.Blueprints, k)
+			}
+		}
+	}
+	e := &OpError{Reason: ReasonConflict, Workspace: &ws, Merge: &MergeConflict{Head: m.view, Conflicts: m.conflicts, Renamed: m.renamed}}
+	if res.HasErrors() {
+		e.Issues = &res
+	}
+	return e
 }
 
 func sameID(a, b *int64) bool {
@@ -261,47 +338,49 @@ func (s *Service) writeCommit(ctx context.Context, tx *gorm.DB, groupID, by int6
 	if !ok {
 		return 0, errHeadChanged
 	}
+	// The check ran outside the transaction; a group LLM upstream deleted since would otherwise be
+	// committed into the head. Deleting one locks the group row and checks the head (LockGroupHead), so
+	// after ClaimHead the two are serialized and this read sees the deletion. Another round then reports
+	// it through the check.
+	if gone, err := upstreamsGone(ctx, tx, groupID, c.set); err != nil {
+		return 0, err
+	} else if gone {
+		return 0, errHeadChanged
+	}
 	now := s.now()
-	items := make([]store.BlueprintCommitItem, 0, len(c.set.Blueprints))
-	for _, k := range c.set.Keys() {
-		b := c.set.Blueprints[k]
-		row, err := s.ensureRow(ctx, tx, groupID, by, k, c.descs[k], now)
+	var mergeParent *int64
+	var mineVersions map[string]int64
+	if c.mine != nil {
+		// research R11: "mine" is kept as commit P (parent B) before the merge commit, so the merge
+		// commit's second parent shows what this user wrote; with B as the second parent the history
+		// could not tell what was merged. P never becomes the head: head_commit_id is only moved by the
+		// conditional update below, to the merge commit.
+		p, versions, err := s.insertCommit(ctx, tx, groupID, by, c.mine.set, c.descs, nil, now, &store.BlueprintCommit{
+			GroupID: groupID, ParentID: c.mine.parent, Kind: store.CommitKindMine, CommittedBy: by, Message: message,
+			CreatedAt: now, SupersededAt: &now,
+		})
 		if err != nil {
 			return 0, err
 		}
-		vid := b.VersionID
-		if vid == nil {
-			if vid, err = s.writeVersion(ctx, tx, groupID, by, row.ID, b.Graph, now); err != nil {
-				return 0, err
-			}
-		}
-		it := store.BlueprintCommitItem{BlueprintID: row.ID, VersionID: *vid, Name: b.Name}
-		if b.Folder != "" {
-			f := b.Folder
-			it.FolderKey = &f
-		}
-		items = append(items, it)
-	}
-	folders, err := encodeFolders(c.set.Folders)
-	if err != nil {
-		return 0, err
-	}
-	main := c.set.Blueprints[MainKey].Graph
-	wired, err := json.Marshal(wiredEvents(main))
-	if err != nil {
-		return 0, err
+		mergeParent, mineVersions = &p.ID, versions
 	}
 	kind := c.kind
 	if kind == "" {
 		kind = store.CommitKindNormal
 	}
-	commit := &store.BlueprintCommit{
-		GroupID: groupID, ParentID: c.head, Kind: kind, CommittedBy: by, Message: message,
-		CreatedAt: now, Folders: folders, WiredEvents: string(wired), RestoredFrom: c.restoredFrom,
+	if mergeParent != nil {
+		kind = store.CommitKindMerge
 	}
-	if err := store.InsertCommit(ctx, tx, commit, items); err != nil {
+	commit, _, err := s.insertCommit(ctx, tx, groupID, by, c.set, c.descs, mineVersions, now, &store.BlueprintCommit{
+		GroupID: groupID, ParentID: c.head, MergeParentID: mergeParent, Kind: kind, CommittedBy: by, Message: message,
+		CreatedAt: now, RestoredFrom: c.restoredFrom,
+	})
+	if err != nil {
 		return 0, err
 	}
+	main := c.set.Blueprints[MainKey].Graph
+	// The head moves only through this conditional update on the old head (research R10): SQLite has no
+	// row locks, and the highest commit ID is not the head (P above never is).
 	if ok, err := store.AdvanceHead(tx, groupID, c.head, commit.ID); err != nil {
 		return 0, err
 	} else if !ok {
@@ -320,6 +399,69 @@ func (s *Service) writeCommit(ctx context.Context, tx *gorm.DB, groupID, by int6
 		return 0, err
 	}
 	return commit.ID, nil
+}
+
+// insertCommit writes the versions set needs and commit c with its items. A changed blueprint whose graph
+// equals one already written for "mine" (reuse, by key) points at that version instead of a new one. It
+// returns the version written or reused for each key.
+func (s *Service) insertCommit(ctx context.Context, tx *gorm.DB, groupID, by int64, set Set, descs map[string]string,
+	reuse map[string]int64, now time.Time, c *store.BlueprintCommit) (*store.BlueprintCommit, map[string]int64, error) {
+	items := make([]store.BlueprintCommitItem, 0, len(set.Blueprints))
+	versions := map[string]int64{}
+	for _, k := range set.Keys() {
+		b := set.Blueprints[k]
+		row, err := s.ensureRow(ctx, tx, groupID, by, k, descs[k], now)
+		if err != nil {
+			return nil, nil, err
+		}
+		vid := b.VersionID
+		if vid == nil {
+			if r, ok := reuse[k]; ok {
+				if same, err := s.sameAsVersion(ctx, tx, groupID, b.Graph, r); err != nil {
+					return nil, nil, err
+				} else if same {
+					vid = &r
+				}
+			}
+		}
+		if vid == nil {
+			if vid, err = s.writeVersion(ctx, tx, groupID, by, row.ID, b.Graph, now); err != nil {
+				return nil, nil, err
+			}
+		}
+		versions[k] = *vid
+		it := store.BlueprintCommitItem{BlueprintID: row.ID, VersionID: *vid, Name: b.Name}
+		if b.Folder != "" {
+			f := b.Folder
+			it.FolderKey = &f
+		}
+		items = append(items, it)
+	}
+	folders, err := encodeFolders(set.Folders)
+	if err != nil {
+		return nil, nil, err
+	}
+	wired, err := json.Marshal(wiredEvents(set.Blueprints[MainKey].Graph))
+	if err != nil {
+		return nil, nil, err
+	}
+	c.Folders, c.WiredEvents = folders, string(wired)
+	if err := store.InsertCommit(ctx, tx, c, items); err != nil {
+		return nil, nil, err
+	}
+	return c, versions, nil
+}
+
+func (s *Service) sameAsVersion(ctx context.Context, tx *gorm.DB, groupID int64, g Graph, versionID int64) (bool, error) {
+	v, err := store.GetVersionByID(ctx, tx, groupID, versionID)
+	if err != nil {
+		return false, err
+	}
+	doc, err := encodeGraph(g)
+	if err != nil {
+		return false, err
+	}
+	return doc == v.Graph, nil
 }
 
 func (s *Service) ensureRow(ctx context.Context, tx *gorm.DB, groupID, by int64, key, description string, now time.Time) (*store.Blueprint, error) {
@@ -351,4 +493,35 @@ func (s *Service) writeVersion(ctx context.Context, tx *gorm.DB, groupID, by, bl
 		return nil, err
 	}
 	return &v.ID, nil
+}
+
+func upstreamsGone(ctx context.Context, tx *gorm.DB, groupID int64, set Set) (bool, error) {
+	for _, k := range set.Keys() {
+		b := set.Blueprints[k]
+		if b.VersionID != nil {
+			continue
+		}
+		for _, n := range b.Graph.Nodes {
+			if n.Kind != nodes.KindDecision {
+				continue
+			}
+			var c struct {
+				LLMUpstream struct {
+					Kind string `json:"kind"`
+					ID   int64  `json:"id"`
+				} `json:"llm_upstream"`
+			}
+			if json.Unmarshal(n.Config, &c) != nil || c.LLMUpstream.Kind != nodes.UpstreamGroup {
+				continue
+			}
+			_, err := store.GetGroupLLMUpstream(ctx, tx, groupID, c.LLMUpstream.ID)
+			if errors.Is(err, store.ErrNotFound) {
+				return true, nil
+			}
+			if err != nil {
+				return false, err
+			}
+		}
+	}
+	return false, nil
 }

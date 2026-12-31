@@ -23,6 +23,7 @@ const ports = computed(() => canvas.ports(props.id))
 const hasPorts = computed(() => ports.value.inputs.length + ports.value.outputs.length > 0)
 const errors = computed(() => canvas.errorCount(props.id))
 const warnings = computed(() => canvas.warningCount(props.id))
+const conflicts = computed(() => canvas.conflictCount?.(props.id) ?? 0)
 const category = computed(() => CATEGORY[props.kind])
 const walk = computed(() => canvas.walk(props.id))
 const walkClass = computed(() => {
@@ -92,7 +93,7 @@ function connectable(p: CanvasPort, input: boolean) {
 <template>
   <div
     class="bp-node"
-    :class="[`cat-${category}`, walkClass, { selected, 'has-error': errors > 0, 'has-warning': !errors && warnings > 0 }]"
+    :class="[`cat-${category}`, walkClass, { selected, 'has-error': errors > 0, 'has-warning': !errors && warnings > 0, 'has-conflict': conflicts > 0 }]"
     :data-step="walk && walk !== 'dim' ? walk.step : undefined"
     :data-testid="`node-${id}`"
   >
@@ -110,6 +111,18 @@ function connectable(p: CanvasPort, input: boolean) {
         class="bp-node-ref mono"
         :title="refName"
       >{{ refName }}</code>
+      <span
+        v-if="conflicts"
+        class="bp-node-mark bp-node-conflict"
+        :title="t('blueprintConflict.nodeMark', { n: conflicts })"
+        :data-testid="`node-conflict-${id}`"
+      >
+        <AppIcon
+          name="branch"
+          :size="10"
+        />{{ conflicts }}
+        <span class="sr-only">{{ t('blueprintConflict.nodeMark', { n: conflicts }) }}</span>
+      </span>
       <span
         v-if="errors"
         class="bp-node-error"
@@ -269,6 +282,15 @@ function connectable(p: CanvasPort, input: boolean) {
 }
 .bp-node.has-warning {
   border-color: color-mix(in srgb, var(--warning) 70%, var(--edge));
+}
+/* 冲突是「两个人的改动撞在这里」：节点外面套一圈虚线，和结构错误的红边框叠得住 */
+.bp-node.has-conflict {
+  outline: 1.5px dashed var(--warning);
+  outline-offset: 4px;
+}
+.bp-node-conflict {
+  --tone: var(--warning);
+  flex: none;
 }
 .bp-node-head {
   position: relative;

@@ -14,6 +14,8 @@ import type {
 } from '../../api/gen/types.gen'
 import { STATIC } from '../../mock/static'
 import { placeholders } from '../../testing/i18n'
+import { conflictPlaceholders } from '../../testing/conflict'
+import type { MergeConflictError } from '../../api/gen/types.gen'
 import { useWorkspaceStore } from '../workspace'
 import CommitDialog from './CommitDialog.vue'
 
@@ -641,6 +643,146 @@ describe('CommitDialog', () => {
       await submit(w)
       expect(api.commitBlueprints).toHaveBeenCalledTimes(2)
       expect(w.emitted('committed')).toHaveLength(1)
+    })
+  })
+
+  // ---- T120：提交合不上（409 conflict 带着合到一半的工作区） ----
+  describe('409 conflict with the merge (T120)', () => {
+    const LI = { id: 4, name: '李四' }
+    const LABELS = { id: 'x1', kind: 'value' as const, blueprint: 'spam', node: 'l1', path: 'config.labels', base: ['广告'], theirs: ['广告', '外链'], mine: ['广告', '引流'], by: LI }
+    const MERGE: MergeConflictError = {
+      title: 'Conflict',
+      status: 409,
+      detail: 'conflict',
+      head: { id: 44, by: LI, at: '2026-12-31T10:00:00Z' },
+      workspace: { base: 44, blueprints: { spam: { name: 'ad-check', folder: 'f1', graph: SPAM_EDITED } }, deleted: [], folders: { f1: '过滤' } },
+      conflicts: [LABELS],
+      issues: {},
+      renamed: [
+        { blueprint: 'spam', kind: 'ref', node: 'l1', from: 'l1', to: 'l2' },
+        { blueprint: 'hello', kind: 'name', from: 'welcome', to: 'welcome(2)' },
+      ],
+    }
+    const blocked = (w: Wrapper) => w.find('[data-testid="commit-blocked"]')
+
+    beforeEach(() => {
+      conflictPlaceholders()
+    })
+
+    it('takes the merge in, closes and says how many conflicts are left and who committed', async () => {
+      const ws = await workspace()
+      api.commitBlueprints.mockResolvedValue(fail(409, 'conflict', structuredClone(MERGE)))
+      const w = mountDialog()
+      await submit(w)
+      expect(api.getBlueprintCommit).toHaveBeenLastCalledWith({ path: { group_id: 12, commit_id: 44 } })
+      expect(w.emitted('update:show')).toEqual([[false]])
+      expect(toast.warning.mock.calls).toEqual([[t('blueprintConflict.mergedLeft', { name: '李四', n: 1 })]])
+      expect([ws.base, ws.merge?.head.id, ws.pendingConflicts.map((c) => c.id)]).toEqual([44, 44, ['x1']])
+      expect(ws.blueprints).toEqual(MERGE.workspace.blueprints)
+      expect(w.emitted('committed')).toBeUndefined()
+      expect(w.find('[data-testid="commit-error"]').exists()).toBe(false)
+    })
+
+    it('says the merge only failed the check when there is no conflict', async () => {
+      const ws = await workspace()
+      api.commitBlueprints.mockResolvedValue(fail(409, 'conflict', { ...structuredClone(MERGE), conflicts: [], issues: { spam: issues([problem(1)]) } }))
+      const w = mountDialog()
+      await submit(w)
+      expect(w.emitted('update:show')).toEqual([[false]])
+      expect(toast.warning.mock.calls).toEqual([[t('blueprintConflict.mergedErrors', { name: '李四' })]])
+      expect(ws.merge?.head.id).toBe(44)
+    })
+
+    it('takes the reason from the body when the header is missing', async () => {
+      const ws = await workspace()
+      api.commitBlueprints.mockResolvedValue(fail(409, null, structuredClone(MERGE)))
+      const w = mountDialog()
+      await submit(w)
+      expect(ws.base).toBe(44)
+      expect(w.emitted('update:show')).toEqual([[false]])
+    })
+
+    it('goes by the header over the body: head_moved stays a plain failure', async () => {
+      const ws = await workspace()
+      api.commitBlueprints.mockResolvedValue(fail(409, 'head_moved', structuredClone(MERGE)))
+      const w = mountDialog()
+      await submit(w)
+      expect(w.get('[data-testid="commit-error"]').text()).toBe(t('blueprintCommit.headMoved'))
+      expect([ws.base, ws.merge]).toEqual([42, null])
+      expect(w.emitted('update:show')).toBeUndefined()
+    })
+
+    it('stays open with the changes as they were when the new head cannot be fetched', async () => {
+      const ws = await workspace()
+      api.commitBlueprints.mockResolvedValue(fail(409, 'conflict', structuredClone(MERGE)))
+      api.getBlueprintCommit.mockResolvedValue({ data: undefined, error: {}, response: new Response(null, { status: 404 }) })
+      const w = mountDialog()
+      await submit(w)
+      expect(w.get('[data-testid="commit-error"]').text()).toBe(t('blueprintConflict.adoptFailed'))
+      expect(w.emitted('update:show')).toBeUndefined()
+      expect(toast.warning).not.toHaveBeenCalled()
+      expect([ws.base, ws.merge, ws.changedKeys]).toEqual([42, null, ['spam', 'main', 'hello']])
+      expect(disabled(w)).toBe(false)
+    })
+
+    describe('while merging', () => {
+      async function merging() {
+        const ws = await workspace()
+        await ws.adoptMerge(structuredClone(MERGE))
+        return ws
+      }
+
+      it('blocks the commit while a conflict is left, and lets it go once handled', async () => {
+        const ws = await merging()
+        const w = mountDialog()
+        expect(blocked(w).text()).toBe(t('blueprintConflict.blockedLeft', { n: 1 }))
+        expect(disabled(w)).toBe(true)
+        await submit(w)
+        await w.get('[data-testid="commit-message"]').trigger('keydown', { key: 'Enter', ctrlKey: true })
+        await flushPromises()
+        expect(api.commitBlueprints).not.toHaveBeenCalled()
+        ws.resolveConflict('x1')
+        await flushPromises()
+        expect(blocked(w).exists()).toBe(false)
+        expect(disabled(w)).toBe(false)
+        api.commitBlueprints.mockResolvedValue(ok(result(ref(45)), 201))
+        await submit(w)
+        expect(api.commitBlueprints).toHaveBeenCalledTimes(1)
+        expect(api.commitBlueprints.mock.calls[0][0].body.base).toBe(44)
+      })
+
+      it('blocks the commit while the check of the merge has errors, all conflicts handled', async () => {
+        const ws = await merging()
+        ws.resolveConflict('x1')
+        ws.applyCheck({ spam: issues([problem(1)]) })
+        const w = mountDialog()
+        expect(blocked(w).text()).toBe(t('blueprintConflict.blockedErrors'))
+        expect(disabled(w)).toBe(true)
+        ws.applyCheck({ spam: issues([]) })
+        await flushPromises()
+        expect(blocked(w).exists()).toBe(false)
+      })
+
+      it('does not block a commit outside a merge, errors or not', async () => {
+        const ws = await workspace()
+        ws.applyCheck({ spam: issues([problem(1)]) })
+        const w = mountDialog()
+        expect(blocked(w).exists()).toBe(false)
+        expect(disabled(w)).toBe(false)
+      })
+
+      it('lists what the merge renamed', async () => {
+        await merging()
+        const w = mountDialog()
+        expect(w.get('[data-testid="commit-renamed"] h3').text()).toBe(t('blueprintConflict.renamed', { n: 2 }))
+        expect(w.get('[data-testid="commit-renamed-0"]').text()).toBe(t('blueprintConflict.renamedRef', { from: 'l1', to: 'l2', blueprint: 'ad-check', node: '标记' }))
+        expect(w.get('[data-testid="commit-renamed-1"]').text()).toBe(t('blueprintConflict.renamedName', { from: 'welcome', to: 'welcome(2)', blueprint: 'welcome', node: '' }))
+      })
+
+      it('lists no renames outside a merge', async () => {
+        await workspace()
+        expect(mountDialog().find('[data-testid="commit-renamed"]').exists()).toBe(false)
+      })
     })
   })
 })

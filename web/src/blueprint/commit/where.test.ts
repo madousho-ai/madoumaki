@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
 import { defineComponent } from 'vue'
 import type { Graph } from '../../api/gen/types.gen'
 import { i18n } from '../../i18n'
 import { placeholders } from '../../testing/i18n'
+import { useWorkspaceStore } from '../workspace'
 import { useWhereText } from './where'
 
 const t = (key: string, named: Record<string, unknown> = {}) => i18n.global.t(key, named)
@@ -11,6 +13,8 @@ const t = (key: string, named: Record<string, unknown> = {}) => i18n.global.t(ke
 placeholders({
   'blueprintCommit.whereNode': ['name'],
   'blueprintCommit.whereEdge': ['name', 'port'],
+  'blueprintCommit.whereFolder': ['name'],
+  'blueprintCommit.whereFolders': [],
 })
 
 type GraphNode = NonNullable<Graph['nodes']>[number]
@@ -104,5 +108,25 @@ describe('where', () => {
 
   it.each(['graph', 'name', 'folder', ''])('has no place for the location %j', (location) => {
     expect(where.where(GRAPH, location)).toBe(null)
+  })
+})
+
+describe('where, for folders (US7)', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    useWorkspaceStore().folders = { fb: 'Anti spam', fa: 'Greeting' }
+  })
+
+  it('names the folder a folder location is about, by its name in the workspace', () => {
+    expect(where.where(GRAPH, 'folders/fb/name')).toBe(t('blueprintCommit.whereFolder', { name: 'Anti spam' }))
+    expect(where.where(GRAPH, 'folders/fa')).toBe(t('blueprintCommit.whereFolder', { name: 'Greeting' }))
+  })
+
+  it('falls back to the key of a folder the workspace does not have', () => {
+    expect(where.where(GRAPH, 'folders/fgone/name')).toBe(t('blueprintCommit.whereFolder', { name: 'fgone' }))
+  })
+
+  it('says the folder tree as a whole for the folders location itself', () => {
+    expect(where.where(GRAPH, 'folders')).toBe(t('blueprintCommit.whereFolders'))
   })
 })

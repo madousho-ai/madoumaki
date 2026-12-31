@@ -12,12 +12,12 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { NButton, useMessage } from 'naive-ui'
 import { commitBlueprints } from '../../api/gen/sdk.gen'
-import type { BlueprintIssues, BlueprintProblem } from '../../api/gen/types.gen'
+import type { BlueprintIssues, BlueprintProblem, MergeRenamed } from '../../api/gen/types.gen'
 import { REASON_HEADER, type FieldError } from '../../api/result'
 import AppIcon from '../../components/AppIcon.vue'
 import DialogShell from '../../components/DialogShell.vue'
 import { useIssueText } from '../text'
-import { MAIN_KEY, useWorkspaceStore } from '../workspace'
+import { MAIN_KEY, mergeConflictOf, useWorkspaceStore } from '../workspace'
 import { refusalsOf, useRefusalText } from './refusal'
 import { useWhereText } from './where'
 
@@ -70,6 +70,22 @@ const problems = computed(() => {
 })
 const problemCount = computed(() => problems.value.reduce((n, p) => n + p.list.length, 0))
 
+// 合到一半：冲突没处理完、合并结果检查没过都不让提交，说清还差什么
+const merging = computed(() => ws.merge !== null)
+const blocked = computed(() => {
+  if (ws.canCommit) return null
+  const left = ws.pendingConflicts.length
+  return left ? t('blueprintConflict.blockedLeft', { n: left }) : t('blueprintConflict.blockedErrors')
+})
+const renamed = computed(() => ws.merge?.renamed ?? [])
+
+function renamedText(r: MergeRenamed): string {
+  const params = { from: r.from, to: r.to, blueprint: nameOf(r.blueprint), node: r.node ? whereText.nodeName(ws.view[r.blueprint]?.graph, r.node) : '' }
+  if (r.kind === 'name') return t('blueprintConflict.renamedName', params)
+  if (r.kind === 'id') return t('blueprintConflict.renamedId', params)
+  return t('blueprintConflict.renamedRef', params)
+}
+
 watch(show, (open) => {
   if (!open) return
   failure.value = null
@@ -90,7 +106,7 @@ function failureText(status: number, reason: string | null, errors: FieldError[]
 
 async function submit() {
   const groupId = ws.groupId
-  if (busy.value || groupId === null || tooLong.value) return
+  if (busy.value || groupId === null || tooLong.value || !ws.canCommit) return
   busy.value = true
   failure.value = null
   try {
@@ -115,6 +131,22 @@ async function submit() {
       emit('invalid', body.issues)
       return
     }
+    const merged = mergeConflictOf(status, reason ?? detailOf(res.error), res.error)
+    if (merged) {
+      try {
+        await ws.adoptMerge(merged)
+      } catch {
+        failure.value = t('blueprintConflict.adoptFailed')
+        return
+      }
+      show.value = false
+      message.warning(
+        ws.pendingConflicts.length
+          ? t('blueprintConflict.mergedLeft', { name: merged.head.by.name, n: ws.pendingConflicts.length })
+          : t('blueprintConflict.mergedErrors', { name: merged.head.by.name }),
+      )
+      return
+    }
     if (status === 410 || reason === 'base_gone') {
       show.value = false
       ws.markBaseGone()
@@ -126,6 +158,11 @@ async function submit() {
   } finally {
     busy.value = false
   }
+}
+
+function detailOf(body: unknown): string | null {
+  const d = (body as { detail?: unknown } | undefined)?.detail
+  return typeof d === 'string' ? d : null
 }
 
 function fieldErrors(body: unknown): FieldError[] {
@@ -172,6 +209,18 @@ function openBlueprint(key: string, location?: string) {
           name="warn"
           :size="16"
         /><span>{{ failure }}</span>
+      </div>
+
+      <div
+        v-if="blocked"
+        class="rg-notice tone-warning"
+        role="status"
+        data-testid="commit-blocked"
+      >
+        <AppIcon
+          name="branch"
+          :size="16"
+        /><span>{{ blocked }}</span>
       </div>
 
       <section class="cd-section">
@@ -282,6 +331,25 @@ function openBlueprint(key: string, location?: string) {
         </ul>
       </section>
 
+      <section
+        v-if="merging && renamed.length"
+        class="cd-section"
+        data-testid="commit-renamed"
+      >
+        <h3 class="cd-h">
+          {{ t('blueprintConflict.renamed', { n: renamed.length }) }}
+        </h3>
+        <ul class="cd-lines cd-renamed">
+          <li
+            v-for="(r, i) in renamed"
+            :key="i"
+            :data-testid="`commit-renamed-${i}`"
+          >
+            {{ renamedText(r) }}
+          </li>
+        </ul>
+      </section>
+
       <div class="rg-field">
         <span class="cd-label">
           <label
@@ -334,7 +402,7 @@ function openBlueprint(key: string, location?: string) {
         form="commit-form"
         type="primary"
         :loading="busy"
-        :disabled="busy || tooLong || (!changes.length && !ws.foldersChanged)"
+        :disabled="busy || tooLong || !!blocked || (!changes.length && !ws.foldersChanged)"
         data-testid="commit-submit"
       >
         {{ t('blueprintCommit.submit') }}
@@ -440,6 +508,9 @@ function openBlueprint(key: string, location?: string) {
 }
 .cd-where:hover {
   text-decoration-color: currentColor;
+}
+.cd-renamed {
+  padding-left: 18px;
 }
 .cd-label {
   display: flex;

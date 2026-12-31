@@ -23,6 +23,7 @@ import { newMainGraph } from '../blueprint/workspace'
 import * as fx from './fixtures'
 import * as hist from './history'
 import * as tr from './traces'
+import { mergeDemo, mergeDemoOf } from './merge'
 import { graphScope } from './scope'
 import { STATIC } from './static'
 
@@ -109,6 +110,9 @@ function refusal(body: WorkspaceBody): Response | null {
   return null
 }
 
+// 每个群只演示一次：Bob 的提交写进历史后，用户在它上面再提交就是普通的快进
+const mergeDemoFired = new Set<number>()
+
 const mainDisabled = new Set([fx.MAIN_DISABLED_GROUP_ID])
 
 const bypasses = new Map<number, Set<string>>()
@@ -128,11 +132,13 @@ function detail(c: fx.MockCommit): BlueprintCommitDetail {
 
 type Resolved = Map<string, { name: string; folder: string | null; graph: Graph; main: boolean }>
 
+// 和后端的 Resolve 一样：取自基础的子蓝图，文件夹不在请求的文件夹表里就放到不在文件夹里（删文件夹不用把里面的子蓝图都带上）；
+// 请求带了的子蓝图不改，由检查报 folder_missing
 function resolve(groupId: number, body: WorkspaceBody): Resolved | null {
   const base = body.base === null ? null : (chain(groupId).find((c) => c.ref.id === body.base) ?? undefined)
   if (base === undefined) return null
   const out: Resolved = new Map()
-  if (base) for (const b of base.blueprints) out.set(b.key, { name: b.name, folder: b.folder, graph: b.graph, main: b.is_main })
+  if (base) for (const b of base.blueprints) out.set(b.key, { name: b.name, folder: b.folder !== null && b.folder in body.folders ? b.folder : null, graph: b.graph, main: b.is_main })
   else out.set('main', { name: fx.MAIN_KEY_NAME, folder: null, graph: newMainGraph(STATIC.blueprint_options), main: true })
   for (const [k, b] of Object.entries(body.blueprints)) out.set(k, { name: b.name, folder: b.folder, graph: b.graph, main: k === 'main' })
   for (const k of body.deleted ?? []) if (k !== 'main') out.delete(k)
@@ -270,9 +276,59 @@ function calledKeys(set: Resolved): Set<string> {
   return new Set((main?.graph.nodes ?? []).filter((n) => n.kind === 'call_blueprint').map((n) => (n.config as { blueprint?: string } | undefined)?.blueprint ?? ''))
 }
 
+const FOLDER_KEY = /^[A-Za-z0-9_-]{1,16}$/
+const BLUEPRINT_KEY = FOLDER_KEY
+const BAD_NAME_CHAR = /[\s\p{Cc}]/u
+
+// 文件夹表不属于哪张蓝图，问题都报在主蓝图上；重名按键排序，靠后的报
+function folderProblems(folders: Record<string, string>): BlueprintProblem[] {
+  const out: BlueprintProblem[] = []
+  if (Object.keys(folders).length > fx.FOLDER_LIMIT) out.push({ location: 'folders', code: 'too_many' })
+  const seen = new Set<string>()
+  for (const k of Object.keys(folders).sort()) {
+    if (!FOLDER_KEY.test(k)) {
+      out.push({ location: `folders/${k}`, code: 'invalid_chars' })
+      continue
+    }
+    const name = folders[k]
+    const at = `folders/${k}/name`
+    const code = nameCode(name, STATIC.blueprint_options.limits.folder_name)
+    if (code) out.push({ location: at, code })
+    else if (seen.has(name)) out.push({ location: at, code: 'dup_name' })
+    else seen.add(name)
+  }
+  return out
+}
+
+// 后端 ValidName：不能带任何空白，默认名、导入加的后缀都得守这条
+function nameCode(name: string, max: number): string | null {
+  if (!name) return 'required'
+  if (BAD_NAME_CHAR.test(name)) return 'invalid_chars'
+  if (Array.from(name).length > max) return 'too_long'
+  return null
+}
+
+// 蓝图名每张都查，图没变也查（主蓝图也是）；重名从主蓝图开始按键排序，靠后的报
+function nameProblems(set: Resolved): Map<string, BlueprintProblem[]> {
+  const out = new Map<string, BlueprintProblem[]>()
+  const add = (k: string, code: string) => out.set(k, [...(out.get(k) ?? []), { location: 'name', code }])
+  const seen = new Set<string>()
+  for (const k of [...set.keys()].sort((a, b) => (a === 'main' ? -1 : b === 'main' ? 1 : a < b ? -1 : a > b ? 1 : 0))) {
+    const name = set.get(k)?.name ?? ''
+    const code = nameCode(name, STATIC.blueprint_options.limits.name)
+    if (code) add(k, code)
+    if (seen.has(name)) add(k, 'dup_name')
+    seen.add(name)
+  }
+  return out
+}
+
 // 后端只对这次改到的子蓝图报 uncalled；子蓝图数只拦新建的
-function checkSet(set: Resolved, changed: readonly string[] = [], baseKeys: ReadonlySet<string> = new Set()): Record<string, BlueprintIssues> {
+function checkSet(set: Resolved, folders: Record<string, string>, changed: readonly string[] = [], baseKeys: ReadonlySet<string> = new Set()): Record<string, BlueprintIssues> {
   const out = Object.fromEntries([...set].map(([k, b]) => [k, checkGraph(b.graph, b.main, set)]))
+  for (const [k, b] of set) if (b.folder !== null && !(b.folder in folders)) out[k].errors = [...(out[k].errors ?? []), { location: 'folder', code: 'folder_missing' }]
+  for (const [k, ps] of nameProblems(set)) out[k].errors = [...(out[k].errors ?? []), ...ps]
+  if ('main' in out) out.main.errors = [...(out.main.errors ?? []), ...folderProblems(folders)]
   const called = calledKeys(set)
   for (const k of changed) if (k in out && !set.get(k)?.main && !called.has(k)) out[k].warnings = [...(out[k].warnings ?? []), { location: 'graph', code: 'uncalled' }]
   const subs = [...set.values()].filter((b) => !b.main).length
@@ -281,8 +337,10 @@ function checkSet(set: Resolved, changed: readonly string[] = [], baseKeys: Read
 }
 
 // 已提交的「旧的举报处理」本身带着错误，用来演示检查结果；提交和试跑只拦这次改到的蓝图，否则这个群永远提交不了
+// 名字和文件夹的问题不看这次改了哪张：图没变的蓝图后端也查
 function rejects(issues: Record<string, BlueprintIssues>, keys: readonly string[]): boolean {
-  return keys.some((k) => issues[k]?.errors?.length)
+  const folderIssue = (p: BlueprintProblem) => p.location === 'name' || p.location === 'folder' || p.location === 'folders' || p.location.startsWith('folders/')
+  return keys.some((k) => issues[k]?.errors?.length) || Object.values(issues).some((i) => i.errors?.some(folderIssue))
 }
 
 function changedOf(body: WorkspaceBody): string[] {
@@ -467,6 +525,21 @@ function handlerParts() {
       else bypassesOf(groupId).delete(node)
       return HttpResponse.json({ bypass })
     }),
+    pick.reportBlueprintPresence(async ({ params, request }) => {
+      const groupId = id(params, 'group_id')
+      if (!manages(groupId)) return problem(404, 'Not Found')
+      const body = await request.json()
+      // tab、open 的格式和 dirty 的条数是请求体模式里的约束（没有原因头）；dirty 的每个键是处理器查的
+      const schema: FieldError[] = []
+      if (!/^[A-Za-z0-9_-]{1,32}$/.test(body.tab)) schema.push({ location: 'body.tab', message: 'expected string to match pattern ^[A-Za-z0-9_-]{1,32}$', value: body.tab })
+      if (body.open !== null && !BLUEPRINT_KEY.test(body.open)) schema.push({ location: 'body.open', message: 'expected string to match pattern ^[A-Za-z0-9_-]{1,16}$', value: body.open })
+      if ((body.dirty ?? []).length > 1001) schema.push({ location: 'body.dirty', message: 'expected array length <= 1001' })
+      if (schema.length) return HttpResponse.json({ title: 'Unprocessable Entity', status: 422, errors: schema }, { status: 422 })
+      if ((body.dirty ?? []).some((k) => !BLUEPRINT_KEY.test(k))) return invalidInput([{ location: 'body.dirty', message: 'invalid_chars' }])
+      const head = headOf(groupId)
+      const editors = groupId === fx.GROUP_ID ? fx.presenceEditors(Date.now()).filter((e) => e.tab !== body.tab) : []
+      return HttpResponse.json({ editors, ...(head ? { head: head.ref } : {}) })
+    }),
     pick.setMainBlueprintDisabled(async ({ params, request }) => {
       const groupId = id(params, 'group_id')
       if (!manages(groupId)) return problem(404, 'Not Found')
@@ -519,10 +592,14 @@ function handlerParts() {
       const before = new Map(head.blueprints.map((b) => [b.key, b]))
       const blueprints = old.blueprints.map((b) => {
         const h = before.get(b.key)
-        if (h?.name === b.name && h.folder === b.folder && JSON.stringify(h.graph) === JSON.stringify(b.graph)) return { ...b, version: h.version }
+        if (h && JSON.stringify(h.graph) === JSON.stringify(b.graph)) return { ...b, version: h.version }
         return { ...b, version: (h?.version ?? 0) + 1 }
       })
-      const changed = [...blueprints.filter((b) => b.version !== before.get(b.key)?.version).map((b) => b.key), ...[...before.keys()].filter((k) => !old.blueprints.some((b) => b.key === k))]
+      const moved = (b: CommittedBlueprint) => {
+        const h = before.get(b.key)
+        return h ? h.version !== b.version || h.name !== b.name || h.folder !== b.folder : true
+      }
+      const changed = [...blueprints.filter(moved).map((b) => b.key), ...[...before.keys()].filter((k) => !old.blueprints.some((b) => b.key === k))]
       const ref = { id: head.ref.id + 1, changed, committed_by: fx.ME_REF, created_at: new Date().toISOString() }
       list.push({ ref, blueprints, folders: old.folders, parent: head.ref.id, kind: 'restore', message: '', restored_from: old.ref.id })
       return HttpResponse.json({ commit: ref, issues: {}, turned_off: {} }, { status: 201 })
@@ -555,7 +632,7 @@ function handlerParts() {
       const bp = set.get(target)
       if (!bp) return invalidInput([{ location: 'body.target', message: 'unknown_value', value: target }])
       const changed = changedOf(body)
-      const issues = checkSet(set, changed, baseKeysOf(groupId, body))
+      const issues = checkSet(set, body.folders, changed, baseKeysOf(groupId, body))
       if (rejects(issues, bp.main ? blocking(changed) : [target])) return HttpResponse.json({ title: 'Unprocessable Entity', status: 422, issues }, { status: 422, headers: { 'X-Madoumaki-Reason': 'graph_invalid' } })
       if (!bp.main) return dryRunSub(groupId, body, target, bp.graph, bp.name)
       if (Object.keys(body.inputs ?? {}).length) return invalidInput([{ location: 'body.inputs', message: 'not_applicable' }])
@@ -572,7 +649,7 @@ function handlerParts() {
       const set = resolve(groupId, body)
       if (!set) return problem(410, 'Gone', 'base_gone')
       const head = headOf(groupId)
-      return HttpResponse.json({ blueprints: checkSet(set, changedOf(body), baseKeysOf(groupId, body)), ...(head ? { head: head.ref } : {}) })
+      return HttpResponse.json({ blueprints: checkSet(set, body.folders, changedOf(body), baseKeysOf(groupId, body)), ...(head ? { head: head.ref } : {}) })
     }),
     pick.commitBlueprints(async ({ params, request }) => {
       const groupId = id(params, 'group_id')
@@ -582,10 +659,17 @@ function handlerParts() {
       const head = headOf(groupId)
       const set = resolve(groupId, body)
       if (!set) return problem(410, 'Gone', 'base_gone')
-      // 只演示快进：基础不是最新时不做三方合并，当作合不上。冲突清单的响应体 T117 才定，这里只给 ErrorModel
+      const demo = head?.ref.id === body.base && !mergeDemoFired.has(groupId) ? mergeDemoOf(body) : null
+      const merged = demo === null || head === null ? null : mergeDemo(demo, head, body)
+      if (merged) {
+        mergeDemoFired.add(groupId)
+        chain(groupId).push(merged.commit)
+        return HttpResponse.json(merged.body, { status: 409, headers: { 'X-Madoumaki-Reason': 'conflict' } })
+      }
+      // 不做三方合并：基础不是最新时（演示之外）当作合不上，只给 ErrorModel；前端的 mergeConflictOf 认不出，按一般的冲突提示
       if (body.base !== (head?.ref.id ?? null)) return problem(409, 'Conflict', 'conflict')
       const touched = changedOf(body)
-      const issues = checkSet(set, touched, baseKeysOf(groupId, body))
+      const issues = checkSet(set, body.folders, touched, baseKeysOf(groupId, body))
       if (rejects(issues, blocking(touched))) {
         return HttpResponse.json({ title: 'Unprocessable Entity', status: 422, issues }, { status: 422, headers: { 'X-Madoumaki-Reason': 'graph_invalid' } })
       }
@@ -602,9 +686,10 @@ function handlerParts() {
       }
       const nextId = (head?.ref.id ?? fx.HEAD_COMMIT_ID - 1) + 1
       let fresh = Math.max(fx.BLUEPRINT_ID, ...(head?.blueprints ?? []).map((b) => b.id))
+      // 名字、文件夹不进版本：只改了它们的蓝图算进 changed，版本照旧
       const blueprints: CommittedBlueprint[] = [...set].map(([k, b]) => {
         const old = before.get(k)
-        const same = old && !changed.some(([c]) => c === k)
+        const same = old && JSON.stringify(old.graph) === JSON.stringify(b.graph)
         return { id: old?.id ?? (k === 'main' ? fx.BLUEPRINT_ID : ++fresh), key: k, is_main: b.main, name: b.name, folder: b.folder, graph: b.graph, version: same ? old.version : (old?.version ?? 0) + 1 }
       })
       const commit: fx.MockCommit = {

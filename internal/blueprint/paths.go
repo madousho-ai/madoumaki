@@ -81,6 +81,16 @@ var idLists = map[string]map[string]string{
 	nodes.KindDecision: {"questions": "name"},
 }
 
+// IDLists is a copy of idLists for the generated static data, so the editor
+// locates list items the way merges do without its own table.
+func IDLists() map[string]map[string]string {
+	out := make(map[string]map[string]string, len(idLists))
+	for k, v := range idLists {
+		out[k] = maps.Clone(v)
+	}
+	return out
+}
+
 // Paths flattens a set. Config the node cannot be read as a JSON object is
 // kept whole under "config", so a broken config still compares.
 func Paths(s Set) map[Path]PathValue {

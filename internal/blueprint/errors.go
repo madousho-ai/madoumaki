@@ -28,8 +28,18 @@ type OpError struct {
 	Msg    string
 	// Issues is the whole check result behind graph_invalid, grouped by blueprint key.
 	Issues *Result
-	// Workspace is the old state behind a restore's graph_invalid.
+	// Workspace is the old state behind a restore's graph_invalid, or the half-merged workspace behind a
+	// commit's conflict.
 	Workspace *WorkspaceBody
+	// Merge is set on a commit's conflict when the merge with the head left conflicts or did not pass the
+	// check (contracts/commits.md §3.4).
+	Merge *MergeConflict
+}
+
+type MergeConflict struct {
+	Head      *HeadView
+	Conflicts []Conflict
+	Renamed   []Renamed
 }
 
 func (e *OpError) Error() string {

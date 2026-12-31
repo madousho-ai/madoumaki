@@ -3,17 +3,22 @@ import { createPinia, setActivePinia } from 'pinia'
 import type {
   BlueprintCommitDetail,
   BlueprintCommitRef,
+  BlueprintIssues,
   BlueprintList,
   BlueprintPlainInput,
   CallBlueprintNode,
   EventSourceNode,
   Graph,
+  MergeConflictError,
+  MergeConflictItem,
+  MergeHead,
+  MergeRenamed,
   StartNode,
 } from '../api/gen/types.gen'
 import { HttpError } from '../api/result'
 import { STATIC } from '../mock/static'
 import { callInputs, kindPorts, portNames, portTable, type CallPort } from './ports'
-import { newBlueprintKey, newMainGraph, storageKey, useWorkspaceStore, type WorkspaceBlueprint } from './workspace'
+import { newBlueprintKey, newFolderKey, newMainGraph, storageKey, useWorkspaceStore, type WorkspaceBlueprint } from './workspace'
 
 const api = vi.hoisted(() => ({ listBlueprints: vi.fn(), getBlueprintCommit: vi.fn(), getBlueprintOptions: vi.fn() }))
 vi.mock('../api/gen/sdk.gen', () => api)
@@ -1024,5 +1029,664 @@ describe('undo history by blueprint (T102)', () => {
     serveList(list(undefined))
     await ws.load(13, USER)
     expect(ws.history('main').canUndo).toBe(false)
+  })
+})
+
+// ---- US7：文件夹 ----
+
+describe('newFolderKey', () => {
+  it('draws f and seven characters from the injected random source', () => {
+    expect(newFolderKey([], draws(['a']))).toBe('faaaaaaa')
+    expect(newFolderKey([], draws(['9']))).toBe('f9999999')
+  })
+
+  it('draws again while the key is taken', () => {
+    expect(newFolderKey(['faaaaaaa', 'fbbbbbbb'], draws(['a', 'b', 'c']))).toBe('fccccccc')
+    expect(newFolderKey(new Set(['faaaaaaa']), draws(['a', '0']))).toBe('f0000000')
+  })
+
+  it('keeps to the key format the backend accepts', () => {
+    expect(newFolderKey(['f1'])).toMatch(/^f[a-z0-9]{7}$/)
+    expect(newFolderKey([])).toMatch(/^[A-Za-z0-9_-]{1,16}$/)
+  })
+})
+
+describe('workspace: folders (US7)', () => {
+  // 基础提交 41 的文件夹改用 newFolderKey 的形状，注入的随机源才抽得到它
+  async function withFolderKey(): Promise<Ws> {
+    const detail = structuredClone(COMMITS[41])
+    detail.folders = [{ key: 'faaaaaaa', name: '反垃圾' }]
+    detail.blueprints = (detail.blueprints ?? []).map((b) => (b.key === 'k3f9a2' ? { ...b, folder: 'faaaaaaa' } : b))
+    api.getBlueprintCommit.mockResolvedValue(reply(detail))
+    return loaded()
+  }
+
+  function randomDraws(chars: string[]) {
+    vi.spyOn(Math, 'random').mockImplementation(draws(chars))
+  }
+
+  it('creates a folder under a new key, as a change of the folder tree only, kept in the browser', async () => {
+    const ws = await loaded()
+    randomDraws(['x'])
+    const key = ws.createFolder('欢迎')
+    expect(key).toBe('fxxxxxxx')
+    expect(ws.folders).toEqual({ f1: '反垃圾', fxxxxxxx: '欢迎' })
+    expect(ws.foldersChanged).toBe(true)
+    expect(ws.dirty).toBe(true)
+    expect(ws.changedKeys).toEqual([])
+    expect(stored()).toEqual({ [HEAD_KEY]: { v: 1, base: 41, folders: { f1: '反垃圾', fxxxxxxx: '欢迎' }, deleted: [], conflicts: [] } })
+    expect(ws.toBody()).toEqual({ base: 41, blueprints: {}, deleted: [], folders: { f1: '反垃圾', fxxxxxxx: '欢迎' } })
+  })
+
+  it('does not reuse the key of a folder of the base commit, even one deleted in the workspace', async () => {
+    const ws = await withFolderKey()
+    ws.removeFolder('faaaaaaa')
+    expect(ws.folders).toEqual({})
+    randomDraws(['a', 'b'])
+    expect(ws.createFolder('新的')).toBe('fbbbbbbb')
+  })
+
+  it('does not reuse the key of a folder made in the workspace', async () => {
+    const ws = await withFolderKey()
+    randomDraws(['b'])
+    expect(ws.createFolder('乙')).toBe('fbbbbbbb')
+    vi.mocked(Math.random).mockImplementation(draws(['a', 'b', 'c']))
+    expect(ws.createFolder('丙')).toBe('fccccccc')
+    expect(ws.folders).toEqual({ faaaaaaa: '反垃圾', fbbbbbbb: '乙', fccccccc: '丙' })
+  })
+
+  it('refuses to create a folder once the base commit is gone', async () => {
+    const ws = await loaded()
+    ws.markBaseGone()
+    expect(() => ws.createFolder('欢迎')).toThrow('base commit is gone')
+    expect(ws.folders).toEqual({ f1: '反垃圾' })
+  })
+
+  it('takes the sub blueprints of a deleted folder out of it, committed or not, keeping them', async () => {
+    const ws = await loaded()
+    const fresh = ws.createSub('新的', 'f1')
+    ws.removeFolder('f1')
+    expect(ws.folders).toEqual({})
+    expect(ws.view.k3f9a2).toEqual({ name: '广告检测', folder: null, graph: AD_GRAPH })
+    expect(ws.view[fresh].folder).toBeNull()
+    expect(ws.view.k77xq1).toEqual({ name: '关键词回复', folder: null, graph: REPLY_GRAPH })
+    expect(ws.deleted).toEqual([])
+    expect(ws.changedKeys.sort()).toEqual([fresh, 'k3f9a2'].sort())
+    expect(ws.foldersChanged).toBe(true)
+    expect(ws.toBody().folders).toEqual({})
+    expect((stored()[`${HEAD_KEY}.k3f9a2`] as WorkspaceBlueprint).folder).toBeNull()
+  })
+
+  it('does not bring back a deleted sub blueprint that was in the folder', async () => {
+    const ws = await loaded()
+    ws.remove('k3f9a2')
+    ws.removeFolder('f1')
+    expect(ws.deleted).toEqual(['k3f9a2'])
+    expect(Object.keys(ws.view).sort()).toEqual(['k77xq1', 'main'])
+    expect(ws.blueprints).toEqual({})
+  })
+
+  it('does nothing for a folder it does not have', async () => {
+    const ws = await loaded()
+    ws.removeFolder('nope')
+    expect(ws.folders).toEqual({ f1: '反垃圾' })
+    expect(ws.dirty).toBe(false)
+    expect(stored()).toEqual({})
+  })
+
+  it('does nothing once the base commit is gone', async () => {
+    const ws = await loaded()
+    ws.markBaseGone()
+    ws.removeFolder('f1')
+    expect(ws.folders).toEqual({ f1: '反垃圾' })
+    expect(ws.view.k3f9a2.folder).toBe('f1')
+    expect(ws.blueprints).toEqual({})
+  })
+
+  it('counts a folder deleted and made again under the same name as a change, since its key differs', async () => {
+    const ws = await loaded()
+    ws.removeFolder('f1')
+    randomDraws(['q'])
+    const key = ws.createFolder('反垃圾')
+    expect(key).toBe('fqqqqqqq')
+    expect(ws.folders).toEqual({ fqqqqqqq: '反垃圾' })
+    expect(ws.foldersChanged).toBe(true)
+    expect(ws.dirty).toBe(true)
+  })
+
+  it('counts the folder tree as clean again once a new folder is deleted', async () => {
+    const ws = await loaded()
+    const key = ws.createFolder('临时')
+    ws.removeFolder(key)
+    expect(ws.foldersChanged).toBe(false)
+    expect(ws.dirty).toBe(false)
+    expect(stored()).toEqual({})
+  })
+})
+
+// ---- US5（T115 的工作区一半）：提交合不上，409 conflict ----
+
+// T120 之前假定的 API；实现落定后把这些类型断言换成直接调用（同 T083 的做法）
+type MergeConflict = MergeConflictItem & { resolved: boolean }
+interface MergeApi {
+  merge: { head: MergeHead; renamed: MergeRenamed[] } | null
+  readonly pendingConflicts: MergeConflict[]
+  readonly canCommit: boolean
+  adoptMerge(body: MergeConflictError): Promise<void>
+  resolveConflict(id: string): void
+}
+const merging = (ws: Ws) => ws as unknown as Ws & MergeApi
+async function mergeConflictOf(status: number, reason: string | null, body: unknown): Promise<MergeConflictError | null> {
+  const mod = (await import('./workspace')) as unknown as { mergeConflictOf: (status: number, reason: string | null, body: unknown) => MergeConflictError | null }
+  return mod.mergeConflictOf(status, reason, body)
+}
+
+describe('workspace: a commit that did not merge (US5)', () => {
+  const LI = { id: 4, name: '李四' }
+  const ZHANG = { id: 3, name: '张三' }
+  const HEAD44: MergeHead = { id: 44, by: LI, at: '2026-12-31T10:00:00Z' }
+  const HEAD45: MergeHead = { id: 45, by: ZHANG, at: '2026-12-31T10:05:00Z' }
+  const REF44: BlueprintCommitRef = { id: 44, changed: ['main', 'k77xq1', 'khis0001'], committed_by: { telegram_id: 4, display_name: '李四' }, created_at: '2026-12-31T10:00:00Z' }
+  const KEEP_TARGET = { ref: 'evt.message' }
+  const MAIN44 = mainGraph({ i_target: KEEP_TARGET, i_kw: { const: '优惠' } })
+  const MAIN45 = mainGraph({ i_target: KEEP_TARGET, i_kw: { const: '满减' } })
+  // 合到一半的主蓝图：冲突处是我的「折扣」，我新加的引用名被合并改成了 call3
+  const MAIN_MINE = withNode(mainGraph({ i_target: KEEP_TARGET, i_kw: { const: '折扣' } }), 'd4e5f6', { ref: 'call3' })
+
+  function withNode(g: Graph, id: string, patch: Partial<GraphNode>): Graph {
+    return { ...g, nodes: (g.nodes ?? []).map((n) => (n.id === id ? ({ ...n, ...patch } as GraphNode) : n)) }
+  }
+
+  // 李四的 44：改了主蓝图的关键词、文件夹 f1 改名、删了关键词回复、新建了「欢迎」
+  const C44: BlueprintCommitDetail = {
+    commit: REF44,
+    folders: [{ key: 'f1', name: '反垃圾A' }],
+    blueprints: [
+      { id: 1, key: 'main', is_main: true, name: '主蓝图', folder: null, version: 3, graph: MAIN44 },
+      { id: 2, key: 'k3f9a2', is_main: false, name: '广告检测', folder: 'f1', version: 1, graph: AD_GRAPH },
+      { id: 6, key: 'khis0001', is_main: false, name: '欢迎', folder: null, version: 1, graph: REPLY_GRAPH },
+    ],
+  }
+  const C45: BlueprintCommitDetail = {
+    commit: { id: 45, changed: ['main'], committed_by: { telegram_id: 3, display_name: '张三' }, created_at: '2026-12-31T10:05:00Z' },
+    folders: [{ key: 'f1', name: '反垃圾A' }],
+    blueprints: [
+      { id: 1, key: 'main', is_main: true, name: '主蓝图', folder: null, version: 4, graph: MAIN45 },
+      { id: 2, key: 'k3f9a2', is_main: false, name: '广告检测', folder: 'f1', version: 1, graph: AD_GRAPH },
+    ],
+  }
+  const MORE: Record<number, BlueprintCommitDetail> = { 44: C44, 45: C45 }
+
+  const CONFLICTS: MergeConflictItem[] = [
+    { id: 'c1', kind: 'value', blueprint: 'main', node: 'c9d8e7', path: 'inputs.i_kw', base: { const: '价格' }, theirs: { const: '优惠' }, mine: { const: '折扣' }, by: LI },
+    { id: 'c2', kind: 'deleted', blueprint: 'k77xq1', path: 'name', base: '关键词回复', theirs: null, mine: '关键词回复2', by: LI },
+    { id: 'c3', kind: 'value', folder: 'f1', path: 'name', base: '反垃圾', theirs: '反垃圾A', mine: '反垃圾B', by: LI },
+    { id: 'c4', kind: 'edge_target', blueprint: 'main', node: 'c9d8e7', port: 'out', base: null, theirs: null, mine: 'd4e5f6', by: LI },
+  ]
+  const RENAMED: MergeRenamed[] = [
+    { blueprint: 'main', kind: 'ref', node: 'd4e5f6', from: 'call2', to: 'call3' },
+    { blueprint: 'kzz00001', kind: 'name', from: '欢迎', to: '欢迎(2)' },
+  ]
+  const MERGED = {
+    main: { name: '主蓝图', folder: null, graph: MAIN_MINE },
+    k77xq1: { name: '关键词回复2', folder: null, graph: REPLY_GRAPH },
+    kzz00001: { name: '欢迎(2)', folder: null, graph: REPLY_GRAPH },
+  }
+  const PROBLEM = { title: 'Conflict', status: 409, detail: 'conflict' }
+  const BODY: MergeConflictError = {
+    ...PROBLEM,
+    head: HEAD44,
+    workspace: { base: 44, blueprints: MERGED, deleted: [], folders: { f1: '反垃圾B' } },
+    conflicts: CONFLICTS,
+    issues: {},
+    renamed: RENAMED,
+  }
+  const OPEN = CONFLICTS.map((c) => ({ ...c, resolved: false }))
+  const CLEAN: BlueprintIssues = { errors: [], warnings: [], node_events: {}, scope: {} }
+  const TOO_MANY: Record<string, BlueprintIssues> = { main: { ...CLEAN, errors: [{ location: 'graph', code: 'too_many_nodes', param: '200' }] } }
+
+  const ids = (ws: Ws) => merging(ws).pendingConflicts.map((c) => c.id)
+
+  beforeEach(() => {
+    api.getBlueprintCommit.mockImplementation(({ path }: { path: { commit_id: number } }) => {
+      const id = path.commit_id
+      const detail = id in MORE ? MORE[id] : id in COMMITS ? COMMITS[id] : null
+      return Promise.resolve(detail ? reply(structuredClone(detail)) : failure(404))
+    })
+  })
+
+  // 在 41 上改了一张、409 回来时换成合到一半的 44
+  async function conflicted(body: MergeConflictError = BODY): Promise<Ws> {
+    const ws = await loaded()
+    ws.setBlueprint('k3f9a2', { name: '本地改的' })
+    await merging(ws).adoptMerge(structuredClone(body))
+    return ws
+  }
+
+  describe('which 409 carries a merge', () => {
+    it('takes the body of a 409 conflict that has the merge', async () => {
+      expect(await mergeConflictOf(409, 'conflict', structuredClone(BODY))).toEqual(BODY)
+    })
+
+    it('takes a 409 conflict whose merge only failed the check, with no conflict', async () => {
+      const body = { ...BODY, conflicts: [], renamed: [], issues: TOO_MANY }
+      expect(await mergeConflictOf(409, 'conflict', structuredClone(body))).toEqual(body)
+    })
+
+    it('takes none from head_moved, from a conflict without the merge, without a body, or from another status', async () => {
+      const noMerge = { ...PROBLEM, head: null, workspace: null, conflicts: [], issues: {}, renamed: [] }
+      expect([
+        await mergeConflictOf(409, 'head_moved', { ...PROBLEM, detail: 'head_moved' }),
+        await mergeConflictOf(409, 'conflict', noMerge),
+        await mergeConflictOf(409, 'conflict', PROBLEM),
+        await mergeConflictOf(409, 'conflict', undefined),
+        await mergeConflictOf(422, 'graph_invalid', { ...PROBLEM, status: 422, issues: TOO_MANY }),
+      ]).toEqual([null, null, null, null, null])
+    })
+  })
+
+  describe('taking the merge in', () => {
+    it('moves the base to the new head and puts in the merge so far in place of the changes it had', async () => {
+      const ws = await conflicted()
+      expect(api.getBlueprintCommit).toHaveBeenLastCalledWith({ path: { group_id: 12, commit_id: 44 } })
+      expect(ws.base).toBe(44)
+      expect(ws.status).toBe('ready')
+      expect(ws.committed).toEqual({
+        main: { name: '主蓝图', folder: null, graph: MAIN44 },
+        k3f9a2: { name: '广告检测', folder: 'f1', graph: AD_GRAPH },
+        khis0001: { name: '欢迎', folder: null, graph: REPLY_GRAPH },
+      })
+      expect(ws.committedFolders).toEqual({ f1: '反垃圾A' })
+      expect(ws.blueprints).toEqual(MERGED)
+      expect(ws.deleted).toEqual([])
+      expect(ws.folders).toEqual({ f1: '反垃圾B' })
+      expect(ws.view.k3f9a2.name).toBe('广告检测')
+      expect(Object.keys(ws.view).sort()).toEqual(['k3f9a2', 'k77xq1', 'khis0001', 'kzz00001', 'main'])
+      expect(ws.changedKeys.sort()).toEqual(['k77xq1', 'kzz00001', 'main'])
+      expect(ws.dirty).toBe(true)
+    })
+
+    it('keeps the conflicts, none handled yet, with who made the head and what the merge renamed', async () => {
+      const ws = await conflicted()
+      expect(ws.conflicts).toEqual(OPEN)
+      expect(ids(ws)).toEqual(['c1', 'c2', 'c3', 'c4'])
+      expect(merging(ws).merge).toEqual({ head: HEAD44, renamed: RENAMED })
+      expect(merging(ws).canCommit).toBe(false)
+    })
+
+    it('keeps the deletions the merge kept', async () => {
+      const ws = await conflicted({ ...BODY, workspace: { ...BODY.workspace, deleted: ['khis0001'] } })
+      expect(ws.deleted).toEqual(['khis0001'])
+      expect(Object.keys(ws.view).sort()).toEqual(['k3f9a2', 'k77xq1', 'kzz00001', 'main'])
+    })
+
+    it('writes the merge to the browser in place of the old changes', async () => {
+      await conflicted()
+      expect(stored()).toEqual({
+        [HEAD_KEY]: { v: 1, base: 44, folders: { f1: '反垃圾B' }, deleted: [], conflicts: OPEN, merge: { head: HEAD44, renamed: RENAMED } },
+        [`${HEAD_KEY}.main`]: MERGED.main,
+        [`${HEAD_KEY}.k77xq1`]: MERGED.k77xq1,
+        [`${HEAD_KEY}.kzz00001`]: MERGED.kzz00001,
+      })
+    })
+
+    it('still has the conflicts after a reload', async () => {
+      const first = await conflicted()
+      merging(first).resolveConflict('c4')
+      setActivePinia(createPinia())
+      const ws = await loaded(list(REF44))
+      expect(ws.base).toBe(44)
+      expect(ws.blueprints).toEqual(MERGED)
+      expect(ws.folders).toEqual({ f1: '反垃圾B' })
+      expect(ws.conflicts).toEqual(OPEN.map((c) => (c.id === 'c4' ? { ...c, resolved: true } : c)))
+      expect(merging(ws).merge).toEqual({ head: HEAD44, renamed: RENAMED })
+      expect(ids(ws)).toEqual(['c1', 'c2', 'c3'])
+    })
+
+    it('shows the merge in another tab of the same workspace', async () => {
+      setActivePinia(createPinia())
+      const other = await loaded()
+      setActivePinia(createPinia())
+      const ws = await conflicted()
+      expect(ws.base).toBe(44)
+      await other.onStorage({ key: HEAD_KEY, oldValue: null, newValue: localStorage.getItem(HEAD_KEY) })
+      expect(other.base).toBe(44)
+      expect(other.blueprints).toEqual(MERGED)
+      expect(other.conflicts).toEqual(OPEN)
+      expect(merging(other).merge).toEqual({ head: HEAD44, renamed: RENAMED })
+    })
+
+    it('clears the undo history of every blueprint, as the base moved', async () => {
+      const ws = await loaded()
+      ws.history('main').reset('m0')
+      ws.history('main').record('m1', null)
+      ws.history('k3f9a2').reset('a0')
+      ws.history('k3f9a2').record('a1', null)
+      await merging(ws).adoptMerge(structuredClone(BODY))
+      expect([ws.history('main').canUndo, ws.history('k3f9a2').canUndo]).toEqual([false, false])
+      expect([ws.history('main').present, ws.history('k3f9a2').present]).toEqual(['', ''])
+    })
+
+    it('takes a merge that only failed the check: no conflict, the problems as the check, editing goes on', async () => {
+      const ws = await conflicted({ ...BODY, conflicts: [], renamed: [], issues: TOO_MANY })
+      expect(ws.base).toBe(44)
+      expect(ws.blueprints).toEqual(MERGED)
+      expect(ws.conflicts).toEqual([])
+      expect(merging(ws).merge).toEqual({ head: HEAD44, renamed: [] })
+      expect(ws.checks).toEqual(TOO_MANY)
+      expect(merging(ws).canCommit).toBe(false)
+      ws.setBlueprint('k3f9a2', { name: '继续改' })
+      expect(ws.view.k3f9a2.name).toBe('继续改')
+      expect((stored()[`${HEAD_KEY}.k3f9a2`] as WorkspaceBlueprint).name).toBe('继续改')
+      ws.applyCheck({ main: CLEAN, k3f9a2: CLEAN })
+      expect(merging(ws).canCommit).toBe(true)
+    })
+  })
+
+  describe('handling the conflicts', () => {
+    it('counts a value conflict handled once that value is changed', async () => {
+      const ws = await conflicted()
+      ws.setGraph('main', withNode(MAIN_MINE, 'c9d8e7', { inputs: { i_target: KEEP_TARGET, i_kw: { const: '满减' } } }))
+      expect(ids(ws)).toEqual(['c2', 'c3', 'c4'])
+    })
+
+    it('does not count a conflict handled when something else of the same node changes', async () => {
+      const ws = await conflicted()
+      ws.setGraph('main', withNode(MAIN_MINE, 'c9d8e7', { pos: [300, 40] }))
+      expect(ids(ws)).toEqual(['c1', 'c2', 'c3', 'c4'])
+    })
+
+    it('counts the conflict of a blueprint handled once it is renamed, or deleted as the head did', async () => {
+      const renamed = await conflicted()
+      renamed.setBlueprint('k77xq1', { name: '关键词回复3' })
+      expect(ids(renamed)).toEqual(['c1', 'c3', 'c4'])
+      setActivePinia(createPinia())
+      localStorage.clear()
+      const deleted = await conflicted()
+      deleted.remove('k77xq1')
+      expect(ids(deleted)).toEqual(['c1', 'c3', 'c4'])
+    })
+
+    it('counts the conflict of a folder name handled once the folder is renamed, the head name taken by hand', async () => {
+      const ws = await conflicted()
+      ws.setFolders({ f1: '反垃圾A' })
+      expect(ids(ws)).toEqual(['c1', 'c2', 'c4'])
+      expect(ws.foldersChanged).toBe(false)
+    })
+
+    it('marks a conflict handled on request, of any kind, kept in the browser', async () => {
+      const ws = await conflicted()
+      merging(ws).resolveConflict('c4')
+      merging(ws).resolveConflict('c2')
+      expect(ids(ws)).toEqual(['c1', 'c3'])
+      expect(ws.conflicts).toEqual(OPEN.map((c) => (c.id === 'c4' || c.id === 'c2' ? { ...c, resolved: true } : c)))
+      expect((stored()[HEAD_KEY] as { conflicts: unknown }).conflicts).toEqual(ws.conflicts)
+    })
+
+    it('ignores a conflict ID it does not have', async () => {
+      const ws = await conflicted()
+      const before = stored()
+      merging(ws).resolveConflict('c9')
+      expect(ws.conflicts).toEqual(OPEN)
+      expect(stored()).toEqual(before)
+    })
+
+    it('allows the commit only once every conflict is handled, as a plain commit on the new head', async () => {
+      const ws = await conflicted()
+      for (const id of ['c1', 'c2', 'c3']) merging(ws).resolveConflict(id)
+      expect(merging(ws).canCommit).toBe(false)
+      merging(ws).resolveConflict('c4')
+      expect(merging(ws).canCommit).toBe(true)
+      expect(ws.toBody()).toEqual({ base: 44, blueprints: MERGED, deleted: [], folders: { f1: '反垃圾B' } })
+    })
+
+    it('does not allow the commit while the check of the merge still has errors, all conflicts handled', async () => {
+      const ws = await conflicted()
+      for (const id of ['c1', 'c2', 'c3', 'c4']) merging(ws).resolveConflict(id)
+      ws.applyCheck(TOO_MANY)
+      expect(merging(ws).canCommit).toBe(false)
+      ws.applyCheck({ main: CLEAN })
+      expect(merging(ws).canCommit).toBe(true)
+    })
+
+    it('leaves the commit alone outside a merge, errors or not: the server answers those', async () => {
+      const ws = await loaded()
+      ws.setBlueprint('k3f9a2', { name: '广告检测 v2' })
+      ws.applyCheck(TOO_MANY)
+      expect(merging(ws).merge).toBeNull()
+      expect(merging(ws).pendingConflicts).toEqual([])
+      expect(merging(ws).canCommit).toBe(true)
+    })
+  })
+
+  describe('another round, and leaving the merge', () => {
+    it('takes a second 409 in place of the first: new head, its conflicts, none handled', async () => {
+      const ws = await conflicted()
+      for (const id of ['c1', 'c2', 'c3', 'c4']) merging(ws).resolveConflict(id)
+      const again: MergeConflictError = {
+        ...PROBLEM,
+        head: HEAD45,
+        workspace: { base: 45, blueprints: { main: MERGED.main }, deleted: [], folders: { f1: '反垃圾A' } },
+        conflicts: [{ id: 'c1', kind: 'value', blueprint: 'main', node: 'c9d8e7', path: 'inputs.i_kw', base: { const: '优惠' }, theirs: { const: '满减' }, mine: { const: '折扣' }, by: ZHANG }],
+        issues: {},
+        renamed: [],
+      }
+      await merging(ws).adoptMerge(structuredClone(again))
+      expect(api.getBlueprintCommit).toHaveBeenLastCalledWith({ path: { group_id: 12, commit_id: 45 } })
+      expect(ws.base).toBe(45)
+      expect(ws.blueprints).toEqual({ main: MERGED.main })
+      expect(ws.folders).toEqual({ f1: '反垃圾A' })
+      expect(ws.conflicts).toEqual([{ ...again.conflicts![0], resolved: false }])
+      expect(merging(ws).merge).toEqual({ head: HEAD45, renamed: [] })
+      expect(merging(ws).canCommit).toBe(false)
+      expect(stored()).toEqual({
+        [HEAD_KEY]: { v: 1, base: 45, folders: null, deleted: [], conflicts: ws.conflicts, merge: { head: HEAD45, renamed: [] } },
+        [`${HEAD_KEY}.main`]: MERGED.main,
+      })
+    })
+
+    it('leaves the merge when the commit goes through', async () => {
+      const ws = await conflicted()
+      await ws.adoptCommit(REF42)
+      expect(ws.base).toBe(42)
+      expect(ws.conflicts).toEqual([])
+      expect(merging(ws).merge).toBeNull()
+      expect(merging(ws).canCommit).toBe(true)
+      expect(stored()).toEqual({})
+    })
+
+    it('leaves the merge, staying on the new head, when every change is discarded', async () => {
+      const ws = await conflicted()
+      ws.discard()
+      expect(ws.base).toBe(44)
+      expect(ws.blueprints).toEqual({})
+      expect(ws.conflicts).toEqual([])
+      expect(merging(ws).merge).toBeNull()
+      expect(ws.dirty).toBe(false)
+      expect(stored()).toEqual({})
+    })
+  })
+})
+
+// ---- T120：合到一半的细节（定位冲突那条路径、取新 head 失败、请求途中换了群、旧格式的冲突） ----
+
+describe('workspace: the merge in detail (T120)', () => {
+  const LI = { id: 4, name: '李四' }
+  const HEAD44: MergeHead = { id: 44, by: LI, at: '2026-12-31T10:00:00Z' }
+  const REF44: BlueprintCommitRef = { id: 44, changed: ['main'], committed_by: { telegram_id: 4, display_name: '李四' }, created_at: '2026-12-31T10:00:00Z' }
+
+  // 主蓝图：分流 sw（分支按 id）、决策 d1（问题按 name，paths.go 的 questions.name）、调用 c9d8e7
+  function main44(o: { branches?: string[]; expr?: string; questions?: string[]; instructions?: string; edges?: NonNullable<Graph['edges']>; call?: boolean } = {}): Graph {
+    const nodes = [
+      ...SOURCES,
+      { id: 'sw', kind: 'switch', ref: 'sw1', pos: [240, 0], config: { branches: (o.branches ?? ['b2', 'b1']).map((id) => ({ id, name: id, expr: id === 'b2' ? (o.expr ?? 'b') : id })) } },
+      {
+        id: 'd1',
+        kind: 'decision',
+        ref: 'd1',
+        pos: [240, 160],
+        config: { blocks: ['message'], questions: (o.questions ?? ['spam', 'ad']).map((name) => ({ name, type: 'yes_no', instructions: name === 'ad' ? (o.instructions ?? '我的说明') : '', options: [] })) },
+      },
+      ...(o.call === false ? [] : [{ id: 'c9d8e7', kind: 'call_blueprint', name: '调用', ref: 'call1', pos: [480, 0], config: { blueprint: 'k3f9a2' } }]),
+    ]
+    return graph(nodes as unknown as GraphNode[], o.edges ?? [{ from: 'message', port: 'out', to: 'sw' }, { from: 'sw', port: 'b1', to: 'c9d8e7' }])
+  }
+  const AD_MINE = subGraph([TARGET, { ...KW, name: '关键词2' }, NOTE])
+
+  const C44: BlueprintCommitDetail = {
+    commit: REF44,
+    folders: [{ key: 'f1', name: '反垃圾' }],
+    blueprints: [
+      { id: 1, key: 'main', is_main: true, name: '主蓝图', folder: null, version: 3, graph: main44({ branches: ['b1', 'b2'], questions: ['ad', 'spam'], expr: '他的', instructions: '他的说明' }) },
+      { id: 2, key: 'k3f9a2', is_main: false, name: '广告检测', folder: 'f1', version: 1, graph: AD_GRAPH },
+    ],
+  }
+
+  const conflict = (id: string, over: Partial<MergeConflictItem>): MergeConflictItem => ({ id, kind: 'value', blueprint: 'main', base: null, theirs: null, mine: null, by: LI, ...over })
+
+  function body(conflicts: MergeConflictItem[]): MergeConflictError {
+    return {
+      title: 'Conflict',
+      status: 409,
+      detail: 'conflict',
+      head: HEAD44,
+      workspace: { base: 44, blueprints: { main: { name: '主蓝图', folder: null, graph: main44() }, k3f9a2: { name: '广告检测', folder: 'f1', graph: AD_MINE } }, deleted: [], folders: { f1: '反垃圾' } },
+      conflicts,
+      issues: {},
+      renamed: [],
+    }
+  }
+
+  const pending = (ws: Ws) => merging(ws).pendingConflicts.map((c) => c.id)
+
+  beforeEach(() => {
+    api.getBlueprintCommit.mockImplementation(({ path }: { path: { commit_id: number } }) => {
+      const d = path.commit_id === 44 ? C44 : COMMITS[path.commit_id]
+      return Promise.resolve(d ? reply(structuredClone(d)) : failure(404))
+    })
+  })
+
+  async function merged(conflicts: MergeConflictItem[]): Promise<Ws> {
+    const ws = await loaded()
+    await merging(ws).adoptMerge(structuredClone(body(conflicts)))
+    return ws
+  }
+
+  describe('where the value of a conflict is', () => {
+    it('finds a switch branch by its ID, and sees it handled once changed and pending once back', async () => {
+      const ws = await merged([conflict('qb', { node: 'sw', path: 'config.branches.b2.expr', base: 'a', theirs: '他的', mine: 'b' })])
+      expect(pending(ws)).toEqual(['qb'])
+      ws.setGraph('main', main44({ expr: 'c' }))
+      expect(pending(ws)).toEqual([])
+      ws.setGraph('main', main44())
+      expect(pending(ws)).toEqual(['qb'])
+    })
+
+    it('finds a start node input of a sub blueprint by its ID', async () => {
+      const ws = await merged([conflict('qi', { blueprint: 'k3f9a2', node: 'start', path: 'config.inputs.i_kw.name', base: '关键词', theirs: '词', mine: '关键词2' })])
+      expect(pending(ws)).toEqual(['qi'])
+      ws.setGraph('k3f9a2', subGraph([TARGET, { ...KW, name: '关键词3' }, NOTE]))
+      expect(pending(ws)).toEqual([])
+    })
+
+    // 疑似缺陷：决策的问题按 name 作 ID（paths.go：KindDecision → questions.name），step() 只按 id 找，读成 null，一来就算处理完
+    it('finds a decision question by its name, the ID the backend uses for questions', async () => {
+      const ws = await merged([conflict('qd', { node: 'd1', path: 'config.questions.ad.instructions', base: '', theirs: '他的说明', mine: '我的说明' })])
+      expect(pending(ws)).toEqual(['qd'])
+      ws.setGraph('main', main44({ instructions: '再写一遍' }))
+      expect(pending(ws)).toEqual([])
+    })
+
+    it('compares an order conflict by the IDs in order, not by the items', async () => {
+      const ws = await merged([conflict('qo', { kind: 'order', node: 'sw', path: 'config.branches', base: ['b1', 'b2', 'b3'], theirs: ['b1', 'b2'], mine: ['b2', 'b1'] })])
+      expect(pending(ws)).toEqual(['qo'])
+      ws.setGraph('main', main44({ expr: '改了条件' }))
+      expect(pending(ws)).toEqual(['qo'])
+      ws.setGraph('main', main44({ branches: ['b1', 'b2'] }))
+      expect(pending(ws)).toEqual([])
+      ws.setGraph('main', main44())
+      expect(pending(ws)).toEqual(['qo'])
+    })
+
+    // 同一个缺陷：问题的顺序冲突给的是名字的顺序
+    it('compares the order of decision questions by their names', async () => {
+      const ws = await merged([conflict('qq', { kind: 'order', node: 'd1', path: 'config.questions', base: ['ad', 'spam', 'x'], theirs: ['ad', 'spam'], mine: ['spam', 'ad'] })])
+      expect(pending(ws)).toEqual(['qq'])
+      ws.setGraph('main', main44({ questions: ['ad', 'spam'] }))
+      expect(pending(ws)).toEqual([])
+    })
+
+    it('reads a deleted node as null: deleting the node handles a conflict on it', async () => {
+      const ws = await merged([conflict('qn', { node: 'c9d8e7', path: 'name', base: '调用0', theirs: '他的调用', mine: '调用' })])
+      expect(pending(ws)).toEqual(['qn'])
+      ws.setGraph('main', main44({ call: false, edges: [{ from: 'message', port: 'out', to: 'sw' }] }))
+      expect(pending(ws)).toEqual([])
+    })
+
+    it('reads a missing edge as null: removing my edge handles it, and adding the edge I had removed handles that one', async () => {
+      const ws = await merged([
+        conflict('qe', { kind: 'edge_target', node: 'sw', port: 'b1', base: null, theirs: null, mine: 'c9d8e7' }),
+        conflict('qx', { node: 'sw', port: 'b2', base: 'c9d8e7', theirs: 'd1', mine: null }),
+      ])
+      expect(pending(ws)).toEqual(['qe', 'qx'])
+      ws.setGraph('main', main44({ edges: [{ from: 'message', port: 'out', to: 'sw' }] }))
+      expect(pending(ws)).toEqual(['qx'])
+      ws.setGraph('main', main44({ edges: [{ from: 'message', port: 'out', to: 'sw' }, { from: 'sw', port: 'b2', to: 'd1' }] }))
+      expect(pending(ws)).toEqual([])
+    })
+  })
+
+  it('takes no merge from a 409 conflict with a head but without the merged workspace', async () => {
+    const { workspace: _, ...noWorkspace } = body([])
+    expect(await mergeConflictOf(409, 'conflict', noWorkspace)).toBeNull()
+    expect(await mergeConflictOf(409, 'conflict', { ...noWorkspace, workspace: null })).toBeNull()
+    expect(await mergeConflictOf(409, 'conflict', body([]))).toEqual(body([]))
+  })
+
+  it('takes the head as the commit it fetched, with who committed it', async () => {
+    const ws = await merged([])
+    expect(ws.head).toEqual(REF44)
+  })
+
+  it.each([404, 410])('changes nothing and throws when the new head answers %i', async (status) => {
+    const ws = await loaded()
+    ws.setBlueprint('k3f9a2', { name: '本地改的' })
+    const before = stored()
+    api.getBlueprintCommit.mockResolvedValueOnce(failure(status))
+    const err = await merging(ws).adoptMerge(structuredClone(body([conflict('qb', { node: 'sw', path: 'config.branches.b2.expr', mine: 'b' })]))).catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(HttpError)
+    expect((err as HttpError).status).toBe(status)
+    expect([ws.base, ws.head, merging(ws).merge, ws.conflicts, ws.status]).toEqual([41, REF41, null, [], 'ready'])
+    expect(ws.blueprints).toEqual({ k3f9a2: { name: '本地改的', folder: 'f1', graph: AD_GRAPH } })
+    expect(ws.committed.main.graph).toEqual(MAIN_GRAPH)
+    expect(stored()).toEqual(before)
+  })
+
+  it('drops the merge when the workspace moved to another group while the head was being fetched', async () => {
+    const ws = await loaded()
+    let answer!: (v: unknown) => void
+    api.getBlueprintCommit.mockReturnValueOnce(new Promise((r) => (answer = r)))
+    const taking = merging(ws).adoptMerge(structuredClone(body([conflict('qb', { node: 'sw', path: 'config.branches.b2.expr', mine: 'b' })])))
+    serveList(list(undefined))
+    await ws.load(13, USER)
+    answer(reply(structuredClone(C44)))
+    await taking
+    expect([ws.groupId, ws.base, merging(ws).merge, ws.conflicts, ws.blueprints]).toEqual([13, null, null, [], {}])
+    expect(localStorage.getItem(storageKey(USER, 13))).toBeNull()
+    expect(localStorage.getItem(HEAD_KEY)).toBeNull()
+  })
+
+  it('reads a stored conflict without the handled flag as not handled', async () => {
+    const old = conflict('qb', { node: 'sw', path: 'config.branches.b2.expr', base: 'a', theirs: '他的', mine: 'b' })
+    store({
+      [HEAD_KEY]: { v: 1, base: 44, folders: null, deleted: [], conflicts: [old], merge: { head: HEAD44, renamed: [] } },
+      [`${HEAD_KEY}.main`]: { name: '主蓝图', folder: null, graph: main44() },
+    })
+    const ws = await loaded(list(REF44))
+    expect(pending(ws)).toEqual(['qb'])
+    expect(merging(ws).canCommit).toBe(false)
+    merging(ws).resolveConflict('qb')
+    expect(pending(ws)).toEqual([])
+    expect((stored()[HEAD_KEY] as { conflicts: unknown }).conflicts).toEqual([{ ...old, resolved: true }])
   })
 })

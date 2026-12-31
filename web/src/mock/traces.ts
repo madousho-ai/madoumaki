@@ -18,7 +18,7 @@ import { GONE_COMMIT_ID } from './history'
 const NOW = Date.UTC(2026, 11, 22, 10)
 const ago = (m: number) => new Date(NOW - m * 60_000).toISOString()
 
-export const AD_FRAME_BLUEPRINT: FrameBlueprint = { id: fx.AD_BLUEPRINT_ID, key: fx.AD_SUB_KEY, name: '广告检测', version: 3 }
+export const AD_FRAME_BLUEPRINT: FrameBlueprint = { id: fx.AD_BLUEPRINT_ID, key: fx.AD_SUB_KEY, name: '广告检测', version: 1 }
 const BLUEPRINT_IDS: Record<string, number> = { main: fx.BLUEPRINT_ID, [fx.AD_SUB_KEY]: fx.AD_BLUEPRINT_ID }
 
 // 记录 990 指着早已清理的提交 11（取提交 404，页面说「已被清理」）；991 指着的提交取图固定 503（页面说「取图失败」）

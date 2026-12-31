@@ -12,6 +12,9 @@ import { MAIN_KEY, useWorkspaceStore } from '../blueprint/workspace'
 import FolderTree from '../blueprint/FolderTree.vue'
 import HistoryPanel from '../blueprint/commit/HistoryPanel.vue'
 import WorkspaceBar from '../blueprint/commit/WorkspaceBar.vue'
+import PresenceBar from '../blueprint/PresenceBar.vue'
+import { usePresenceReporter } from '../blueprint/presence'
+import { useAuthStore } from '../stores/auth'
 import type { BlueprintIssues } from '../api/gen/types.gen'
 import BlueprintEditorPage from './BlueprintEditorPage.vue'
 
@@ -30,6 +33,14 @@ const key = computed(() => (typeof route.params.blueprintId === 'string' ? route
 const treeReady = computed(() => ws.status === 'ready' && ws.groupId === groupId.value)
 const barShown = computed(() => ws.groupId === groupId.value && (ws.status === 'ready' || ws.status === 'base_gone'))
 const canManage = computed(() => actions.value.includes('group.blueprints.manage'))
+const auth = useAuthStore()
+usePresenceReporter({
+  groupId: () => groupId.value,
+  me: () => auth.me?.telegram_id ?? 0,
+  open: () => key.value,
+  dirty: () => ws.changedKeys,
+  enabled: () => canManage.value && treeReady.value,
+})
 const historyOpen = ref(false)
 // 抽屉第一次打开才挂上：它要的消息和确认框只在打开时才用得到
 const historyMounted = ref(false)
@@ -273,6 +284,10 @@ watch(
     <WorkspaceBar
       v-if="barShown"
       :can-manage="canManage"
+      @history="historyOpen = true"
+    />
+    <PresenceBar
+      v-if="treeReady && canManage"
       @history="historyOpen = true"
     />
     <HistoryPanel

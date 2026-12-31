@@ -2,6 +2,7 @@ import { useI18n } from 'vue-i18n'
 import type { Graph } from '../../api/gen/types.gen'
 import { branchLabel, switchBranches } from '../macro'
 import { usePortText } from '../text'
+import { useWorkspaceStore } from '../workspace'
 
 // 提交被拒的问题、提交差异里的节点和连线，都要写成人看得懂的「哪个节点 / 哪条线」
 export function useWhereText() {
@@ -35,6 +36,9 @@ export function useWhereText() {
     if (e) return t('blueprintCommit.whereEdge', { name: nodeName(graph, e[1]), port: portName(graph, e[1], e[2]) })
     const n = /^nodes\/([^/]+)/.exec(location)
     if (n) return t('blueprintCommit.whereNode', { name: nodeName(graph, n[1]) })
+    // 文件夹的问题报在主蓝图下；只在用到时才读仓库，提交差异那边不必有 pinia
+    const f = /^folders(?:\/([^/]+))?/.exec(location)
+    if (f) return f[1] ? t('blueprintCommit.whereFolder', { name: useWorkspaceStore().folders[f[1]] ?? f[1] }) : t('blueprintCommit.whereFolders')
     return null
   }
 

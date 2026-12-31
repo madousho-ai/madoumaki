@@ -1242,6 +1242,7 @@
     "description": 200,
     "dm_recipients": 50,
     "expr": 1000,
+    "folder_name": 32,
     "instructions": 1000,
     "kv_max_wait_max": 60,
     "kv_max_wait_min": 1,
@@ -1271,5 +1272,16 @@
     "evt",
     "input",
     "run"
-  ]
+  ],
+  "id_lists": {
+    "decision": {
+      "questions": "name"
+    },
+    "start": {
+      "inputs": "id"
+    },
+    "switch": {
+      "branches": "id"
+    }
+  }
 }

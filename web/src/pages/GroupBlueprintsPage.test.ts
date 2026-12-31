@@ -8,12 +8,16 @@ import { groupKey } from '../composables/useGroup'
 import type { BlueprintIssues, BlueprintList, GroupBody } from '../api/gen/types.gen'
 import { useWorkspaceStore } from '../blueprint/workspace'
 import GroupBlueprintsPage from './GroupBlueprintsPage.vue'
+import { usePresenceStore } from '../blueprint/presence'
+import { useAuthStore } from '../stores/auth'
+import type { MeBody } from '../api/gen/types.gen'
 
 const api = vi.hoisted(() => ({
   listActionFailures: vi.fn(),
   listQuotaFailures: vi.fn(),
   listFailedTraces: vi.fn(),
   listGroupKvBusyFailures: vi.fn(),
+  reportBlueprintPresence: vi.fn(),
 }))
 vi.mock('../api/gen/sdk.gen', () => api)
 // 文件夹树删除时要确认，用到 useDialog；这里只看页面挂不挂它
@@ -425,5 +429,71 @@ describe('GroupBlueprintsPage', () => {
     ])('stays where it is when %s', async (_, issues) => {
       expect(await restoredInvalid('/groups/12/blueprints/k3f9a2', issues)).toBe('/groups/12/blueprints/k3f9a2')
     })
+  })
+})
+
+// T121（US5）：有「管」、工作区是这个群的、已载入，才上报正在编辑并显示那一栏；只读的人后端回 404，不该发
+describe('GroupBlueprintsPage: who is editing (US5)', () => {
+  const BOB = { user: { telegram_id: 2, display_name: 'Bob' }, tab: 'tb1', open: 'k3f9a2', dirty: [], at: '2026-12-19T10:00:00Z' }
+  const GRAPH = { schema: 4, nodes: [], edges: [] }
+
+  function ready() {
+    const ws = useWorkspaceStore()
+    ws.committed = { main: { name: 'main', folder: null, graph: GRAPH }, k3f9a2: { name: 'Ad check', folder: null, graph: GRAPH } }
+    ws.status = 'ready'
+    return ws
+  }
+
+  const sent = () => api.reportBlueprintPresence.mock.calls.map((c) => c[0] as unknown)
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    i18n.global.locale.value = 'en'
+    for (const fn of Object.values(api)) fn.mockReset()
+    for (const fn of Object.values(api)) fn.mockResolvedValue(res({ items: [] }))
+    api.reportBlueprintPresence.mockResolvedValue(res({ editors: [BOB] }))
+    useAuthStore().me = { telegram_id: 7 } as MeBody
+  })
+
+  it('reports the main blueprint open and nothing uncommitted once the workspace is ready, and shows who else is editing', async () => {
+    const { wrapper } = await mountPage(['group.blueprints.manage'])
+    expect(sent()).toEqual([])
+    ready()
+    await flushPromises()
+    const p = usePresenceStore()
+    expect(sent()).toEqual([{ path: { group_id: 12 }, body: { tab: p.tab, open: 'main', dirty: [] } }])
+    expect([p.groupId, p.me]).toEqual([12, 7])
+    expect(wrapper.find('[data-testid="presence-bar"]').exists()).toBe(true)
+    expect(wrapper.findAll('[data-testid^="presence-editor-"]').map((e) => e.attributes('data-testid'))).toEqual(['presence-editor-2'])
+  })
+
+  it('reports the sub blueprint the route names and only the blueprints changed', async () => {
+    await mountPage(['group.blueprints.manage'], { path: '/groups/12/blueprints/k3f9a2' })
+    const ws = ready()
+    ws.blueprints = { k3f9a2: { name: 'Ad check 2', folder: null, graph: GRAPH } }
+    await flushPromises()
+    expect(sent()).toEqual([{ path: { group_id: 12 }, body: { tab: usePresenceStore().tab, open: 'k3f9a2', dirty: ['k3f9a2'] } }])
+  })
+
+  it('neither reports nor shows the bar without group.blueprints.manage', async () => {
+    const { wrapper } = await mountPage([])
+    ready()
+    const p = usePresenceStore()
+    p.enter(12, 7)
+    p.received(12, { editors: [BOB] }, Date.now())
+    await flushPromises()
+    expect(sent()).toEqual([])
+    expect(p.lines.length).toBe(1)
+    expect(wrapper.find('[data-testid="folder-tree"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="presence-bar"]').exists()).toBe(false)
+  })
+
+  it('does not report for a workspace loaded for another group', async () => {
+    const { wrapper } = await mountPage(['group.blueprints.manage'])
+    const ws = ready()
+    ws.groupId = 13
+    await flushPromises()
+    expect(sent()).toEqual([])
+    expect(wrapper.find('[data-testid="presence-bar"]').exists()).toBe(false)
   })
 })

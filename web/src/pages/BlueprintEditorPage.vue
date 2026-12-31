@@ -18,6 +18,7 @@ import TraceView from '../blueprint/TraceView.vue'
 import DryRunDialog from '../blueprint/DryRunDialog.vue'
 import DryRunDrawer from '../blueprint/DryRunDrawer.vue'
 import CommitDialog, { type Committed } from '../blueprint/commit/CommitDialog.vue'
+import ConflictMarkers from '../blueprint/commit/ConflictMarkers.vue'
 import { useRefusalText } from '../blueprint/commit/refusal'
 import SettingsDrawer from '../blueprint/SettingsDrawer.vue'
 import { formatMs, OUTCOME_TONE, RECORDED_TONE, useTraceText, walkedEdges } from '../blueprint/trace'
@@ -44,6 +45,7 @@ import {
 } from '../blueprint/flow'
 import { EMPTY_PORTS, kindPorts, newRef, nodePorts, portLookup, portNames, portTable } from '../blueprint/ports'
 import { useWorkspaceCheck } from '../blueprint/check'
+import { usePresenceStore } from '../blueprint/presence'
 import { changeKey } from '../blueprint/history'
 import { applySwitch } from '../composables/switchRevert'
 import { useConfirm } from '../composables/useConfirm'
@@ -65,7 +67,7 @@ import QuickConditionInspector from '../blueprint/inspector/QuickConditionInspec
 import { quickDefaults, type QuickConfig, type SwitchConfig } from '../blueprint/macro'
 import StartInspector from '../blueprint/inspector/StartInspector.vue'
 import CallInspector from '../blueprint/inspector/CallInspector.vue'
-import { nextName, startEvent, subList, type CallConfig, type StartConfig } from '../blueprint/sub'
+import { folderGroups, nextName, startEvent, subList, type CallConfig, type StartConfig } from '../blueprint/sub'
 import { eventVars } from '../blueprint/expr/complete'
 import '../blueprint/editor.css'
 
@@ -168,6 +170,11 @@ const ports = computed(() => portLookup(nodes.value, table.value))
 const description = computed(() => (blueprintId.value ? (item.value?.description ?? '') : (entry.value?.description ?? '')))
 
 const check = useWorkspaceCheck({ readonly: () => readonly.value })
+const presence = usePresenceStore()
+watch(
+  () => check.head.value,
+  (next) => { presence.seeHead(next); },
+)
 const checked = computed(() => check.of(key.value))
 const errorMap = computed(() => byEdge(locate(checked.value.errors)))
 const warningMap = computed(() => byEdge(locate(checked.value.warnings.filter((w) => w.code !== 'unreachable'))))
@@ -180,7 +187,18 @@ const scope = computed(() => ws.scope(key.value))
 const checkErrors = computed(() => Object.fromEntries(Object.entries(check.result.value?.blueprints ?? {}).map(([k, r]) => [k, r.errors])))
 
 const edgeErrors = computed(() => new Set(errorMap.value.edges.keys()))
-const edgeWarnings = computed(() => new Map([...warningMap.value.edges].map(([id, list]) => [id, list.map((w) => issueText.warning(w)).join(' · ')])))
+// 合到一半时冲突的连线也走警告的样式，悬停写出他的、我的连到哪
+const conflictEdges = computed(() => {
+  const out = new Map<string, string>()
+  const g = entry.value?.graph
+  const target = (v: unknown) => (typeof v === 'string' ? nodeName(v) : t('blueprintConflict.unlinked'))
+  for (const c of ws.pendingConflicts) {
+    if (c.blueprint !== key.value || !c.node || !c.port || !g) continue
+    out.set(edgeId(c.node, c.port), t('blueprintConflict.edgeMark', { name: c.by.name, theirs: target(c.theirs), mine: target(c.mine) }))
+  }
+  return out
+})
+const edgeWarnings = computed(() => new Map([...[...warningMap.value.edges].map(([id, list]) => [id, list.map((w) => issueText.warning(w)).join(' · ')] as const), ...conflictEdges.value]))
 const errorCount = computed(() => countIssues(errorMap.value))
 const nodeLimit = computed(() => options.value?.limits.nodes ?? 0)
 const descLimit = computed(() => options.value?.limits.description ?? 0)
@@ -265,6 +283,17 @@ const paletteSubs = computed(() => {
   const q = paletteQuery.value.trim().toLowerCase()
   return subEntries.value.filter((b) => !q || `${b.name} ${b.key}`.toLowerCase().includes(q))
 })
+// 有文件夹时面板里的子蓝图按文件夹分组，和左边的树同一个顺序；搜索时空的组不列
+const paletteFolders = computed(() => {
+  const shown = paletteSubs.value
+  if (!shown) return []
+  const keys = new Set(shown.map((b) => b.key))
+  const hasFolders = Object.keys(ws.folders).length > 0
+  return folderGroups(ws.view, ws.folders, MAIN_KEY)
+    .map((g) => ({ ...g, subs: g.subs.filter((b) => keys.has(b.key)) }))
+    .filter((g) => g.subs.length && (hasFolders || g.key === null))
+    .map((g) => ({ ...g, heading: hasFolders }))
+})
 const subFull = computed(() => !!ws.list && subEntries.value.length >= ws.list.blueprint_limit)
 
 const newPorts = (kind: NodeKind) => kindPorts(table.value, kind)
@@ -283,6 +312,7 @@ provide(canvasHostKey, {
   portIssues: (id: string, port: string) => (errorMap.value.nodes.get(id) ?? []).filter((i: Issue) => i.path === `ports/${port}`),
   upstreamName: (r: { kind?: string; id?: number } | undefined) => (r?.kind ? upstreamNames.value.get(`${r.kind}:${r.id}`) ?? null : null),
   inSub: () => !isMain.value,
+  conflictCount: (id: string) => ws.pendingConflicts.filter((c) => c.blueprint === key.value && c.node === id && !c.port).length,
 })
 
 const pendingInputs = ref(new Map<string, string>())
@@ -872,6 +902,15 @@ async function revealFirst(errors: readonly BlueprintProblem[]): Promise<boolean
 
 function openBlueprint(k: string) {
   void router.push(k === MAIN_KEY ? `/groups/${groupId.value}/blueprints` : `/groups/${groupId.value}/blueprints/${k}`)
+}
+
+// 冲突面板里点一条：不带位置的是蓝图本身（名字、文件夹），打开那张就行
+function onConflictOpen(k: string, location?: string) {
+  if (location === undefined) {
+    if (k !== key.value) openBlueprint(k)
+    return
+  }
+  void onCommitOpen(k, location)
 }
 
 async function onCommitOpen(k: string, location?: string) {
@@ -1636,6 +1675,11 @@ watch([groupId, userId], () => void load(), { immediate: true })
         </button>
       </div>
 
+      <ConflictMarkers
+        v-if="canManage"
+        @open="onConflictOpen"
+      />
+
       <div
         ref="work"
         class="bp-work"
@@ -1676,26 +1720,42 @@ watch([groupId, userId], () => void load(), { immediate: true })
                 data-testid="palette-subs"
               >
                 <h3>{{ t('blueprintEditor.paletteSubs') }}</h3>
-                <button
-                  v-for="b in paletteSubs"
-                  :key="b.key"
-                  type="button"
-                  class="bp-palette-item cat-action bp-palette-sub"
-                  :draggable="canAdd()"
-                  :disabled="!canAdd()"
-                  :title="nodes.length >= nodeLimit ? paletteTitle(CALL_KIND as NodeKind) : t('blueprintEditor.paletteSubTitle', { name: b.name })"
-                  :aria-label="t('blueprintEditor.paletteSubAdd', { name: b.name })"
-                  :data-testid="`palette-sub-${b.key}`"
-                  @click="addNode(CALL_KIND as NodeKind, undefined, b.key)"
-                  @dragstart="onPaletteDrag($event, CALL_KIND as NodeKind, b.key)"
-                  @dragend="dragCallee = undefined"
+                <template
+                  v-for="g in paletteFolders"
+                  :key="g.key ?? ''"
                 >
-                  <AppIcon
-                    :name="ICON.call_blueprint"
-                    :size="13"
-                  />
-                  <span class="bp-palette-name">{{ b.name }}</span>
-                </button>
+                  <h4
+                    v-if="g.heading"
+                    class="bp-palette-folder"
+                    :data-testid="g.key !== null ? `palette-folder-${g.key}` : 'palette-unfiled'"
+                  >
+                    <AppIcon
+                      v-if="g.key !== null"
+                      name="folder"
+                      :size="11"
+                    />{{ g.key !== null ? g.name : t('blueprintTree.unfiled') }}
+                  </h4>
+                  <button
+                    v-for="b in g.subs"
+                    :key="b.key"
+                    type="button"
+                    class="bp-palette-item cat-action bp-palette-sub"
+                    :draggable="canAdd()"
+                    :disabled="!canAdd()"
+                    :title="nodes.length >= nodeLimit ? paletteTitle(CALL_KIND as NodeKind) : t('blueprintEditor.paletteSubTitle', { name: b.name })"
+                    :aria-label="t('blueprintEditor.paletteSubAdd', { name: b.name })"
+                    :data-testid="`palette-sub-${b.key}`"
+                    @click="addNode(CALL_KIND as NodeKind, undefined, b.key)"
+                    @dragstart="onPaletteDrag($event, CALL_KIND as NodeKind, b.key)"
+                    @dragend="dragCallee = undefined"
+                  >
+                    <AppIcon
+                      :name="ICON.call_blueprint"
+                      :size="13"
+                    />
+                    <span class="bp-palette-name">{{ b.name }}</span>
+                  </button>
+                </template>
                 <button
                   v-if="!paletteSubs.length"
                   type="button"
@@ -1909,6 +1969,11 @@ watch([groupId, userId], () => void load(), { immediate: true })
                   </li>
                 </ul>
               </section>
+              <ConflictMarkers
+                v-if="canManage"
+                :blueprint="key"
+                :node="selectedNode.id"
+              />
               <section class="bp-section">
                 <h4>{{ t('blueprintEditor.nodeInfo') }}</h4>
                 <dl class="bp-info">
@@ -2238,6 +2303,11 @@ watch([groupId, userId], () => void load(), { immediate: true })
                   </dd>
                 </dl>
                 <FieldIssues :codes="errorMap.edges.get(selectedEdge.id) ?? []" />
+                <ConflictMarkers
+                  v-if="canManage && selectedEdge.sourceHandle"
+                  :blueprint="key"
+                  :edge="{ from: selectedEdge.source, port: selectedEdge.sourceHandle }"
+                />
                 <ul
                   v-if="warningMap.edges.get(selectedEdge.id)?.length"
                   class="bp-warnings"

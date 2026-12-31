@@ -339,6 +339,7 @@ type BlueprintLimits struct {
 	PlainInputHelp  int `json:"plain_input_help" doc:"Max runes in a plain input's help"`
 	TextConst       int `json:"text_const" doc:"Max runes in a text constant: a text plain input's default or a value filled in on a call node"`
 	SwitchBranches  int `json:"switch_branches" doc:"Max branches on a switch node, not counting else"`
+	FolderName      int `json:"folder_name" doc:"Max runes in a folder name; the folder count limit is listBlueprints' folder_limit"`
 }
 
 type BlueprintOptions struct {
@@ -481,7 +482,7 @@ func blueprintOptions(v *blueprint.EditorOptions) BlueprintOptions {
 			NodeDescription: v.Limits.NodeDescription,
 			KVMaxWaitMin:    v.Limits.KVMaxWaitMin, KVMaxWaitMax: v.Limits.KVMaxWaitMax,
 			PlainInputs: v.Limits.PlainInputs, PlainInputName: v.Limits.PlainInputName, PlainInputHelp: v.Limits.PlainInputHelp,
-			TextConst: v.Limits.TextConst, SwitchBranches: v.Limits.SwitchBranches,
+			TextConst: v.Limits.TextConst, SwitchBranches: v.Limits.SwitchBranches, FolderName: v.Limits.FolderName,
 		},
 		TypeGroups:    v.TypeGroups,
 		ServiceKinds:  v.ServiceKinds,

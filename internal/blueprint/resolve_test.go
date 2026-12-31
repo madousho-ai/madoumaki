@@ -278,11 +278,68 @@ func TestResolveReplacesTheFolderTableWithTheRequestOne(t *testing.T) {
 	if !maps.Equal(s.Folders, want) {
 		t.Fatalf("Folders = %v, want %v", s.Folders, want)
 	}
-	// The blueprint in the dropped folder f2 keeps pointing at it; reporting
-	// folder_missing is the check's job, not Resolve's.
-	if got := s.Blueprints["k77xq1"].Folder; got != "f2" {
-		t.Fatalf("k77xq1 folder = %q, want f2", got)
+	// The request does not send k77xq1, so it comes from the base, where it
+	// sits in the dropped folder f2: deleting the folder takes it out.
+	if got := s.Blueprints["k77xq1"].Folder; got != "" {
+		t.Fatalf("k77xq1 folder = %q, want none", got)
 	}
+	if got := s.Blueprints["k3f9a2"].Folder; got != "f1" {
+		t.Fatalf("k3f9a2 folder = %q, want f1", got)
+	}
+}
+
+// Leaving a folder only changes the item: a base blueprint taken out of a
+// dropped folder keeps its version.
+func TestResolveKeepsTheVersionOfABlueprintTakenOutOfADroppedFolder(t *testing.T) {
+	f := seedBase(t)
+	base := f.commit
+	req := WorkspaceBody{Base: &base, Blueprints: map[string]WorkspaceBlueprint{}, Deleted: []string{}, Folders: map[string]string{"f1": "反垃圾"}}
+
+	s, err := f.svc.Resolve(context.Background(), f.groupID, &base, req)
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+
+	wel := s.Blueprints["k77xq1"]
+	if got, want := [2]string{wel.Folder, versionOf(wel)}, [2]string{"", fmt.Sprintf("version %d", f.welVer)}; got != want {
+		t.Fatalf("k77xq1 folder, version = %q; want %q", got, want)
+	}
+	if got, want := [2]string{s.Blueprints["k3f9a2"].Folder, versionOf(s.Blueprints["k3f9a2"])}, [2]string{"f1", fmt.Sprintf("version %d", f.adVer)}; got != want {
+		t.Fatalf("k3f9a2 folder, version = %q; want %q", got, want)
+	}
+}
+
+// A blueprint the request sends is taken as sent: still naming the dropped
+// folder f2, it keeps pointing at it and the check reports folder_missing on
+// it; the base blueprint k77xq1, not sent, is still taken out of f2.
+func TestResolveLeavesASentBlueprintInADroppedFolderToTheCheck(t *testing.T) {
+	f := seedBase(t)
+	base := f.commit
+	sub := Graph{
+		Schema: GraphSchemaVersion,
+		Nodes:  []GraphNode{{ID: "st", Kind: "start", Config: []byte(`{}`)}},
+		Edges:  []Edge{},
+	}
+	req := WorkspaceBody{
+		Base:       &base,
+		Blueprints: map[string]WorkspaceBlueprint{"k3f9a2": {Name: "广告检测", Folder: "f2", Graph: sub}},
+		Deleted:    []string{},
+		Folders:    map[string]string{"f1": "反垃圾"},
+	}
+
+	s, err := f.svc.Resolve(context.Background(), f.groupID, &base, req)
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+
+	if got := s.Blueprints["k3f9a2"].Folder; got != "f2" {
+		t.Fatalf("k3f9a2 folder = %q, want f2 as sent", got)
+	}
+	if got := s.Blueprints["k77xq1"].Folder; got != "" {
+		t.Fatalf("k77xq1 folder = %q, want none", got)
+	}
+	res := ValidateSet(context.Background(), s, ValidateOptions{})
+	assertIssues(t, "k3f9a2 folder_missing", issuesWithCode(res, "k3f9a2", "folder_missing"), []issue{{sevError, "folder", "folder_missing"}})
 }
 
 func TestResolveWithAnEmptyFolderTableDropsEveryFolder(t *testing.T) {

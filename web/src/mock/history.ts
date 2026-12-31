@@ -109,9 +109,11 @@ function steps(): Step[] {
   out.push({ id: 40, kind: 'restore', restoredFrom: RESTORED_FROM_ID, message: '', edit: () => undefined })
   out.push({
     id: fx.HEAD_COMMIT_ID,
-    message: '加快捷条件和分流',
-    edit: (bs) => {
+    message: '加快捷条件和分流，入群欢迎词放进「欢迎」',
+    edit: (bs, folders) => {
       must(bs.get('main')).graph = clone(fx.MAIN_GRAPH)
+      folders.push(fx.WELCOME_FOLDER)
+      must(bs.get(fx.UNCALLED_SUB_KEY)).folder = fx.WELCOME_FOLDER.key
     },
   })
   return out
@@ -122,11 +124,9 @@ function commitOf(prev: fx.MockCommit | null, bs: Map<string, CommittedBlueprint
   const changed: string[] = []
   for (const [k, b] of bs) {
     const o = before.get(k)
-    if (o?.name === b.name && o.folder === b.folder && same(o.graph, b.graph)) b.version = o.version
-    else {
-      b.version = (o?.version ?? 0) + 1
-      changed.push(k)
-    }
+    // 名字、文件夹不进版本，但算进 changed
+    b.version = o && same(o.graph, b.graph) ? o.version : (o?.version ?? 0) + 1
+    if (o?.name !== b.name || o.folder !== b.folder || o.version !== b.version) changed.push(k)
   }
   for (const k of before.keys()) if (!bs.has(k)) changed.push(k)
   const by = s.by ?? ALICE

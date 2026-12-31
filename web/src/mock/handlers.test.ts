@@ -1,9 +1,14 @@
 import { setupServer } from 'msw/node'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { AD_BLUEPRINT_ID, AD_SUB_KEY, BLUEPRINT_ID, blueprintList, firstCommit, BYPASS_UNAVAILABLE_GROUP_ID, CALL_NODE_ID, GROUP_ID, HEAD_COMMIT_ID, JOIN_RECORD_ID, MAIN_GRAPH, QUICK_NODE_ID, SWITCH_NODE_ID } from './fixtures'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Graph, MergeConflictError } from '../api/gen/types.gen'
+import { conflictValue, mergeConflictOf } from '../blueprint/workspace'
+import { MERGE_DEMO_NAMES } from './merge'
+import { AD_BLUEPRINT_ID, AD_SUB_KEY, BLUEPRINT_ID, BROKEN_SUB_KEY, FOLDER_LIMIT, UNCALLED_SUB_KEY, blueprintList, firstCommit, BYPASS_UNAVAILABLE_GROUP_ID, CALL_NODE_ID, GROUP_ID, HEAD_COMMIT_ID, JOIN_RECORD_ID, ME, PRESENCE_NEW_SUB_KEY, PRESENCE_SELF_TAB, PRESENCE_UNAVAILABLE_GROUP_ID, MAIN_GRAPH, QUICK_NODE_ID, SWITCH_NODE_ID } from './fixtures'
 import { buildHandlers, fakedOperations, REFUSAL_NAMES } from './handlers'
 import { FIRST_COMMIT_ID, GC_BEFORE, GONE_COMMIT_ID, RESTORE_INVALID_COMMIT_ID, RESTORED_FROM_ID } from './history'
 import { STATIC } from './static'
+import en from '../i18n/en'
+import zhCN from '../i18n/zh-CN'
 import { GRAPH_UNAVAILABLE_RECORD_ID, PRUNED_RECORD_ID, RECORD_DETAILS, TRACES } from './traces'
 
 describe('mock handlers', () => {
@@ -324,7 +329,7 @@ describe('mock execution chains, records and dry runs (US6)', () => {
 
   it('dry-runs a sub blueprint alone from its start node, and the main one with the bypass as it is', async () => {
     const sub = await json<Dry>(await dry({ target: AD_SUB_KEY, inputs: filled }))
-    expect([sub.trace.workspace, sub.trace.outcome, sub.trace.main.blueprint.key, sub.trace.main.blueprint.version, sub.trace.main.steps[0].kind]).toEqual([true, 'ok', AD_SUB_KEY, 3, 'start'])
+    expect([sub.trace.workspace, sub.trace.outcome, sub.trace.main.blueprint.key, sub.trace.main.blueprint.version, sub.trace.main.steps[0].kind]).toEqual([true, 'ok', AD_SUB_KEY, 1, 'start'])
     const ad = (await json<{ blueprints: { key: string; name: string; folder: string | null; graph: object }[] }>(await fetch(url(`blueprint-commits/${String(HEAD_COMMIT_ID)}`)))).blueprints.find((b) => b.key === AD_SUB_KEY)
     const edited = await json<Dry>(await dry({ target: AD_SUB_KEY, inputs: filled, blueprints: { [AD_SUB_KEY]: { name: ad?.name, folder: ad?.folder, graph: ad?.graph } } }))
     expect(edited.trace.main.blueprint.version).toBe(0)
@@ -340,5 +345,204 @@ describe('mock execution chains, records and dry runs (US6)', () => {
     const nil = await dry({ target: AD_SUB_KEY, inputs: { ...filled, i_msg: { ref: 'evt.reply_message' } } })
     const t = (await json<Dry>(nil)).trace
     expect([nil.status, t.outcome, t.error?.category]).toEqual([200, 'failed', 'nil_input'])
+  })
+})
+
+describe('mock folders (US7)', () => {
+  // 前面的用例把 head 改成了回到 30 的提交；换一份新载入的 handlers，从 head 41 开始
+  const server = setupServer()
+  beforeAll(async () => {
+    vi.resetModules()
+    const fresh = await import('./handlers')
+    server.use(...fresh.buildHandlers())
+    server.listen()
+  })
+  afterAll(() => {
+    server.close()
+  })
+  const url = (path: string) => `${location.origin}/api/groups/${String(GROUP_ID)}/${path}`
+  const json = async <T>(r: Response) => (await r.json()) as T
+  const post = (path: string, body: object) => fetch(url(path), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  type Problem = { location: string; code: string }
+  type Issues = Record<string, { errors: Problem[] }>
+  const FOLDERS = { f1: '反垃圾', f2: '欢迎' }
+  const check = async (folders: Record<string, string>, blueprints: object = {}) =>
+    (await json<{ blueprints: Issues }>(await post('blueprint-check', { base: HEAD_COMMIT_ID, blueprints, folders }))).blueprints
+  const folderErrors = (i: Issues) => (i.main?.errors ?? []).filter((e) => e.location.startsWith('folders'))
+
+  it('lists two folders with one sub blueprint each and one outside any folder', async () => {
+    const list = await json<{ folders: { key: string; name: string }[]; folder_limit: number; blueprints: { key: string; folder: string | null }[] }>(await fetch(url('blueprints')))
+    expect(list.folders).toEqual([{ key: 'f1', name: '反垃圾' }, { key: 'f2', name: '欢迎' }])
+    expect(list.folder_limit).toBe(FOLDER_LIMIT)
+    expect(Object.fromEntries(list.blueprints.filter((b) => b.key !== 'main').map((b) => [b.key, b.folder]))).toEqual({ [AD_SUB_KEY]: 'f1', [UNCALLED_SUB_KEY]: 'f2', [BROKEN_SUB_KEY]: null })
+  })
+
+  it('reports folder problems on the main blueprint', async () => {
+    expect(folderErrors(await check(FOLDERS))).toEqual([])
+    const bad = await check({ f1: '反垃圾', f2: '反垃圾', f3: '', f4: 'a b', f5: 'x'.repeat(STATIC.blueprint_options.limits.folder_name + 1), 'bad key': 'ok' })
+    expect(folderErrors(bad)).toEqual([
+      { location: 'folders/bad key', code: 'invalid_chars' },
+      { location: 'folders/f2/name', code: 'dup_name' },
+      { location: 'folders/f3/name', code: 'required' },
+      { location: 'folders/f4/name', code: 'invalid_chars' },
+      { location: 'folders/f5/name', code: 'too_long' },
+    ])
+    const many = Object.fromEntries(Array.from({ length: FOLDER_LIMIT + 1 }, (_, i) => [`f${String(i)}`, `夹${String(i)}`]))
+    expect(folderErrors(await check(many))).toEqual([{ location: 'folders', code: 'too_many' }])
+  })
+
+  it('reports folder_missing on a sent sub blueprint, and moves an unsent one out of a deleted folder', async () => {
+    const ad = (await json<{ blueprints: { key: string; name: string; graph: object }[] }>(await fetch(url(`blueprint-commits/${String(HEAD_COMMIT_ID)}`)))).blueprints.find((b) => b.key === AD_SUB_KEY)
+    const sent = await check({ f2: '欢迎' }, { [AD_SUB_KEY]: { name: ad?.name, folder: 'f1', graph: ad?.graph } })
+    expect(sent[AD_SUB_KEY].errors).toEqual([{ location: 'folder', code: 'folder_missing' }])
+    expect((await check({ f2: '欢迎' }))[AD_SUB_KEY].errors).toEqual([])
+  })
+
+  it('takes the default names of a new sub blueprint and folder, and refuses names with whitespace', async () => {
+    const fill = (tpl: string, n: number) => tpl.replace('{n}', String(n))
+    const sub = (name: string) => ({ knew001: { name, folder: null, graph: { schema: STATIC.blueprint_options.schema_version, nodes: [], edges: [] } } })
+    const nameErrors = (i: Issues, k: string) => (i[k]?.errors ?? []).filter((e) => e.location === 'name')
+    for (const [bp, folder] of [[zhCN.blueprintTree.newName, zhCN.blueprintTree.newFolderName], [en.blueprintTree.newName, en.blueprintTree.newFolderName]]) {
+      const issues = await check({ ...FOLDERS, f3: fill(folder, 3) }, sub(fill(bp, 4)))
+      expect([nameErrors(issues, 'knew001'), folderErrors(issues)]).toEqual([[], []])
+    }
+    const spaced = await check({ ...FOLDERS, f3: '新 文件夹' }, sub('子蓝图 1'))
+    expect(nameErrors(spaced, 'knew001')).toEqual([{ location: 'name', code: 'invalid_chars' }])
+    expect(folderErrors(spaced)).toEqual([{ location: 'folders/f3/name', code: 'invalid_chars' }])
+    expect(nameErrors(await check(FOLDERS, sub('广告检测')), 'knew001')).toEqual([{ location: 'name', code: 'dup_name' }])
+    expect(nameErrors(await check(FOLDERS, sub('x'.repeat(STATIC.blueprint_options.limits.name + 1))), 'knew001')).toEqual([{ location: 'name', code: 'too_long' }])
+  })
+
+  it('commits a folder-only workspace: the history and diff show it, versions stay', async () => {
+    const r = await post('blueprint-commits', { base: HEAD_COMMIT_ID, blueprints: {}, deleted: [], folders: { f2: '欢迎', f3: '新人' } })
+    expect(r.status).toBe(201)
+    const { commit } = await json<{ commit: { id: number; changed: string[] } }>(r)
+    expect(commit.changed).toEqual([AD_SUB_KEY])
+    const head = await json<{ blueprints: { key: string; folder: string | null; version: number }[]; folders: { key: string }[] }>(await fetch(url(`blueprint-commits/${String(commit.id)}`)))
+    expect(head.folders.map((f) => f.key)).toEqual(['f2', 'f3'])
+    expect(head.blueprints.find((b) => b.key === AD_SUB_KEY)).toMatchObject({ folder: null, version: 1 })
+    const diff = await json<{ folders: { key: string; change: string }[] }>(await fetch(url(`blueprint-commits/${String(commit.id)}/diff`)))
+    expect(diff.folders).toEqual([expect.objectContaining({ key: 'f3', change: 'added' }), expect.objectContaining({ key: 'f1', change: 'removed' })])
+    expect((await post('blueprint-commits', { base: commit.id, blueprints: {}, deleted: [], folders: { f2: '欢迎', f3: '欢迎' } })).status).toBe(422)
+  })
+})
+
+describe('mock blueprint presence (US5)', () => {
+  const server = setupServer(...buildHandlers())
+  beforeAll(() => {
+    server.listen()
+  })
+  afterAll(() => {
+    server.close()
+  })
+  const put = (group: number, body: object) => fetch(`${location.origin}/api/groups/${String(group)}/blueprint-presence`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  type Presence = { editors: { user: { telegram_id: number }; tab: string; open: string | null; dirty: string[]; at: string }[]; head?: { id: number } }
+  const report = { tab: 'my-tab', open: 'main', dirty: [] }
+
+  it('lists the other tabs of group 12 with the head, leaving the reporting tab out', async () => {
+    const r = await put(GROUP_ID, report)
+    const body = (await r.json()) as Presence
+    expect(r.status).toBe(200)
+    expect(body.editors.map((e) => [e.user.telegram_id, e.open, e.dirty])).toEqual([
+      [222, AD_SUB_KEY, [AD_SUB_KEY, 'main']],
+      [ME.telegram_id, 'main', []],
+      [111, PRESENCE_NEW_SUB_KEY, [PRESENCE_NEW_SUB_KEY]],
+    ])
+    expect(body.editors.every((e) => Date.now() - Date.parse(e.at) < 60_000)).toBe(true)
+    expect(typeof body.head?.id).toBe('number')
+    const check = await fetch(`${location.origin}/api/groups/${String(GROUP_ID)}/blueprint-check`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ base: body.head?.id, blueprints: {}, folders: {} }) })
+    expect(((await check.json()) as { head?: unknown }).head).toEqual(body.head)
+    const self = (await (await put(GROUP_ID, { ...report, tab: PRESENCE_SELF_TAB })).json()) as Presence
+    expect(self.editors.map((e) => e.tab)).not.toContain(PRESENCE_SELF_TAB)
+  })
+
+  it('gives an empty list with the head where Valkey is unavailable, and 404 to a group the user does not manage', async () => {
+    const down = (await (await put(PRESENCE_UNAVAILABLE_GROUP_ID, report)).json()) as Presence
+    expect(down.editors).toEqual([])
+    expect(down.head).toBeDefined()
+    expect((await put(15, report)).status).toBe(200)
+    expect((await put(999, report)).status).toBe(404)
+  })
+
+  it('refuses a bad tab, too many dirty keys and a bad dirty key', async () => {
+    const loc = async (r: Response) => [r.status, ((await r.json()) as { errors: { location: string }[] }).errors[0].location]
+    expect(await loc(await put(GROUP_ID, { ...report, tab: 'has space' }))).toEqual([422, 'body.tab'])
+    expect(await loc(await put(GROUP_ID, { ...report, tab: 'x'.repeat(33) }))).toEqual([422, 'body.tab'])
+    expect(await loc(await put(GROUP_ID, { ...report, dirty: Array.from({ length: 1002 }, (_, i) => `k${String(i)}`) }))).toEqual([422, 'body.dirty'])
+    const bad = await put(GROUP_ID, { ...report, dirty: ['main', 'no/slash'] })
+    expect([bad.headers.get('X-Madoumaki-Reason'), ...(await loc(bad))]).toEqual(['invalid_input', 422, 'body.dirty'])
+  })
+})
+
+describe('mock merge conflict demo (US5)', () => {
+  const server = setupServer()
+  // 每个用例从载入时的 head 41 开始：演示会往历史里写 Bob 的提交
+  beforeEach(async () => {
+    vi.resetModules()
+    const fresh = await import('./handlers')
+    server.resetHandlers(...fresh.buildHandlers())
+  })
+  beforeAll(() => {
+    server.listen()
+  })
+  afterAll(() => {
+    server.close()
+  })
+  const url = (path: string) => `${location.origin}/api/groups/${String(GROUP_ID)}/${path}`
+  const json = async <T>(r: Response) => (await r.json()) as T
+  const send = (method: string, path: string, body: object) => fetch(url(path), { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  const commit = (base: number, message: string) => send('POST', 'blueprint-commits', { base, blueprints: {}, deleted: [], folders: { f1: '反垃圾', f2: '欢迎' }, message })
+  type Detail = { commit: { id: number; committed_by: { telegram_id: number } }; blueprints: { key: string; name: string; folder: string | null; graph: Graph }[]; folders: { key: string; name: string }[] }
+
+  it('writes Bob’s commit and answers a half merge whose workspace holds mine at every conflict', async () => {
+    const r = await commit(HEAD_COMMIT_ID, MERGE_DEMO_NAMES.conflict)
+    expect([r.status, r.headers.get('X-Madoumaki-Reason')]).toEqual([409, 'conflict'])
+    const body = await json<MergeConflictError>(r)
+    expect(mergeConflictOf(409, 'conflict', body)).not.toBeNull()
+    expect(body.head).toMatchObject({ id: HEAD_COMMIT_ID + 1, by: { id: 222, name: 'Bob' } })
+    expect(body.workspace.base).toBe(body.head.id)
+    expect((body.conflicts ?? []).map((c) => c.kind).sort()).toEqual(['callee', 'deleted', 'edge_target', 'order', 'value', 'value'])
+    expect(body.conflicts?.find((c) => c.kind === 'edge_target')).toMatchObject({ port: expect.any(String) as string })
+    expect(body.conflicts?.find((c) => c.kind === 'edge_target')?.path).toBeUndefined()
+    expect(body.conflicts?.some((c) => c.folder)).toBe(true)
+    expect((body.renamed ?? []).map((x) => x.kind).sort()).toEqual(['id', 'name', 'ref'])
+    expect(body.issues).toEqual({})
+    const head = await json<Detail>(await fetch(url(`blueprint-commits/${String(body.head.id)}`)))
+    expect(head.commit.committed_by.telegram_id).toBe(222)
+    const view = Object.fromEntries(head.blueprints.map((b) => [b.key, { name: b.name, folder: b.folder, graph: b.graph }]))
+    Object.assign(view, body.workspace.blueprints)
+    // 和 workspace.ts 的 sameAsMine 一样：先后顺序的冲突比 ID
+    const ids = (v: unknown) => (Array.isArray(v) && v.every((x) => !!x && typeof x === 'object' && 'id' in x) ? v.map((x: { id: unknown }) => x.id) : v)
+    for (const c of body.conflicts ?? []) expect([c.id, c.kind === 'order' ? ids(conflictValue(c, view, body.workspace.folders)) : conflictValue(c, view, body.workspace.folders)]).toEqual([c.id, c.mine])
+    const changed = new Set(Object.keys(body.workspace.blueprints))
+    for (const b of head.blueprints) if (changed.has(b.key)) expect(JSON.stringify(view[b.key])).not.toBe(JSON.stringify({ name: b.name, folder: b.folder, graph: b.graph }))
+  })
+
+  it('makes Bob’s commit the head everywhere, then takes a normal commit on it and does not fire twice', async () => {
+    const first = await json<MergeConflictError>(await commit(HEAD_COMMIT_ID, MERGE_DEMO_NAMES.conflict))
+    const id = first.head.id
+    const history = await json<{ items: { id: number }[] }>(await fetch(url('blueprint-commits?limit=1')))
+    expect(history.items[0].id).toBe(id)
+    const check = await json<{ head: { id: number } }>(await send('POST', 'blueprint-check', { base: id, blueprints: {}, folders: {} }))
+    expect(check.head.id).toBe(id)
+    const presence = await json<{ head: { id: number } }>(await send('PUT', 'blueprint-presence', { tab: 't1', open: null, dirty: [] }))
+    expect(presence.head.id).toBe(id)
+    const stale = await commit(HEAD_COMMIT_ID, '')
+    expect([stale.status, mergeConflictOf(409, stale.headers.get('X-Madoumaki-Reason'), await stale.json())]).toEqual([409, null])
+    // 留下的「旧的举报处理」本来就有结构错误：这里按用户放弃那次调用处理掉
+    const { [BROKEN_SUB_KEY]: _broken, ...kept } = first.workspace.blueprints
+    const main = { ...kept.main, graph: { ...kept.main.graph, nodes: (kept.main.graph.nodes ?? []).filter((n) => n.id !== 'cb1') } }
+    expect(_broken).toBeDefined()
+    const next = await send('POST', 'blueprint-commits', { base: id, blueprints: { ...kept, main }, deleted: [], folders: first.workspace.folders, message: MERGE_DEMO_NAMES.conflict })
+    expect(next.status).toBe(201)
+    expect((await json<{ commit: { id: number } }>(next)).commit.id).toBe(id + 1)
+  })
+
+  it('answers a merge with no conflicts that fails the check on too many nodes', async () => {
+    const r = await commit(HEAD_COMMIT_ID, MERGE_DEMO_NAMES.tooMany)
+    const body = await json<MergeConflictError>(r)
+    expect([r.status, body.conflicts, body.renamed]).toEqual([409, [], []])
+    expect(body.issues.main.errors).toEqual([{ location: 'graph', code: 'too_many_nodes' }])
+    expect((body.workspace.blueprints.main.graph.nodes ?? []).length).toBe(STATIC.blueprint_options.limits.nodes + 1)
   })
 })

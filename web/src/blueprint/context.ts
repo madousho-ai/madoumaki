@@ -78,6 +78,8 @@ export interface CanvasHost {
   nodeWarnings: (nodeId: string) => Issue[]
   portIssues: (nodeId: string, port: string) => Issue[]
   upstreamName: (ref: { kind?: string; id?: number } | undefined) => string | null
+  // 合到一半时这个节点上还没处理的冲突
+  conflictCount?: (nodeId: string) => number
   // 没接线的执行输出：主蓝图里到此为止，子蓝图里回到主蓝图
   inSub?: () => boolean
 }

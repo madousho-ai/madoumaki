@@ -349,6 +349,17 @@ export type BlueprintEdgeDiff = {
     port: string;
 };
 
+export type BlueprintEditor = {
+    /**
+     * When the tab last reported
+     */
+    at: string;
+    dirty: Array<string> | null;
+    open: string | null;
+    tab: string;
+    user: RootRef;
+};
+
 export type BlueprintEvent = {
     blocks: Array<string> | null;
     config_fields: Array<string> | null;
@@ -498,6 +509,10 @@ export type BlueprintLimits = {
     description: number;
     dm_recipients: number;
     expr: number;
+    /**
+     * Max runes in a folder name; the folder count limit is listBlueprints' folder_limit
+     */
+    folder_name: number;
     instructions: number;
     /**
      * Max seconds a KV node may wait for its group KV store
@@ -681,6 +696,17 @@ export type BlueprintPort = {
      * Only on data_in and var ports
      */
     type?: string;
+};
+
+export type BlueprintPresence = {
+    /**
+     * The other tabs that reported in the last 60 seconds, this tab left out; empty when Valkey is unavailable
+     */
+    editors: Array<BlueprintEditor> | null;
+    /**
+     * null until the group's first commit
+     */
+    head?: BlueprintCommitRef;
 };
 
 export type BlueprintPresetOption = {
@@ -2366,6 +2392,121 @@ export type Media = {
     user_id?: number;
 };
 
+export type MergeActor = {
+    /**
+     * Telegram user ID
+     */
+    id: number;
+    /**
+     * Display name; empty when unknown
+     */
+    name: string;
+};
+
+export type MergeConflictError = {
+    conflicts: Array<MergeConflictItem> | null;
+    /**
+     * A human-readable explanation specific to this occurrence of the problem.
+     */
+    detail?: string;
+    /**
+     * Optional list of individual error details
+     */
+    errors?: Array<ErrorDetail> | null;
+    head: MergeHead;
+    /**
+     * A URI reference that identifies the specific occurrence of the problem.
+     */
+    instance?: string;
+    /**
+     * Check of the merged blueprints when it failed; empty otherwise
+     */
+    issues: {
+        [key: string]: BlueprintIssues;
+    };
+    renamed: Array<MergeRenamed> | null;
+    /**
+     * HTTP status code
+     */
+    status?: number;
+    /**
+     * A short, human-readable summary of the problem type. This value should not change between occurrences of the error.
+     */
+    title?: string;
+    /**
+     * A URI reference to human-readable documentation for the error.
+     */
+    type?: string;
+    /**
+     * The merge so far as changes on the head; my value at each conflict, the kept copy where one side deleted
+     */
+    workspace: WorkspaceBody;
+};
+
+export type MergeConflictItem = {
+    /**
+     * null when the item is not in the base
+     */
+    base: unknown | null;
+    /**
+     * Blueprint key; empty for a folder
+     */
+    blueprint?: string;
+    /**
+     * Who made the head commit
+     */
+    by: MergeActor;
+    /**
+     * Folder key, only for a folder name
+     */
+    folder?: string;
+    /**
+     * c1, c2, … in this response
+     */
+    id: string;
+    /**
+     * value: both sides changed it; order: both reordered a list kept by ID; deleted: one side deleted the node or blueprint the other changed; edge_target: an edge to a node the other side deleted; callee: a call to a sub blueprint the other side deleted
+     */
+    kind: 'value' | 'order' | 'deleted' | 'edge_target' | 'callee';
+    /**
+     * null when mine has none (deleted)
+     */
+    mine: unknown | null;
+    node?: string;
+    /**
+     * Field within the node, blueprint or folder, segments joined by dots (config.questions.ad); empty for an edge
+     */
+    path?: string;
+    /**
+     * Execution output, only for an edge
+     */
+    port?: string;
+    /**
+     * The head's value; null when the head has none (deleted)
+     */
+    theirs: unknown | null;
+};
+
+export type MergeHead = {
+    at: string;
+    by: MergeActor;
+    id: number;
+};
+
+export type MergeRenamed = {
+    blueprint: string;
+    from: string;
+    /**
+     * A node ID, a node's ref name, or a new sub blueprint's name
+     */
+    kind: 'id' | 'ref' | 'name';
+    /**
+     * The node's ID after the change
+     */
+    node?: string;
+    to: string;
+};
+
 export type Message = {
     buttons: Array<Array<Button> | null> | null;
     caption: string;
@@ -2941,6 +3082,21 @@ export type RefreshBody = {
     group: GroupBody;
     result: 'refreshed' | 'cooldown' | 'failed';
     retry_after_seconds: number;
+};
+
+export type ReportBlueprintPresenceInputBody = {
+    /**
+     * Keys of the blueprints with uncommitted changes in this tab
+     */
+    dirty: Array<string> | null;
+    /**
+     * Key of the blueprint the tab shows; null when none
+     */
+    open: string | null;
+    /**
+     * Random ID of the browser tab, one per page load
+     */
+    tab: string;
 };
 
 export type RestoreBlueprintCommitInputBody = {
@@ -4140,7 +4296,7 @@ export type CommitBlueprintsErrors = {
     /**
      * Conflict
      */
-    409: ErrorModel;
+    409: MergeConflictError;
     /**
      * Gone
      */
@@ -4578,6 +4734,53 @@ export type GetBlueprintOptionsResponses = {
 };
 
 export type GetBlueprintOptionsResponse = GetBlueprintOptionsResponses[keyof GetBlueprintOptionsResponses];
+
+export type ReportBlueprintPresenceData = {
+    body: ReportBlueprintPresenceInputBody;
+    path: {
+        group_id: number;
+    };
+    query?: never;
+    url: '/api/groups/{group_id}/blueprint-presence';
+};
+
+export type ReportBlueprintPresenceErrors = {
+    /**
+     * Bad Request
+     */
+    400: ErrorModel;
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type ReportBlueprintPresenceError = ReportBlueprintPresenceErrors[keyof ReportBlueprintPresenceErrors];
+
+export type ReportBlueprintPresenceResponses = {
+    /**
+     * OK
+     */
+    200: BlueprintPresence;
+};
+
+export type ReportBlueprintPresenceResponse = ReportBlueprintPresenceResponses[keyof ReportBlueprintPresenceResponses];
 
 export type ListBlueprintsData = {
     body?: never;

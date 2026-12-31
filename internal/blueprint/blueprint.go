@@ -19,6 +19,7 @@ import (
 const (
 	MaxFolders     = 20
 	MaxName        = 32
+	MaxFolderName  = 32
 	MaxDescription = 200
 )
 
@@ -95,6 +96,18 @@ func ValidName(name string) string {
 	}
 	if strings.IndexFunc(name, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0 {
 		return nodes.CodeInvalidChars
+	}
+	return ""
+}
+
+// ValidFolderName is ValidName with the folder limit: the two are the same
+// rules today, kept apart so neither limit moves the other.
+func ValidFolderName(name string) string {
+	if code := ValidName(name); code != "" && code != nodes.CodeTooLong {
+		return code
+	}
+	if utf8.RuneCountInString(name) > MaxFolderName {
+		return nodes.CodeTooLong
 	}
 	return ""
 }

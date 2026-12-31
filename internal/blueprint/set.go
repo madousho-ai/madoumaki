@@ -201,6 +201,18 @@ func (s *Service) resolve(ctx context.Context, db *gorm.DB, groupID int64, base 
 	for k, n := range req.Folders {
 		out.Folders[k] = n
 	}
+	// Deleting a folder takes its blueprints out of it. Only blueprints taken from the base are
+	// moved here: the editor did not send them, so it cannot have done it. A sent blueprint still
+	// naming a missing folder is the editor's mistake and the check reports folder_missing.
+	for k, b := range out.Blueprints {
+		if _, sent := req.Blueprints[k]; sent || b.Folder == "" {
+			continue
+		}
+		if _, ok := out.Folders[b.Folder]; !ok {
+			b.Folder = ""
+			out.Blueprints[k] = b
+		}
+	}
 	return out, lc, nil
 }
 

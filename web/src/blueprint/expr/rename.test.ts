@@ -1,5 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import { renameRef, renameTemplateRef } from './rename'
+// Go 的 internal/condexpr/rename_test.go 读同一份表（research R12、commits.md C30），这里不另抄用例
+import table from '../../../../internal/condexpr/testdata/rename_cases.json'
+
+interface RenameCase {
+  name: string
+  kind: 'expr' | 'template'
+  src: string
+  from: string
+  to: string
+  want: string
+}
+
+const CASES = table as RenameCase[]
 
 describe('renameRef', () => {
   it.each([
@@ -38,5 +51,17 @@ describe('renameTemplateRef', () => {
 
   it('renames inside an unclosed {{ and across lines', () => {
     expect(renameTemplateRef('x {{ d1\n.ad.answer }} {{ d1', 'd1', 'jev')).toBe('x {{ jev\n.ad.answer }} {{ jev')
+  })
+})
+
+describe('the rename case table shared with Go', () => {
+  it('has only expr and template cases, and some of each', () => {
+    const kinds = new Set(CASES.map((c) => c.kind))
+    expect([...kinds].sort()).toEqual(['expr', 'template'])
+  })
+
+  it.each(CASES.map((c) => [c.name, c] as const))('%s', (_name, c) => {
+    const rename = c.kind === 'template' ? renameTemplateRef : renameRef
+    expect(rename(c.src, c.from, c.to)).toBe(c.want)
   })
 })

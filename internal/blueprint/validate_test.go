@@ -1730,3 +1730,147 @@ func TestValidateSetLooksAtUnchangedBlueprintsForRecordNodes(t *testing.T) {
 		})
 	}
 }
+
+// folderSet is a clean main blueprint with the folder table folders.
+func folderSet(folders map[string]string) Set {
+	s := mainSet(mainGraph(nil))
+	s.Folders = folders
+	return s
+}
+
+func folderErr(loc, code string) issue { return issue{sevError, loc, code} }
+
+// data-model §6「蓝图名 1–32 字符、同一提交里唯一；文件夹名同」: a folder name is 1–32 characters, counted in runes;
+// its issues belong to no blueprint and come with the main blueprint's (T137).
+func TestValidateSetChecksTheLengthOfAFolderName(t *testing.T) {
+	cases := []struct {
+		name, folder string
+		want         []issue
+	}{
+		{"one character", "a", []issue{}},
+		{"32 characters", strings.Repeat("文", 32), []issue{}},
+		{"33 characters", strings.Repeat("文", 33), []issue{folderErr("folders/f1/name", "too_long")}},
+		{"empty", "", []issue{folderErr("folders/f1/name", "required")}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			res := validateSet(folderSet(map[string]string{"f1": c.folder}))
+
+			assertChecked(t, res, map[string][]issue{"main": c.want})
+		})
+	}
+}
+
+// T137: a folder name follows the blueprint name rules beyond the length too: no whitespace, no control characters.
+func TestValidateSetRejectsWhitespaceAndControlCharactersInAFolderName(t *testing.T) {
+	for _, name := range []string{"反 垃圾", " 反垃圾", "反垃圾\t", "反\u0007垃圾"} {
+		t.Run(fmt.Sprintf("%q", name), func(t *testing.T) {
+			res := validateSet(folderSet(map[string]string{"f1": name}))
+
+			assertChecked(t, res, map[string][]issue{"main": {folderErr("folders/f1/name", "invalid_chars")}})
+		})
+	}
+}
+
+// Folder names are unique in one set; of the folders sharing a name, the first key in sorted (string) order
+// keeps it and every later one is reported — "f10" sorts before "f2". A folder may share a blueprint's name.
+func TestValidateSetReportsEveryLaterFolderOfADuplicatedName(t *testing.T) {
+	s := folderSet(map[string]string{"f2": "反垃圾", "f10": "反垃圾", "f3": "反垃圾", "f4": "欢迎", "f5": "主蓝图"})
+
+	res := validateSet(s)
+
+	assertChecked(t, res, map[string][]issue{"main": {
+		folderErr("folders/f2/name", "dup_name"),
+		folderErr("folders/f3/name", "dup_name"),
+	}})
+}
+
+// T137: a folder key is like a blueprint key, ^[A-Za-z0-9_-]{1,16}$; a bad key is reported at the folder and its
+// name is not looked at. Each case shares its name with folder a0, which sorts first: a good key is then reported
+// as a duplicate, a bad one only for its key.
+func TestValidateSetRejectsABadFolderKey(t *testing.T) {
+	k16, k17 := strings.Repeat("k", 16), strings.Repeat("k", 17)
+	cases := []struct {
+		key  string
+		want []issue
+	}{
+		{"f_1-A", []issue{folderErr("folders/f_1-A/name", "dup_name")}},
+		{k16, []issue{folderErr("folders/"+k16+"/name", "dup_name")}},
+		{k17, []issue{folderErr("folders/"+k17, "invalid_chars")}},
+		{"f 1", []issue{folderErr("folders/f 1", "invalid_chars")}},
+		{"文件夹", []issue{folderErr("folders/文件夹", "invalid_chars")}},
+	}
+	for _, c := range cases {
+		t.Run(c.key, func(t *testing.T) {
+			res := validateSet(folderSet(map[string]string{"a0": "反垃圾", c.key: "反垃圾"}))
+
+			assertChecked(t, res, map[string][]issue{"main": c.want})
+		})
+	}
+}
+
+// T137: at most 20 folders (MaxFolders); the 21st is reported on the folder table.
+func TestValidateSetAllowsTwentyFolders(t *testing.T) {
+	folders := func(n int) map[string]string {
+		out := map[string]string{}
+		for i := range n {
+			out[fmt.Sprintf("f%02d", i)] = fmt.Sprintf("文件夹%02d", i)
+		}
+		return out
+	}
+
+	assertChecked(t, validateSet(folderSet(folders(20))), map[string][]issue{"main": {}})
+	assertChecked(t, validateSet(folderSet(folders(21))), map[string][]issue{"main": {folderErr("folders", "too_many")}})
+}
+
+// graph.md「范围：改过的蓝图 + 主蓝图」: committing only a sub blueprint still checks the folder table, on the main
+// blueprint's result; the sub blueprint's own result has none of it.
+func TestValidateSetReportsFolderIssuesOnTheMainBlueprintWhenOnlyASubChanged(t *testing.T) {
+	s := asUnchanged(withSub(folderSet(map[string]string{"f1": "", "f2": "欢迎"}), subKey, subGraph()), "main", 1)
+	b := s.Blueprints[subKey]
+	b.Folder = "f2"
+	s.Blueprints[subKey] = b
+
+	res := validateSet(s)
+
+	assertChecked(t, res, map[string][]issue{
+		"main": {folderErr("folders/f1/name", "required")},
+		subKey: {uncalledW},
+	})
+}
+
+// impl-notes「US7 裁定」: a VersionID only says the graph is unchanged; an unchanged sub blueprint's name and
+// folder are still checked (a commit reuses the version when only they changed). Control: the same blueprint
+// with a good name in an existing folder has no result at all.
+func TestValidateSetChecksTheNameAndFolderOfAnUnchangedSubBlueprint(t *testing.T) {
+	set := func(name, folder string) Set {
+		s := asUnchanged(withSub(folderSet(map[string]string{"f1": "反垃圾"}), subKey, subGraph()), subKey, 7)
+		b := s.Blueprints[subKey]
+		b.Name, b.Folder = name, folder
+		s.Blueprints[subKey] = b
+		return s
+	}
+
+	assertChecked(t, validateSet(set(strings.Repeat("名", 33), "f9")), map[string][]issue{
+		"main": {},
+		subKey: {{sevError, "folder", "folder_missing"}, {sevError, "name", "too_long"}, uncalledW},
+	})
+	assertChecked(t, validateSet(set("广告检测", "f1")), map[string][]issue{"main": {}})
+}
+
+// A duplicated blueprint name goes to the later key even when that blueprint is unchanged and has no result
+// of its own; the earlier, changed one keeps the name.
+func TestValidateSetGivesDupNameToAnUnchangedSubBlueprint(t *testing.T) {
+	s := folderSet(map[string]string{})
+	s.Blueprints["ka"] = SetBlueprint{Name: "广告检测", Graph: subGraph()}
+	s = asUnchanged(withSub(s, "kb", subGraph()), "kb", 7)
+	b := s.Blueprints["kb"]
+	b.Name = "广告检测"
+	s.Blueprints["kb"] = b
+
+	assertChecked(t, validateSet(s), map[string][]issue{
+		"main": {},
+		"ka":   {uncalledW},
+		"kb":   {{sevError, "name", "dup_name"}, uncalledW},
+	})
+}

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { BlueprintOptions, Graph } from '../api/gen/types.gen'
 import { STATIC } from '../mock/static'
 import { optionsWithoutPlainLimits } from '../testing/options.fixture'
-import { byRef, constOk, INPUT_TYPES, newInputId, nextName, plainLimits, plainTypes, scalarText, startEvent, subList } from './sub'
+import { byRef, constOk, folderGroups, INPUT_TYPES, newInputId, nextName, plainLimits, plainTypes, scalarText, startEvent, subList } from './sub'
 
 // 字符表 a–z0–9：第 i 个字符要 floor(r * 36) = i，取格子中点免得浮点落到边上
 function draws(chars: string[]): () => number {
@@ -120,5 +120,66 @@ describe('plainLimits and plainTypes', () => {
     expect([got.plain_inputs, got.plain_input_name, got.plain_input_help, got.text_const]).toEqual([undefined, undefined, undefined, undefined])
     expect(plainTypes(bare)).toEqual(['message', 'participant', 'text', 'number', 'bool'])
     expect(INPUT_TYPES).toEqual(['message', 'participant', 'text', 'number', 'bool'])
+  })
+})
+
+describe('folderGroups', () => {
+  const view = {
+    main: { name: '主蓝图', folder: null },
+    k1: { name: 'Spam words', folder: 'fb' },
+    k2: { name: 'Ad check', folder: 'fb' },
+    k3: { name: 'Welcome', folder: null },
+    k4: { name: 'Lost', folder: 'fgone' },
+    k5: { name: 'Archive', folder: null },
+  }
+  const folders = { fb: 'Anti spam', fz: 'Zebra', fa: 'Greeting' }
+
+  it('puts the folders by name, each with its sub blueprints by name, and the ones in no folder last', () => {
+    expect(folderGroups(view, folders, 'main')).toEqual([
+      {
+        key: 'fb',
+        name: 'Anti spam',
+        subs: [
+          { key: 'k2', name: 'Ad check' },
+          { key: 'k1', name: 'Spam words' },
+        ],
+      },
+      { key: 'fa', name: 'Greeting', subs: [] },
+      { key: 'fz', name: 'Zebra', subs: [] },
+      {
+        key: null,
+        name: '',
+        subs: [
+          { key: 'k5', name: 'Archive' },
+          { key: 'k4', name: 'Lost' },
+          { key: 'k3', name: 'Welcome' },
+        ],
+      },
+    ])
+  })
+
+  it('puts a sub blueprint whose folder is not in the table with the ones in no folder', () => {
+    const groups = folderGroups({ main: { name: 'm', folder: null }, k4: { name: 'Lost', folder: 'fgone' } }, { fa: 'Greeting' }, 'main')
+    expect(groups.map((g) => [g.key, g.subs.map((b) => b.key)])).toEqual([
+      ['fa', []],
+      [null, ['k4']],
+    ])
+  })
+
+  it('gives one group of every sub blueprint when there are no folders, never the main blueprint', () => {
+    expect(folderGroups(view, {}, 'main')).toEqual([
+      {
+        key: null,
+        name: '',
+        subs: [
+          { key: 'k2', name: 'Ad check' },
+          { key: 'k5', name: 'Archive' },
+          { key: 'k4', name: 'Lost' },
+          { key: 'k1', name: 'Spam words' },
+          { key: 'k3', name: 'Welcome' },
+        ],
+      },
+    ])
+    expect(folderGroups({ main: { name: 'm', folder: null } }, {}, 'main')).toEqual([{ key: null, name: '', subs: [] }])
   })
 })

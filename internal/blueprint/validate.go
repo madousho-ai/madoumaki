@@ -131,7 +131,14 @@ func ValidateSet(ctx context.Context, s Set, opts ValidateOptions) Result {
 	recorded := pathRecords(s)
 	for _, k := range s.Keys() {
 		b := s.Blueprints[k]
+		// A VersionID only says the graph is unchanged, so only the graph check is skipped: the name and
+		// folder are not part of the version and a commit reuses the version when only they changed.
 		if k != MainKey && b.VersionID != nil {
+			c := &graphCheck{opts: opts}
+			metaIssues(c, s, b)
+			if len(c.errs) > 0 {
+				res.Blueprints[k] = c.result()
+			}
 			continue
 		}
 		c := &graphCheck{main: k == MainKey, g: b.Graph, opts: opts, recorded: recorded}
@@ -141,14 +148,7 @@ func ValidateSet(ctx context.Context, s Set, opts ValidateOptions) Result {
 		if err := c.run(ctx); err != nil && res.Err == nil {
 			res.Err = err
 		}
-		if code := ValidName(b.Name); code != "" {
-			c.add("name", code)
-		}
-		if b.Folder != "" {
-			if _, ok := s.Folders[b.Folder]; !ok {
-				c.add("folder", CodeFolderMissing)
-			}
-		}
+		metaIssues(c, s, b)
 		res.Blueprints[k] = c.result()
 	}
 	names := map[string]bool{}
@@ -159,17 +159,69 @@ func ValidateSet(ctx context.Context, s Set, opts ValidateOptions) Result {
 			continue
 		}
 		if names[b.Name] {
-			if r, ok := res.Blueprints[k]; ok {
-				r.Errors = append(r.Errors, FieldError{Field: "name", Code: CodeBlueprintNameDup})
-				res.Blueprints[k] = r
+			r, ok := res.Blueprints[k]
+			if !ok {
+				r = (&graphCheck{}).result()
 			}
+			r.Errors = append(r.Errors, FieldError{Field: "name", Code: CodeBlueprintNameDup})
+			res.Blueprints[k] = r
 			continue
 		}
 		names[b.Name] = true
 	}
 	subLimit(s, opts, res)
 	uncalled(s, res)
+	folderIssues(s, res)
 	return res
+}
+
+// folderIssues checks the folder table, which belongs to no blueprint; its
+// issues go with the main blueprint's, which every check includes. A name is
+// held to the blueprint name rules and, like blueprint names, the first key in
+// order keeps a duplicated name.
+func folderIssues(s Set, res Result) {
+	var fes []FieldError
+	if len(s.Folders) > MaxFolders {
+		fes = append(fes, FieldError{Field: "folders", Code: nodes.CodeTooMany})
+	}
+	names := map[string]bool{}
+	for _, k := range slices.Sorted(maps.Keys(s.Folders)) {
+		loc := "folders/" + k
+		if !blueprintKeyRe.MatchString(k) {
+			fes = append(fes, FieldError{Field: loc, Code: nodes.CodeInvalidChars})
+			continue
+		}
+		name := s.Folders[k]
+		switch code := ValidFolderName(name); {
+		case code != "":
+			fes = append(fes, FieldError{Field: loc + "/name", Code: code})
+		case names[name]:
+			fes = append(fes, FieldError{Field: loc + "/name", Code: CodeBlueprintNameDup})
+		default:
+			names[name] = true
+		}
+	}
+	if len(fes) == 0 {
+		return
+	}
+	r := res.Blueprints[MainKey]
+	if r.Errors == nil {
+		r = BlueprintResult{Errors: []FieldError{}, Warnings: []Warning{}, NodeEvents: map[string]string{}, Vars: condexpr.Scope{}}
+	}
+	r.Errors = append(r.Errors, fes...)
+	res.Blueprints[MainKey] = r
+}
+
+// metaIssues are the blueprint's own rules outside its graph: its name and its folder.
+func metaIssues(c *graphCheck, s Set, b SetBlueprint) {
+	if code := ValidName(b.Name); code != "" {
+		c.add("name", code)
+	}
+	if b.Folder != "" {
+		if _, ok := s.Folders[b.Folder]; !ok {
+			c.add("folder", CodeFolderMissing)
+		}
+	}
 }
 
 // subLimit is step ⑨'s count: past the limit, every new sub blueprint is

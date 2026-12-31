@@ -14,5 +14,6 @@ export const STATIC = raw as unknown as {
     decision: { decision_protocol: boolean; question_type: string; shape: Shape }[]
     kv_ops: { op: string; write?: boolean; result: Shape }[]
     run: { root: string; shape: Shape }
+    id_lists: Record<string, Record<string, string> | undefined>
   }
 }

@@ -1,15 +1,18 @@
 package blueprint
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
 
+	"github.com/madousho-ai/madoumaki/internal/kv"
 	"github.com/madousho-ai/madoumaki/internal/nodes"
 	"github.com/madousho-ai/madoumaki/internal/store"
 )
@@ -279,6 +282,69 @@ func (s *Service) GetCommit(ctx context.Context, groupID, commitID int64) (*Comm
 		out.Blueprints = append(out.Blueprints, CommitBlueprint{
 			ID: lc.ids[k], Key: k, IsMain: k == MainKey, Name: b.Name, Folder: b.Folder, Graph: b.Graph, Version: v.Version,
 		})
+	}
+	return out, nil
+}
+
+// Editor is another tab with the group's blueprint editor open (research R16).
+type Editor struct {
+	User  Actor
+	Tab   string
+	Open  string
+	Dirty []string
+	At    time.Time
+}
+
+type EditorStore interface {
+	ReportEditor(ctx context.Context, groupID int64, e kv.Editor, now time.Time) ([]kv.Editor, error)
+}
+
+type PresenceView struct {
+	// Editors leaves out the reporting tab; it is empty when Valkey could not be reached.
+	Editors []Editor
+	Head    *HeadView
+}
+
+// ReportPresence records one tab's editor state and returns the other tabs' and the head. Staleness
+// follows the service clock. A Valkey failure only hides the editors (research R16: presence must not get
+// in the way of editing).
+func (s *Service) ReportPresence(ctx context.Context, st EditorStore, groupID, userID int64, tab, open string, dirty []string) (*PresenceView, error) {
+	out := &PresenceView{Editors: []Editor{}}
+	var others []kv.Editor
+	if st != nil {
+		all, err := st.ReportEditor(ctx, groupID, kv.Editor{UserID: userID, Tab: tab, Open: open, Dirty: dirty}, s.now())
+		if err != nil {
+			s.o.Log.WarnContext(ctx, "blueprint presence unavailable", "group_id", groupID, "err", err)
+		}
+		for _, e := range all {
+			if e.UserID != userID || e.Tab != tab {
+				others = append(others, e)
+			}
+		}
+	}
+	slices.SortFunc(others, func(a, b kv.Editor) int {
+		if a.UserID != b.UserID {
+			return cmp.Compare(a.UserID, b.UserID)
+		}
+		return strings.Compare(a.Tab, b.Tab)
+	})
+	ids := make([]int64, len(others))
+	for i, e := range others {
+		ids[i] = e.UserID
+	}
+	actor, err := s.actors(ctx, ids...)
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range others {
+		out.Editors = append(out.Editors, Editor{User: actor(e.UserID), Tab: e.Tab, Open: e.Open, Dirty: e.Dirty, At: e.At})
+	}
+	lc, err := s.head(ctx, s.o.DB, groupID)
+	if err != nil {
+		return nil, err
+	}
+	if out.Head, err = s.headView(ctx, s.o.DB, groupID, lc); err != nil {
+		return nil, err
 	}
 	return out, nil
 }

@@ -1,0 +1,11 @@
+{
+  "decision": {
+    "questions": "name"
+  },
+  "start": {
+    "inputs": "id"
+  },
+  "switch": {
+    "branches": "id"
+  }
+}

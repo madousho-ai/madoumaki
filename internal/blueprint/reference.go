@@ -92,6 +92,8 @@ type Reference struct {
 	Limits        map[string]int      `json:"limits"`
 	ServiceKinds  []string            `json:"service_kinds"`
 	ReservedRoots []string            `json:"reserved_roots"`
+	// IDLists: node kind → config list → the item field it is merged by.
+	IDLists map[string]map[string]string `json:"id_lists"`
 }
 
 func kvOps() []RefKVOp {
@@ -134,6 +136,7 @@ func BuildReference() Reference {
 		ReservedRoots: reservedRoots(),
 		KVOps:         kvOps(),
 		Decision:      decisionAnswers(),
+		IDLists:       IDLists(),
 	}
 	for _, k := range nodeKindOptions() {
 		rk := RefNodeKind{Kind: k.Kind, Placement: k.Placement, Macro: k.Macro, RefPrefix: k.RefPrefix, Prefill: k.Prefill, Ports: []RefPort{}}
@@ -160,7 +163,7 @@ func BuildReference() Reference {
 		"labels_per_node": l.LabelsPerNode, "labels_per_record": l.LabelsPerRecord, "ref": l.Ref,
 		"expr": l.Expr, "mute_seconds": l.MuteSeconds, "template": l.Template, "delete_after": l.DeleteAfter,
 		"mentions": l.Mentions, "dm_recipients": l.DMRecipients, "node_description": l.NodeDescription,
-		"kv_max_wait_min": l.KVMaxWaitMin, "kv_max_wait_max": l.KVMaxWaitMax, "switch_branches": l.SwitchBranches,
+		"kv_max_wait_min": l.KVMaxWaitMin, "kv_max_wait_max": l.KVMaxWaitMax, "switch_branches": l.SwitchBranches, "folder_name": l.FolderName,
 	}
 	return out
 }

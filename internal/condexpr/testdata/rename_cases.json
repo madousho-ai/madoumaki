@@ -13,5 +13,14 @@
   {"name": "tpl_body_literal_kept", "kind": "template", "src": "d2 says: {{d2.answer}}", "from": "d2", "to": "d3", "want": "d2 says: {{d3.answer}}"},
   {"name": "tpl_many_placeholders", "kind": "template", "src": "{{d2.answer}} / {{d20.answer}} / {{ d2.reason }}", "from": "d2", "to": "d3", "want": "{{d3.answer}} / {{d20.answer}} / {{ d3.reason }}"},
   {"name": "tpl_string_in_placeholder_kept", "kind": "template", "src": "{{ d2.answer == \"d2\" }}", "from": "d2", "to": "d3", "want": "{{ d3.answer == \"d2\" }}"},
-  {"name": "tpl_from_absent", "kind": "template", "src": "hello {{ evt.sender.name }}", "from": "d2", "to": "d3", "want": "hello {{ evt.sender.name }}"}
+  {"name": "tpl_from_absent", "kind": "template", "src": "hello {{ evt.sender.name }}", "from": "d2", "to": "d3", "want": "hello {{ evt.sender.name }}"},
+  {"name": "expr_line_comment_kept", "kind": "expr", "src": "d2.x // d2", "from": "d2", "to": "d3", "want": "d3.x // d2"},
+  {"name": "expr_block_comment_kept", "kind": "expr", "src": "d2.x /* d2 */ && d2.y", "from": "d2", "to": "d3", "want": "d3.x /* d2 */ && d3.y"},
+  {"name": "expr_map_key_kept", "kind": "expr", "src": "{d2: 1}.d2 == d2.x", "from": "d2", "to": "d3", "want": "{d2: 1}.d2 == d3.x"},
+  {"name": "expr_map_value_renamed", "kind": "expr", "src": "{a: d2, d2: d2}", "from": "d2", "to": "d3", "want": "{a: d3, d2: d3}"},
+  {"name": "expr_ternary_renamed", "kind": "expr", "src": "x ? d2 : d2", "from": "d2", "to": "d3", "want": "x ? d3 : d3"},
+  {"name": "expr_let_shadow_kept", "kind": "expr", "src": "let d2 = 1; d2", "from": "d2", "to": "d3", "want": "let d2 = 1; d2"},
+  {"name": "expr_division_renamed", "kind": "expr", "src": "d2 / 2 / d2", "from": "d2", "to": "d3", "want": "d3 / 2 / d3"},
+  {"name": "expr_non_ascii", "kind": "expr", "src": "\"😀\" + d2.x == \"é\" && d2.y", "from": "d2", "to": "d3", "want": "\"😀\" + d3.x == \"é\" && d3.y"},
+  {"name": "tpl_non_ascii", "kind": "template", "src": "😀 {{ d2.x }} é {{d2.y}}", "from": "d2", "to": "d3", "want": "😀 {{ d3.x }} é {{d3.y}}"}
 ]

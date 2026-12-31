@@ -15,6 +15,7 @@ import type {
   RecordExportSettingsBody,
   RetentionSettings,
   BlueprintCommitRef,
+  BlueprintEditor,
   BlueprintFolderItem,
   BlueprintHistoryEntry,
   BlueprintItem,
@@ -184,6 +185,9 @@ export function quickDefaults(event: string): Record<string, boolean> {
   return Object.fromEntries(items.filter((i) => i.default).map((i) => [i.key, true]))
 }
 export const SUB_FOLDER = { key: 'f1', name: '反垃圾' }
+export const WELCOME_FOLDER = { key: 'f2', name: '欢迎' }
+// 后端的 MaxFolders，是全局常量，listBlueprints 的 folder_limit 照它给；生成物里没有，只能抄
+export const FOLDER_LIMIT = 20
 
 function start(event: string, inputs: BlueprintPlainInput[]): GraphNode {
   const fields = STATIC.blueprint_options.events?.find((e) => e.event === event)?.config_fields ?? []
@@ -401,11 +405,11 @@ export function firstCommit(): MockCommit {
     ref: { id: HEAD_COMMIT_ID, changed: ['main'], committed_by: ALICE, created_at: ago(60) },
     blueprints: [
       { id: BLUEPRINT_ID, key: 'main', is_main: true, name: MAIN_KEY_NAME, folder: null, version: 3, graph: MAIN_GRAPH },
-      { id: AD_BLUEPRINT_ID, key: AD_SUB_KEY, is_main: false, name: '广告检测', folder: SUB_FOLDER.key, version: 2, graph: AD_SUB_GRAPH },
-      { id: 7, key: UNCALLED_SUB_KEY, is_main: false, name: '入群欢迎词', folder: null, version: 1, graph: UNCALLED_SUB_GRAPH },
+      { id: AD_BLUEPRINT_ID, key: AD_SUB_KEY, is_main: false, name: '广告检测', folder: SUB_FOLDER.key, version: 1, graph: AD_SUB_GRAPH },
+      { id: 7, key: UNCALLED_SUB_KEY, is_main: false, name: '入群欢迎词', folder: WELCOME_FOLDER.key, version: 1, graph: UNCALLED_SUB_GRAPH },
       { id: 8, key: BROKEN_SUB_KEY, is_main: false, name: '旧的举报处理', folder: null, version: 1, graph: BROKEN_SUB_GRAPH },
     ],
-    folders: [SUB_FOLDER],
+    folders: [SUB_FOLDER, WELCOME_FOLDER],
   }
 }
 
@@ -413,6 +417,22 @@ export function firstCommit(): MockCommit {
 export const MAIN_DISABLED_GROUP_ID = 13
 
 export const SUB_LIMIT = 5
+
+// 群 12 的正在编辑名单：Bob 开着广告检测、它和主蓝图都没提交；我的另一个标签页只开着主蓝图；Alice 在建一张本地没有的子蓝图
+export const PRESENCE_NEW_SUB_KEY = 'knew042'
+export const PRESENCE_SELF_TAB = 'demo-self-tab'
+
+export function presenceEditors(now: number): BlueprintEditor[] {
+  const at = (s: number) => new Date(now - s * 1000).toISOString()
+  return [
+    { user: { telegram_id: 222, display_name: 'Bob' }, tab: 'demo-bob-tab', open: AD_SUB_KEY, dirty: [AD_SUB_KEY, 'main'], at: at(4) },
+    { user: ME_REF, tab: PRESENCE_SELF_TAB, open: 'main', dirty: [], at: at(9) },
+    { user: ALICE, tab: 'demo-alice-tab', open: PRESENCE_NEW_SUB_KEY, dirty: [PRESENCE_NEW_SUB_KEY], at: at(15) },
+  ]
+}
+
+// 演示 Valkey 不可用：名单空、head 照给
+export const PRESENCE_UNAVAILABLE_GROUP_ID = 13
 
 // 开关直通时演示 503
 export const BYPASS_UNAVAILABLE_GROUP_ID = 14
@@ -448,7 +468,7 @@ export function blueprintList(head: MockCommit | null, mainDisabled = false, byp
     blueprint_limit: SUB_LIMIT,
     blueprint_limit_custom: false,
     folders: head?.folders ?? [],
-    folder_limit: 10,
+    folder_limit: FOLDER_LIMIT,
     bypasses: [...bypasses].sort(),
     main_disabled: mainDisabled,
   }

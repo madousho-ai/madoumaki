@@ -145,6 +145,11 @@ func RegisterOperations(api huma.API, deps Deps) {
 	}
 	ops.RegisterBlueprints(api, deps.Blueprints, deps.Records, checkLimiter)
 	ops.RegisterBlueprintCommits(api, deps.Blueprints)
+	var editors blueprint.EditorStore
+	if deps.Redis != nil {
+		editors = kv.NewStore(deps.Redis)
+	}
+	ops.RegisterBlueprintPresence(api, deps.Blueprints, editors)
 	ops.RegisterRecords(api, deps.Records, deps.UserBots, deps.BotStatus)
 	ops.RegisterImages(api, deps.Images)
 	ops.RegisterDryRun(api, deps.DryRun)

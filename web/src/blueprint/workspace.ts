@@ -11,12 +11,17 @@ import type {
   EventSourceNode,
   StartNode,
   Graph,
+  MergeConflictError,
+  MergeConflictItem,
+  MergeHead,
+  MergeRenamed,
   Shape,
   WorkspaceBody,
 } from '../api/gen/types.gen'
 import { HttpError, unwrap } from '../api/result'
 import { saveJson } from './download'
 import { GraphHistory } from './history'
+import idLists from '../api/gen/id-lists.gen.json'
 
 export const MAIN_KEY = 'main'
 const STORAGE_VERSION = 1
@@ -34,7 +39,13 @@ export interface WorkspaceBlueprint {
   bundle?: BundleSource
 }
 
-export type WorkspaceConflict = Record<string, unknown>
+export type WorkspaceConflict = MergeConflictItem & { resolved: boolean }
+
+// 合到一半：409 conflict 交回来的新 head 和合并自动改过的名字；提交成功或全部丢弃时清掉
+export interface WorkspaceMerge {
+  head: MergeHead
+  renamed: MergeRenamed[]
+}
 
 interface StoredHead {
   v: number
@@ -42,6 +53,54 @@ interface StoredHead {
   folders: Record<string, string> | null
   deleted: string[]
   conflicts: WorkspaceConflict[]
+  merge?: WorkspaceMerge
+}
+
+// 409 conflict 带着合并结果才算合到一半；head_moved、没有响应体的 409 和其它状态都走原来的失败处理
+export function mergeConflictOf(status: number, reason: string | null, body: unknown): MergeConflictError | null {
+  if (status !== 409 || reason !== 'conflict' || !body || typeof body !== 'object') return null
+  const b = body as Partial<MergeConflictError>
+  if (!b.head || typeof b.head !== 'object' || !b.workspace || typeof b.workspace !== 'object') return null
+  return body as MergeConflictError
+}
+
+function readMerge(v: unknown): WorkspaceMerge | null {
+  if (!v || typeof v !== 'object') return null
+  const m = v as Partial<WorkspaceMerge>
+  if (!m.head || typeof m.head !== 'object') return null
+  return { head: m.head, renamed: Array.isArray(m.renamed) ? m.renamed : [] }
+}
+
+const ID_LISTS: Record<string, Record<string, string> | undefined> = idLists
+
+function field(v: unknown, seg: string): unknown {
+  return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>)[seg] : undefined
+}
+
+function itemKey(x: unknown, key: string): unknown {
+  return x && typeof x === 'object' ? (x as Record<string, unknown>)[key] : undefined
+}
+
+// 冲突那条路径现在的值：节点里按点分的字段（按项合并的列表按键找那一项）、连线的目标、蓝图字段、文件夹名。不在了读作 null。
+// 顺序冲突给的是键的顺序，读成现在列表的键
+export function conflictValue(c: MergeConflictItem, view: Record<string, WorkspaceBlueprint>, folders: Record<string, string>): unknown {
+  if (c.folder) return folders[c.folder] ?? null
+  const b = c.blueprint ? (view[c.blueprint] as WorkspaceBlueprint | undefined) : undefined
+  if (!b) return null
+  if (!c.node) return (c.path ? c.path.split('.').reduce<unknown>(field, b) : null) ?? null
+  const node = (b.graph.nodes ?? []).find((n) => n.id === c.node)
+  if (!node) return null
+  if (c.port) return (b.graph.edges ?? []).find((e) => e.from === c.node && e.port === c.port)?.to ?? null
+  if (!c.path) return node
+  const segs = c.path.split('.')
+  const key = segs[0] === 'config' && segs.length >= 2 ? ID_LISTS[node.kind]?.[segs[1]] : undefined
+  let v: unknown = node
+  for (const [i, seg] of segs.entries()) {
+    if (key && i === 2) v = Array.isArray(v) ? (v.find((x) => itemKey(x, key) === seg) as unknown) : undefined
+    else v = field(v, seg)
+  }
+  if (key && segs.length === 2 && c.kind === 'order') return Array.isArray(v) ? v.map((x) => itemKey(x, key) ?? null) : null
+  return v ?? null
 }
 
 export type WorkspaceStatus = 'idle' | 'loading' | 'ready' | 'error' | 'base_gone'
@@ -79,6 +138,16 @@ export function newBlueprintKey(taken: Iterable<string>, random: () => number = 
   const used = new Set(taken)
   for (;;) {
     let k = 'k'
+    for (let i = 0; i < 7; i++) k += KEY_CHARS[Math.floor(random() * KEY_CHARS.length) % KEY_CHARS.length]
+    if (!used.has(k)) return k
+  }
+}
+
+// 文件夹键和蓝图键一样在浏览器里随机生成：后端只要求 ^[A-Za-z0-9_-]{1,16}$
+export function newFolderKey(taken: Iterable<string>, random: () => number = Math.random): string {
+  const used = new Set(taken)
+  for (;;) {
+    let k = 'f'
     for (let i = 0; i < 7; i++) k += KEY_CHARS[Math.floor(random() * KEY_CHARS.length) % KEY_CHARS.length]
     if (!used.has(k)) return k
   }
@@ -124,12 +193,14 @@ function readJSON(key: string): unknown {
 function readStoredHead(key: string): StoredHead | null {
   const v = readJSON(key) as Partial<StoredHead> | null
   if (!v || typeof v !== 'object' || v.v !== STORAGE_VERSION) return null
+  const merge = readMerge(v.merge)
   return {
     v: STORAGE_VERSION,
     base: typeof v.base === 'number' ? v.base : null,
     folders: v.folders && typeof v.folders === 'object' ? v.folders : null,
     deleted: Array.isArray(v.deleted) ? v.deleted.filter((k): k is string => typeof k === 'string') : [],
-    conflicts: Array.isArray(v.conflicts) ? v.conflicts : [],
+    conflicts: Array.isArray(v.conflicts) ? (v.conflicts) : [],
+    ...(merge ? { merge } : {}),
   }
 }
 
@@ -165,6 +236,7 @@ export interface WorkspaceState {
   deleted: string[]
   folders: Record<string, string>
   conflicts: WorkspaceConflict[]
+  merge: WorkspaceMerge | null
   checks: Record<string, BlueprintIssues>
   persistFailed: boolean
   overwritten: string[]
@@ -186,6 +258,7 @@ export const useWorkspaceStore = defineStore('blueprint-workspace', {
     deleted: [],
     folders: {},
     conflicts: [],
+    merge: null,
     checks: {},
     persistFailed: false,
     overwritten: [],
@@ -205,7 +278,16 @@ export const useWorkspaceStore = defineStore('blueprint-workspace', {
       return [...new Set([...Object.keys(s.blueprints), ...s.deleted])]
     },
     dirty(): boolean {
-      return this.changedKeys.length > 0 || this.foldersChanged || this.conflicts.length > 0
+      return this.changedKeys.length > 0 || this.foldersChanged || this.conflicts.length > 0 || this.merge !== null
+    },
+    // 「改过」= 和合并时放进去的我的值不同；改回去又算没处理
+    pendingConflicts(): WorkspaceConflict[] {
+      return this.conflicts.filter((c) => !c.resolved && same(conflictValue(c, this.view, this.folders), c.mine))
+    },
+    // 不在合并状态时不拦：结构错误由服务器回 422
+    canCommit(): boolean {
+      if (this.merge === null) return true
+      return this.pendingConflicts.length === 0 && !Object.values(this.checks).some((c) => (c.errors ?? []).length > 0)
     },
     nodeEvents(s): (key: string) => Record<string, string> {
       return (key) => s.checks[key]?.node_events ?? {}
@@ -249,6 +331,7 @@ export const useWorkspaceStore = defineStore('blueprint-workspace', {
         this.folders = clone(stored?.folders ?? this.committedFolders)
         this.deleted = stored?.deleted ?? []
         this.conflicts = stored?.conflicts ?? []
+        this.merge = stored?.merge ?? null
         for (const k of storedKeys(prefix)) {
           const b = readJSON(storageKey(userId, groupId, k)) as WorkspaceBlueprint | null
           if (b && typeof b === 'object' && typeof b.name === 'string' && typeof b.graph === 'object') this.blueprints[k] = b
@@ -328,6 +411,25 @@ export const useWorkspaceStore = defineStore('blueprint-workspace', {
       this.persist()
     },
 
+    createFolder(name: string): string {
+      if (this.status === 'base_gone') throw new Error('base commit is gone')
+      const key = newFolderKey([...Object.keys(this.folders), ...Object.keys(this.committedFolders)])
+      this.folders = { ...this.folders, [key]: name }
+      this.persist()
+      return key
+    },
+
+    // 删文件夹只删文件夹：里面的子蓝图（没提交过的也算）都留着，移到不放文件夹
+    removeFolder(key: string) {
+      if (this.status === 'base_gone' || !(key in this.folders)) return
+      for (const [k, b] of Object.entries(this.view)) if (k !== MAIN_KEY && b.folder === key) this.setBlueprint(k, { folder: null })
+      const next = { ...this.folders }
+      // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
+      delete next[key]
+      this.folders = next
+      this.persist()
+    },
+
     discard(key?: string) {
       if (this.status === 'base_gone') return
       if (key === undefined) {
@@ -335,6 +437,7 @@ export const useWorkspaceStore = defineStore('blueprint-workspace', {
         this.deleted = []
         this.folders = clone(this.committedFolders)
         this.conflicts = []
+        this.merge = null
       } else {
         // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
         delete this.blueprints[key]
@@ -363,9 +466,40 @@ export const useWorkspaceStore = defineStore('blueprint-workspace', {
       this.deleted = []
       this.folders = clone(c.folders)
       this.conflicts = []
+      this.merge = null
       this.checks = {}
       this.histories = markRaw(new Map())
       this.status = 'ready'
+      this.persist()
+    },
+
+    // 409 conflict：基础换成服务器最新，载入合到一半的工作区。再来一轮时整体替换，上一轮的「已处理」作废。
+    // 取不到新 head 时什么都不改、把错误抛给调用方：收下一半会让工作区和基础对不上
+    async adoptMerge(body: MergeConflictError): Promise<void> {
+      if (this.groupId === null) return
+      const groupId = this.groupId
+      const detail = unwrap(await getBlueprintCommit({ path: { group_id: groupId, commit_id: body.head.id } }))
+      if (this.groupId !== groupId) return
+      const c = fromCommit(detail)
+      this.base = body.head.id
+      this.head = detail.commit
+      this.committed = c.blueprints
+      this.committedFolders = c.folders
+      this.blueprints = clone(body.workspace.blueprints)
+      this.deleted = [...(body.workspace.deleted ?? [])]
+      this.folders = clone(body.workspace.folders)
+      this.conflicts = (body.conflicts ?? []).map((x) => ({ ...clone(x), resolved: false }))
+      this.merge = { head: clone(body.head), renamed: clone(body.renamed ?? []) }
+      this.checks = clone(body.issues)
+      this.histories = markRaw(new Map())
+      this.status = 'ready'
+      this.persist()
+    },
+
+    resolveConflict(id: string) {
+      const c = this.conflicts.find((x) => x.id === id)
+      if (!c || c.resolved) return
+      c.resolved = true
       this.persist()
     },
 
@@ -385,6 +519,7 @@ export const useWorkspaceStore = defineStore('blueprint-workspace', {
       this.deleted = [...(body.deleted ?? [])]
       this.folders = clone(body.folders)
       this.conflicts = []
+      this.merge = null
       this.persist()
     },
 
@@ -416,6 +551,7 @@ export const useWorkspaceStore = defineStore('blueprint-workspace', {
           this.deleted = head.deleted
           this.folders = clone(head.folders ?? this.committedFolders)
           this.conflicts = head.conflicts
+          this.merge = head.merge ?? null
         }
       } else {
         const k = e.key.slice(prefix.length + 1)
@@ -468,6 +604,7 @@ export const useWorkspaceStore = defineStore('blueprint-workspace', {
           folders: this.foldersChanged ? this.folders : null,
           deleted: this.deleted,
           conflicts: this.conflicts,
+          ...(this.merge ? { merge: this.merge } : {}),
         }
         // 先写各蓝图、最后写总键：总键在就尽量是一份完整的工作区。写到一半失败不回滚，persistFailed 提示用户下载
         for (const [k, b] of Object.entries(this.blueprints)) localStorage.setItem(storageKey(this.userId, this.groupId, k), JSON.stringify(b))

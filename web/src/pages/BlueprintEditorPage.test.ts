@@ -19,6 +19,10 @@ import RefInput from '../blueprint/RefInput.vue'
 import { EVT_FIELDS } from '../testing/events.fixture'
 import { STATIC } from '../mock/static'
 import { placeholders } from '../testing/i18n'
+import { conflictPlaceholders } from '../testing/conflict'
+import NodeShell from '../blueprint/nodes/NodeShell.vue'
+import { canvasHostKey, canvasKey, type CanvasHost } from '../blueprint/context'
+import { inject, provide } from 'vue'
 
 const api = vi.hoisted(() => ({
   listBlueprints: vi.fn(),
@@ -2731,6 +2735,88 @@ describe('BlueprintEditorPage', () => {
       expect(wrapper.find('[data-testid="palette-stop"]').exists()).toBe(true)
     })
 
+    describe('grouped by folder (US7)', () => {
+      const shown = (w: Wrapper) =>
+        w.get('[data-testid="palette-subs"]').findAll('.bp-palette-folder, .bp-palette-sub').map((e) => [e.attributes('data-testid'), e.text()])
+
+      // fb「Anti spam」：Spam words、Ad check；fa「Greeting」：Hello；Welcome 不在文件夹里，Lost 指向不存在的文件夹
+      beforeEach(() => {
+        const at = (id: number, key: string, name: string, folder: string | null) => ({ id, key, name, folder, graph: START_SUB, is_main: false, version: 1 })
+        commits.set(31, {
+          commit: HEAD,
+          folders: [
+            { key: 'fb', name: 'Anti spam' },
+            { key: 'fa', name: 'Greeting' },
+          ],
+          blueprints: [
+            { id: 5, key: 'main', name: 'main', folder: null, graph: GRAPH, is_main: true, version: 3 },
+            at(9, 'k1', 'Spam words', 'fb'),
+            at(10, 'k2', 'Ad check', 'fb'),
+            at(11, 'k3', 'Welcome', null),
+            at(12, 'k4', 'Lost', 'fgone'),
+            at(13, 'k5', 'Hello', 'fa'),
+          ],
+        })
+      })
+
+      it('lists the sub blueprints under their folder headings in the order of the tree, the ones in no folder last', async () => {
+        const wrapper = await mountPage(MANAGE)
+        expect(shown(wrapper)).toEqual([
+          ['palette-folder-fb', 'Anti spam'],
+          ['palette-sub-k2', 'Ad check'],
+          ['palette-sub-k1', 'Spam words'],
+          ['palette-folder-fa', 'Greeting'],
+          ['palette-sub-k5', 'Hello'],
+          ['palette-unfiled', t('blueprintTree.unfiled')],
+          ['palette-sub-k4', 'Lost'],
+          ['palette-sub-k3', 'Welcome'],
+        ])
+      })
+
+      it('lists no group the search leaves empty', async () => {
+        const wrapper = await mountPage(MANAGE)
+        await search(wrapper).setValue('spam')
+        expect(shown(wrapper)).toEqual([
+          ['palette-folder-fb', 'Anti spam'],
+          ['palette-sub-k1', 'Spam words'],
+        ])
+        await search(wrapper).setValue('welc')
+        expect(shown(wrapper)).toEqual([
+          ['palette-unfiled', t('blueprintTree.unfiled')],
+          ['palette-sub-k3', 'Welcome'],
+        ])
+      })
+
+      it('follows a sub blueprint moved into another folder in the workspace', async () => {
+        const wrapper = await mountPage(MANAGE)
+        useWorkspaceStore().setBlueprint('k3', { folder: 'fa' })
+        await flushPromises()
+        expect(shown(wrapper)).toEqual([
+          ['palette-folder-fb', 'Anti spam'],
+          ['palette-sub-k2', 'Ad check'],
+          ['palette-sub-k1', 'Spam words'],
+          ['palette-folder-fa', 'Greeting'],
+          ['palette-sub-k5', 'Hello'],
+          ['palette-sub-k3', 'Welcome'],
+          ['palette-unfiled', t('blueprintTree.unfiled')],
+          ['palette-sub-k4', 'Lost'],
+        ])
+      })
+
+      it('shows no headings when there are no folders, the sub blueprints listed by name as before', async () => {
+        withSubs(GRAPH, [
+          { key: 'k3', name: 'Welcome', graph: START_SUB },
+          { key: 'k2', name: 'Ad check', graph: START_SUB },
+        ])
+        const wrapper = await mountPage(MANAGE)
+        expect(shown(wrapper)).toEqual([
+          ['palette-sub-k2', 'Ad check'],
+          ['palette-sub-k3', 'Welcome'],
+        ])
+        expect(wrapper.find('.bp-palette-folder').exists()).toBe(false)
+      })
+    })
+
     it('offers a new sub blueprint in the palette when there is none, opening it', async () => {
       withSubs(GRAPH, [])
       const wrapper = await mountPage(MANAGE)
@@ -3093,6 +3179,183 @@ describe('BlueprintEditorPage', () => {
       expect(w.vm.$router.currentRoute.value.fullPath).toBe('/groups/12/blueprints/k3f9a2')
       expect(names(w)).toEqual(['Start', 'record'])
       expect(w.getComponent(CanvasStub).props('nodes').filter((n) => n.selected).map((n) => n.id)).toEqual(['s1'])
+    })
+  })
+
+  // ---- T120（US5）：合到一半时的编辑器：面板、检查器、节点和连线上的标记、提交被拦 ----
+  describe('a merge with conflicts (T120)', () => {
+    const BOB = { id: 222, name: 'Bob' }
+    const MERGE = { head: { id: 31, by: BOB, at: '2026-12-19T10:05:00Z' }, renamed: [] }
+    const STORE = storageKey(111, 12)
+    const c = (id: string, over: Record<string, unknown>, resolved = false) => ({ id, kind: 'value', base: null, theirs: null, mine: null, by: BOB, ...over, resolved })
+    // 主蓝图的决策 k1 有两处（名字、模型），r1 的一处已处理；子蓝图 s1 一处；message 的出线一处
+    const CONFLICTS = [
+      c('p1', { blueprint: 'main', node: 'k1', path: 'name', base: 'm0', theirs: 'cash', mine: 'money' }),
+      c('p2', { blueprint: 'main', node: 'k1', path: 'config.model', base: null, theirs: { preset_id: 12 }, mine: { preset_id: 11 } }),
+      c('p3', { blueprint: 'main', node: 'r1', path: 'name', base: 'r', theirs: 'rec', mine: 'record' }, true),
+      c('p4', { blueprint: 'k3f9a2', node: 's1', path: 'name', base: 'r', theirs: 'rec', mine: 'record' }),
+      c('p5', { blueprint: 'main', node: 'message', port: 'out', base: 'k1', theirs: 'r1', mine: 'k1' }),
+    ]
+
+    // 画布换成真的节点外壳：节点上的冲突数从页面提供的 canvasHost 来
+    const HandleStub = defineComponent({ name: 'Handle', setup: () => () => h('i') })
+    const ShellCanvas = defineComponent({
+      props: {
+        nodes: { type: Array as PropType<CanvasNode[]>, required: true },
+        readonly: Boolean,
+        edgeWarnings: { type: Map as PropType<Map<string, string>>, default: undefined },
+      },
+      emits: ['select'],
+      setup(props, { emit, expose }) {
+        expose(canvasApi)
+        const host: CanvasHost = inject(canvasHostKey)!
+        provide(canvasKey, { ...host, ports: () => ({ inputs: [], outputs: [] }), isValidConnection: () => false, dragState: () => null, link: () => undefined, readonly: () => true, walk: () => null })
+        return () =>
+          h('div', { 'data-testid': 'canvas' }, [
+            ...[...(props.edgeWarnings ?? [])].map(([id, text]) => h('i', { 'data-testid': `edge-warning-${id}` }, text)),
+            ...props.nodes.map((n) => h('button', { 'data-testid': `pick-${n.id}`, onClick: () => { emit('select', { node: n.id, edge: null }); } }, n.data.name)),
+            ...props.nodes.map((n) => h(NodeShell, { id: n.id, kind: n.type, name: n.data.name })),
+          ])
+      },
+    })
+
+    async function mountMerge(actions: string[], path = '/groups/12/blueprints') {
+      const router = createRouter({
+        history: createMemoryHistory(),
+        routes: [
+          { path: '/groups/:groupId/blueprints', component: BlueprintEditorPage },
+          { path: '/groups/:groupId/blueprints/:blueprintId', component: BlueprintEditorPage },
+        ],
+      })
+      await router.push(path)
+      const wrapper = mount(defineComponent({ setup: () => () => h(RouterView) }), {
+        global: {
+          plugins: [i18n, router],
+          stubs: { BlueprintCanvas: ShellCanvas, Handle: HandleStub, TraceView: TraceStub, ExprInput: ExprStub, DryRunDialog: DryDialogStub, DryRunDrawer: DryDrawerStub, NModal: ModalStub, Modal: ModalStub, NDrawer: Show, Drawer: Show, NDrawerContent: Pass, DrawerContent: Pass },
+          provide: { [groupKey as symbol]: { group: ref(group(actions)), setGroup: vi.fn(), reload: vi.fn() } },
+        },
+      })
+      await flushPromises()
+      return { wrapper, router }
+    }
+
+    function stored(conflicts = CONFLICTS, merge: unknown = MERGE) {
+      localStorage.setItem(STORE, JSON.stringify({ v: 1, base: 31, folders: null, deleted: [], conflicts, ...(merge ? { merge } : {}) }))
+    }
+
+    const selected = (w: ReturnType<typeof mount>) => w.getComponent(ShellCanvas).props('nodes').filter((n) => n.selected).map((n) => n.id)
+    const has = (w: ReturnType<typeof mount>, testid: string) => w.find(`[data-testid="${testid}"]`).exists()
+    const norm = (s: string) => s.replace(/\s+/g, ' ').trim()
+
+    beforeEach(() => {
+      conflictPlaceholders()
+    })
+
+    it('shows the conflict panel to a manager during a merge', async () => {
+      stored()
+      const { wrapper } = await mountMerge(MANAGE)
+      expect(has(wrapper, 'conflict-panel')).toBe(true)
+      expect(wrapper.get('[data-testid="conflict-summary"]').text()).toBe(t('blueprintConflict.left', { n: 4 }))
+      expect(wrapper.get('[data-testid="conflict-item-p3"]').attributes('data-state')).toBe('resolved')
+    })
+
+    it('shows no panel read-only, nor outside a merge', async () => {
+      stored()
+      const ro = await mountMerge([])
+      expect(has(ro.wrapper, 'conflict-panel')).toBe(false)
+      ro.wrapper.unmount()
+      localStorage.clear()
+      stored([], null)
+      const plain = await mountMerge(MANAGE)
+      expect(has(plain.wrapper, 'canvas')).toBe(true)
+      expect(has(plain.wrapper, 'conflict-panel')).toBe(false)
+    })
+
+    it('counts on each node the conflicts left there, not the handled ones nor those of its edges', async () => {
+      stored()
+      const { wrapper } = await mountMerge(MANAGE)
+      expect(norm(wrapper.get('[data-testid="node-conflict-k1"]').text())).toBe(`2 ${t('blueprintConflict.nodeMark', { n: 2 })}`)
+      expect(wrapper.get('[data-testid="node-k1"]').classes()).toContain('has-conflict')
+      expect(has(wrapper, 'node-conflict-r1')).toBe(false)
+      expect(has(wrapper, 'node-conflict-message')).toBe(false)
+      expect(wrapper.get('[data-testid="node-r1"]').classes().includes('has-conflict')).toBe(false)
+      await wrapper.get('[data-testid="conflict-item-p1-resolve"]').trigger('click')
+      expect(norm(wrapper.get('[data-testid="node-conflict-k1"]').text())).toBe(`1 ${t('blueprintConflict.nodeMark', { n: 1 })}`)
+    })
+
+    it('marks the conflicting edge like a warning, saying where theirs and mine go', async () => {
+      stored()
+      const { wrapper } = await mountMerge(MANAGE)
+      expect(wrapper.get('[data-testid="edge-warning-message/out"]').text()).toBe(t('blueprintConflict.edgeMark', { name: 'Bob', theirs: 'record', mine: 'money' }))
+      await wrapper.get('[data-testid="conflict-item-p5-resolve"]').trigger('click')
+      expect(has(wrapper, 'edge-warning-message/out')).toBe(false)
+    })
+
+    it('selects the node of a conflict on this blueprint', async () => {
+      stored()
+      const { wrapper } = await mountMerge(MANAGE)
+      await wrapper.get('[data-testid="conflict-item-p2-open"]').trigger('click')
+      await flushPromises()
+      expect(selected(wrapper)).toEqual(['k1'])
+      expect(wrapper.findAll('[data-testid^="conflict-here-"][data-state]').map((e) => e.attributes('data-testid'))).toEqual(['conflict-here-p1', 'conflict-here-p2'])
+    })
+
+    it('opens the blueprint of a conflict elsewhere and selects its node', async () => {
+      stored()
+      const { wrapper, router } = await mountMerge(MANAGE)
+      await wrapper.get('[data-testid="conflict-item-p4-open"]').trigger('click')
+      await flushPromises()
+      await flushPromises()
+      expect(router.currentRoute.value.fullPath).toBe('/groups/12/blueprints/k3f9a2')
+      expect(selected(wrapper)).toEqual(['s1'])
+    })
+
+    it('blocks the commit until every conflict is handled', async () => {
+      stored()
+      // 合到一半的工作区里还有我的改动（没有改动时本来就没什么可提交）
+      localStorage.setItem(`${STORE}.main`, JSON.stringify({ name: 'main', folder: null, graph: { ...GRAPH, nodes: GRAPH.nodes!.map((n) => (n.id === 'r1' ? { ...n, name: 'ads' } : n)) } }))
+      const { wrapper } = await mountMerge(MANAGE)
+      await wrapper.get('[data-testid="commit"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.get('[data-testid="commit-blocked"]').text()).toBe(t('blueprintConflict.blockedLeft', { n: 4 }))
+      expect(wrapper.get('[data-testid="commit-submit"]').attributes('disabled')).toBeDefined()
+      await wrapper.get('[data-testid="commit-form"]').trigger('submit')
+      await flushPromises()
+      expect(api.commitBlueprints).not.toHaveBeenCalled()
+      for (const id of ['p1', 'p2', 'p4', 'p5']) useWorkspaceStore().resolveConflict(id)
+      await flushPromises()
+      expect(has(wrapper, 'commit-blocked')).toBe(false)
+      expect(wrapper.get('[data-testid="commit-submit"]').attributes('disabled')).toBeUndefined()
+    })
+
+    it('enters the merge when a commit comes back 409 with it', async () => {
+      const { wrapper } = await mountMerge(MANAGE)
+      expect(has(wrapper, 'conflict-panel')).toBe(false)
+      commits.set(32, { ...commitDetail(), commit: { ...HEAD, id: 32 } })
+      api.commitBlueprints.mockResolvedValue({
+        data: undefined,
+        error: {
+          title: 'Conflict',
+          status: 409,
+          detail: 'conflict',
+          head: { id: 32, by: BOB, at: '2026-12-19T11:00:00Z' },
+          workspace: { base: 32, blueprints: { main: { name: 'main', folder: null, graph: GRAPH } }, deleted: [], folders: {} },
+          conflicts: [{ id: 'q1', kind: 'value', blueprint: 'main', node: 'k1', path: 'name', base: 'm0', theirs: 'cash', mine: 'money', by: BOB }],
+          issues: {},
+          renamed: [],
+        },
+        response: new Response(null, { status: 409, headers: { 'X-Madoumaki-Reason': 'conflict' } }),
+      })
+      await wrapper.get('[data-testid="pick-r1"]').trigger('click')
+      await wrapper.get('[data-testid="node-name"]').setValue('ads')
+      await wrapper.get('[data-testid="commit"]').trigger('click')
+      await flushPromises()
+      await wrapper.get('[data-testid="commit-form"]').trigger('submit')
+      await flushPromises()
+      expect(has(wrapper, 'commit-dialog')).toBe(false)
+      expect(toast.warning.mock.calls).toEqual([[t('blueprintConflict.mergedLeft', { name: 'Bob', n: 1 })]])
+      expect(wrapper.get('[data-testid="conflict-summary"]').text()).toBe(t('blueprintConflict.left', { n: 1 }))
+      expect(useWorkspaceStore().base).toBe(32)
     })
   })
 })
