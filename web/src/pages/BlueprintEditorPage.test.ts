@@ -2400,14 +2400,14 @@ describe('BlueprintEditorPage', () => {
 
       const configOf = (w: Wrapper, id: string) => canvasNodes(w).find((n) => n.id === id)!.data.config
 
-      it('lists the macro kinds of the kind table in their own palette group, first, and in no other group', async () => {
+      it('lists the macro kinds of the kind table in their own palette group, right after the sub blueprints, and in no other group', async () => {
         const wrapper = await mountPage(MANAGE)
         const macro = STATIC.blueprint_options.node_kinds.filter((k) => k.macro).map((k) => `palette-${k.kind}`)
         expect(macro).toEqual(['palette-switch', 'palette-quick_condition'])
-        const groups = wrapper.findAll('.bp-palette-group').filter((g) => g.attributes('data-testid') !== 'palette-subs')
-        expect(groups[0].get('h3').text()).toBe(t('blueprintTerms.category.macro'))
-        expect(groups[0].findAll('[data-testid^="palette-"]').map((b) => b.attributes('data-testid'))).toEqual(['palette-quick_condition', 'palette-switch'])
-        const elsewhere = groups.slice(1).flatMap((g) => g.findAll('[data-testid^="palette-"]').map((b) => b.attributes('data-testid')))
+        const groups = wrapper.findAll('.bp-palette-group')
+        expect(groups.map((g) => g.get('h3').text())).toEqual(['Sub blueprints', 'Macro nodes', 'Condition', 'Action', 'Data'])
+        expect(groups[1].findAll('[data-testid^="palette-"]').map((b) => b.attributes('data-testid'))).toEqual(['palette-quick_condition', 'palette-switch'])
+        const elsewhere = [groups[0], ...groups.slice(2)].flatMap((g) => g.findAll('[data-testid^="palette-"]').map((b) => b.attributes('data-testid')))
         expect(elsewhere.filter((id) => macro.includes(id!))).toEqual([])
         expect(elsewhere).toContain('palette-condition')
       })
@@ -2652,7 +2652,7 @@ describe('BlueprintEditorPage', () => {
       edges: [],
     }
     const canvasNodes = (w: Wrapper) => w.getComponent(CanvasStub).props('nodes')
-    const paletteSubs = (w: Wrapper) => w.findAll('[data-testid^="palette-sub-"]').map((b) => [b.attributes('data-testid'), b.text()])
+    const calls = (w: Wrapper) => canvasNodes(w).filter((n) => n.type === 'call_blueprint').map((n) => [n.data.name, n.data.ref, n.data.config])
     const search = (w: Wrapper) => w.get(`.bp-palette-search input`)
 
     function withSubs(main: Graph, subs: { key: string; name: string; graph: Graph }[]) {
@@ -2688,157 +2688,142 @@ describe('BlueprintEditorPage', () => {
       expect(wrapper.vm.$router.currentRoute.value.fullPath).toBe('/groups/12/blueprints/k3f9a2')
     })
 
-    it('lists every sub blueprint in the main blueprint palette by name, following a rename', async () => {
+    it('offers the sub blueprint reference alone in its own group at the top of the palette, not one item per sub blueprint', async () => {
       withSubs(GRAPH, [
         { key: 'k3f9a2', name: 'Ad check', graph: START_SUB },
         { key: 'k77xq1', name: 'Welcome', graph: START_SUB },
       ])
       const wrapper = await mountPage(MANAGE)
-      expect(paletteSubs(wrapper)).toEqual([
-        ['palette-sub-k3f9a2', 'Ad check'],
-        ['palette-sub-k77xq1', 'Welcome'],
-      ])
-      useWorkspaceStore().setBlueprint('k77xq1', { name: 'Greeting' })
-      await flushPromises()
-      expect(paletteSubs(wrapper)).toEqual([
-        ['palette-sub-k3f9a2', 'Ad check'],
-        ['palette-sub-k77xq1', 'Greeting'],
-      ])
-      for (const k of ['call_blueprint', 'start', 'event_source', 'stop']) expect(wrapper.find(`[data-testid="palette-${k}"]`).exists()).toBe(false)
-      expect(wrapper.find('[data-testid="palette-new-sub"]').exists()).toBe(false)
+      const item = wrapper.get('[data-testid="palette-call_blueprint"]')
+      expect(item.get('.bp-palette-name').text()).toBe('Sub blueprint reference')
+      expect(item.classes()).toEqual(['bp-palette-item', 'cat-call'])
+      expect(item.attributes('disabled')).toBeUndefined()
+      const groups = wrapper.findAll('.bp-palette-group')
+      expect(groups[0].get('h3').text()).toBe('Sub blueprints')
+      expect(groups[0].findAll('.bp-palette-item').map((b) => b.attributes('data-testid'))).toEqual(['palette-call_blueprint'])
+      expect(groups.map((g) => g.findAll('[data-testid="palette-call_blueprint"]').length)).toEqual([1, 0, 0, 0, 0])
+      expect(wrapper.findAll('[data-testid^="palette-sub"], [data-testid^="palette-folder-"], [data-testid="palette-unfiled"], [data-testid="palette-new-sub"]')).toHaveLength(0)
     })
 
-    it('drops a call node with its sub blueprint filled in', async () => {
-      withSubs(GRAPH, [{ key: 'k3f9a2', name: 'Ad check', graph: START_SUB }])
-      const wrapper = await mountPage(MANAGE)
-      await wrapper.get('[data-testid="palette-sub-k3f9a2"]').trigger('click')
-      await flushPromises()
-      const added = canvasNodes(wrapper).filter((n) => n.type === 'call_blueprint')
-      expect(added.map((n) => [n.data.name, n.data.ref, n.data.config])).toEqual([['Ad check', 'call1', { blueprint: 'k3f9a2' }]])
-    })
-
-    it('finds a sub blueprint by name in the palette search', async () => {
-      withSubs(GRAPH, [
-        { key: 'k3f9a2', name: 'Ad check', graph: START_SUB },
-        { key: 'k77xq1', name: 'Welcome', graph: START_SUB },
-      ])
-      const wrapper = await mountPage(MANAGE)
-      await search(wrapper).setValue('welc')
-      expect(paletteSubs(wrapper)).toEqual([['palette-sub-k77xq1', 'Welcome']])
-      expect(wrapper.find('[data-testid="palette-decision"]').exists()).toBe(false)
-      await search(wrapper).setValue('decision')
-      expect(wrapper.find('[data-testid="palette-subs"]').exists()).toBe(false)
-      expect(wrapper.find('[data-testid="palette-decision"]').exists()).toBe(true)
-    })
-
-    it('lists no sub blueprints on a sub blueprint canvas', async () => {
+    it('offers no sub blueprint reference on a sub blueprint canvas', async () => {
       withSubs(GRAPH, [{ key: 'k3f9a2', name: 'Ad check', graph: START_SUB }])
       const wrapper = await mountPage(MANAGE, { path: '/groups/12/blueprints/k3f9a2' })
-      expect(wrapper.find('[data-testid="palette-subs"]').exists()).toBe(false)
-      expect(wrapper.find('[data-testid^="palette-sub-"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="palette-call_blueprint"]').exists()).toBe(false)
+      expect(wrapper.findAll('.bp-palette-group h3').map((h) => h.text())).toEqual(['Macro nodes', 'Condition', 'Action', 'Data'])
       expect(wrapper.find('[data-testid="palette-stop"]').exists()).toBe(true)
     })
 
-    describe('grouped by folder (US7)', () => {
-      const shown = (w: Wrapper) =>
-        w.get('[data-testid="palette-subs"]').findAll('.bp-palette-folder, .bp-palette-sub').map((e) => [e.attributes('data-testid'), e.text()])
-
-      // fb「Anti spam」：Spam words、Ad check；fa「Greeting」：Hello；Welcome 不在文件夹里，Lost 指向不存在的文件夹
-      beforeEach(() => {
-        const at = (id: number, key: string, name: string, folder: string | null) => ({ id, key, name, folder, graph: START_SUB, is_main: false, version: 1 })
-        commits.set(31, {
-          commit: HEAD,
-          folders: [
-            { key: 'fb', name: 'Anti spam' },
-            { key: 'fa', name: 'Greeting' },
-          ],
-          blueprints: [
-            { id: 5, key: 'main', name: 'main', folder: null, graph: GRAPH, is_main: true, version: 3 },
-            at(9, 'k1', 'Spam words', 'fb'),
-            at(10, 'k2', 'Ad check', 'fb'),
-            at(11, 'k3', 'Welcome', null),
-            at(12, 'k4', 'Lost', 'fgone'),
-            at(13, 'k5', 'Hello', 'fa'),
-          ],
-        })
-      })
-
-      it('lists the sub blueprints under their folder headings in the order of the tree, the ones in no folder last', async () => {
-        const wrapper = await mountPage(MANAGE)
-        expect(shown(wrapper)).toEqual([
-          ['palette-folder-fb', 'Anti spam'],
-          ['palette-sub-k2', 'Ad check'],
-          ['palette-sub-k1', 'Spam words'],
-          ['palette-folder-fa', 'Greeting'],
-          ['palette-sub-k5', 'Hello'],
-          ['palette-unfiled', t('blueprintTree.unfiled')],
-          ['palette-sub-k4', 'Lost'],
-          ['palette-sub-k3', 'Welcome'],
-        ])
-      })
-
-      it('lists no group the search leaves empty', async () => {
-        const wrapper = await mountPage(MANAGE)
-        await search(wrapper).setValue('spam')
-        expect(shown(wrapper)).toEqual([
-          ['palette-folder-fb', 'Anti spam'],
-          ['palette-sub-k1', 'Spam words'],
-        ])
-        await search(wrapper).setValue('welc')
-        expect(shown(wrapper)).toEqual([
-          ['palette-unfiled', t('blueprintTree.unfiled')],
-          ['palette-sub-k3', 'Welcome'],
-        ])
-      })
-
-      it('follows a sub blueprint moved into another folder in the workspace', async () => {
-        const wrapper = await mountPage(MANAGE)
-        useWorkspaceStore().setBlueprint('k3', { folder: 'fa' })
-        await flushPromises()
-        expect(shown(wrapper)).toEqual([
-          ['palette-folder-fb', 'Anti spam'],
-          ['palette-sub-k2', 'Ad check'],
-          ['palette-sub-k1', 'Spam words'],
-          ['palette-folder-fa', 'Greeting'],
-          ['palette-sub-k5', 'Hello'],
-          ['palette-sub-k3', 'Welcome'],
-          ['palette-unfiled', t('blueprintTree.unfiled')],
-          ['palette-sub-k4', 'Lost'],
-        ])
-      })
-
-      it('shows no headings when there are no folders, the sub blueprints listed by name as before', async () => {
-        withSubs(GRAPH, [
-          { key: 'k3', name: 'Welcome', graph: START_SUB },
-          { key: 'k2', name: 'Ad check', graph: START_SUB },
-        ])
-        const wrapper = await mountPage(MANAGE)
-        expect(shown(wrapper)).toEqual([
-          ['palette-sub-k2', 'Ad check'],
-          ['palette-sub-k3', 'Welcome'],
-        ])
-        expect(wrapper.find('.bp-palette-folder').exists()).toBe(false)
-      })
+    it('finds the sub blueprint reference in the palette search by its name or kind, and no sub blueprint by its name', async () => {
+      withSubs(GRAPH, [{ key: 'k3f9a2', name: 'Ad check', graph: START_SUB }])
+      const items = (w: Wrapper) => w.findAll('.bp-palette-item').map((b) => b.attributes('data-testid'))
+      const wrapper = await mountPage(MANAGE)
+      await search(wrapper).setValue('call_blueprint')
+      expect(items(wrapper)).toEqual(['palette-call_blueprint'])
+      await search(wrapper).setValue('Ad check')
+      expect(items(wrapper)).toEqual([])
+      expect(wrapper.get('.bp-palette-groups .bp-hint').text()).toBe(t('blueprintEditor.paletteNoMatch'))
+      i18n.global.locale.value = 'zh-CN'
+      await search(wrapper).setValue('子蓝图')
+      expect(items(wrapper)).toEqual(['palette-call_blueprint'])
+      i18n.global.locale.value = 'en'
     })
 
-    it('offers a new sub blueprint in the palette when there is none, opening it', async () => {
-      withSubs(GRAPH, [])
-      const wrapper = await mountPage(MANAGE)
-      const button = wrapper.get('[data-testid="palette-new-sub"]')
-      expect(button.attributes('disabled')).toBeUndefined()
-      await button.trigger('click')
+    it('adds a sub blueprint reference that calls nothing yet and focuses the sub blueprint choice', async () => {
+      withSubs(GRAPH, [{ key: 'k3f9a2', name: 'Ad check', graph: START_SUB }])
+      const wrapper = await mountPage(MANAGE, { attach: true })
+      await wrapper.get('[data-testid="palette-call_blueprint"]').trigger('click')
       await flushPromises()
-      const ws = useWorkspaceStore()
-      const key = Object.keys(ws.blueprints).find((k) => k !== 'main')!
-      expect(ws.view[key].name).toBe(t('blueprintTree.newName', { n: 1 }))
-      expect(wrapper.vm.$router.currentRoute.value.fullPath).toBe(`/groups/12/blueprints/${key}`)
+      expect(calls(wrapper)).toEqual([['Sub blueprint reference', 'call1', {}]])
+      const select = document.querySelector<HTMLSelectElement>('[data-testid="call-blueprint"]')!
+      expect(document.activeElement).toBe(select)
+      expect(select.value).toBe('')
+      expect([...select.options].map((o) => [o.text.trim(), o.disabled])).toEqual([
+        [t('blueprintNode.call.none'), true],
+        ['Ad check', false],
+      ])
     })
 
-    it('cannot make a new sub blueprint from the palette once the limit is reached', async () => {
-      withSubs(GRAPH, [])
-      api.listBlueprints.mockImplementation(() => Promise.resolve(res(list({ blueprint_limit: 0 }))))
+    it('names a reference after the sub blueprint picked for it, and after the next one picked', async () => {
+      withSubs(GRAPH, [
+        { key: 'k3f9a2', name: 'Ad check', graph: START_SUB },
+        { key: 'k77xq1', name: 'Welcome', graph: START_SUB },
+      ])
       const wrapper = await mountPage(MANAGE)
-      expect(wrapper.get('[data-testid="palette-new-sub"]').attributes('disabled')).toBe('')
+      await wrapper.get('[data-testid="palette-call_blueprint"]').trigger('click')
+      await flushPromises()
+      await wrapper.get('[data-testid="call-blueprint"]').setValue('k3f9a2')
+      expect(calls(wrapper)).toEqual([['Ad check', 'call1', { blueprint: 'k3f9a2' }]])
+      expect((wrapper.get('[data-testid="node-name"]').element as HTMLInputElement).value).toBe('Ad check')
+      await wrapper.get('[data-testid="call-blueprint"]').setValue('k77xq1')
+      expect(calls(wrapper)).toEqual([['Welcome', 'call1', { blueprint: 'k77xq1' }]])
+    })
+
+    it('renames a loaded reference still named after its sub blueprint, and one undo brings back both name and choice', async () => {
+      withSubs(WITH_CALL, [
+        { key: 'k3f9a2', name: 'Ad check', graph: START_SUB },
+        { key: 'k77xq1', name: 'Welcome', graph: START_SUB },
+      ])
+      const wrapper = await mountPage(MANAGE)
+      await wrapper.get('[data-testid="pick-c9"]').trigger('click')
+      expect(wrapper.get('[data-testid="inspector-c9"] .bp-kind').classes()).toEqual(['bp-kind', 'cat-call'])
+      await wrapper.get('[data-testid="call-blueprint"]').setValue('k77xq1')
+      expect(calls(wrapper)).toEqual([['Welcome', 'call1', { blueprint: 'k77xq1' }]])
+      await wrapper.get('[data-testid="undo"]').trigger('click')
+      await flushPromises()
+      expect(calls(wrapper)).toEqual([['Ad check', 'call1', { blueprint: 'k3f9a2' }]])
+    })
+
+    it.each(['Spam gate', 'Sub blueprint reference2', 'Sub blueprint reference 2b', 'Ad check v2'])('keeps the name %s the user gave a reference when a sub blueprint is picked', async (name) => {
+      withSubs(WITH_CALL, [
+        { key: 'k3f9a2', name: 'Ad check', graph: START_SUB },
+        { key: 'k77xq1', name: 'Welcome', graph: START_SUB },
+      ])
+      const wrapper = await mountPage(MANAGE)
+      await rename(wrapper, 'c9', name)
+      await wrapper.get('[data-testid="call-blueprint"]').setValue('k77xq1')
+      expect(calls(wrapper)).toEqual([[name, 'call1', { blueprint: 'k77xq1' }]])
+    })
+
+    it('names a reference whose name was cleared after the sub blueprint picked', async () => {
+      withSubs(WITH_CALL, [
+        { key: 'k3f9a2', name: 'Ad check', graph: START_SUB },
+        { key: 'k77xq1', name: 'Welcome', graph: START_SUB },
+      ])
+      const wrapper = await mountPage(MANAGE)
+      await rename(wrapper, 'c9', '')
+      await wrapper.get('[data-testid="call-blueprint"]').setValue('k77xq1')
+      expect(calls(wrapper)).toEqual([['Welcome', 'call1', { blueprint: 'k77xq1' }]])
+    })
+
+    it('numbers two references to the same sub blueprint, and the numbered one still follows the next pick', async () => {
+      withSubs(GRAPH, [
+        { key: 'k3f9a2', name: 'Ad check', graph: START_SUB },
+        { key: 'k77xq1', name: 'Welcome', graph: START_SUB },
+      ])
+      const wrapper = await mountPage(MANAGE)
+      await wrapper.get('[data-testid="palette-call_blueprint"]').trigger('click')
+      await flushPromises()
+      await wrapper.get('[data-testid="palette-call_blueprint"]').trigger('click')
+      await flushPromises()
+      expect(calls(wrapper)).toEqual([
+        ['Sub blueprint reference', 'call1', {}],
+        ['Sub blueprint reference 2', 'call2', {}],
+      ])
+      const pick = async (ref: string, key: string) => {
+        await wrapper.get(`[data-testid="pick-${canvasNodes(wrapper).find((n) => n.data.ref === ref)!.id}"]`).trigger('click')
+        await wrapper.get('[data-testid="call-blueprint"]').setValue(key)
+      }
+      await pick('call1', 'k3f9a2')
+      await pick('call2', 'k3f9a2')
+      expect(calls(wrapper)).toEqual([
+        ['Ad check', 'call1', { blueprint: 'k3f9a2' }],
+        ['Ad check 2', 'call2', { blueprint: 'k3f9a2' }],
+      ])
+      await pick('call2', 'k77xq1')
+      expect(calls(wrapper)).toEqual([
+        ['Ad check', 'call1', { blueprint: 'k3f9a2' }],
+        ['Welcome', 'call2', { blueprint: 'k77xq1' }],
+      ])
     })
 
     it('shows a start node grant_off warning once, on its switch and not again in the notice list', async () => {

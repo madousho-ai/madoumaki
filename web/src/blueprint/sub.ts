@@ -31,7 +31,7 @@ export interface SubEntry {
   name: string
 }
 
-// 节点面板、文件夹树、调用节点检查器列子蓝图用同一个顺序
+// 文件夹树、子蓝图引用的检查器列子蓝图用同一个顺序
 export function subList(view: Record<string, { name: string }>, main: string): SubEntry[] {
   return Object.entries(view)
     .filter(([k]) => k !== main)

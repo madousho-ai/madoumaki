@@ -1534,6 +1534,9 @@ const responseText = (v: unknown) => (typeof v === 'string' ? v : json(v))
 .tv-step.cat-data {
   --cat: var(--kv);
 }
+.tv-step.cat-call {
+  --cat: var(--call);
+}
 .tv-step.failed {
   --cat: var(--red);
   background: color-mix(in srgb, var(--red) 5%, var(--surface));

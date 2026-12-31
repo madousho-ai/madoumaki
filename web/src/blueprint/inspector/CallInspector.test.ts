@@ -15,6 +15,8 @@ vi.mock('../../api/gen/sdk.gen', () => api)
 const t = (key: string, named?: Record<string, unknown>) => (named ? i18n.global.t(key, named) : i18n.global.t(key))
 
 const OPTIONS: BlueprintOptions = STATIC.blueprint_options
+// 刚放下的子蓝图引用 config 是 {}，CallConfig 的类型却要求 blueprint
+const UNCHOSEN = {} as CallConfig
 
 const TARGET: StartInput = { id: 'i_target', name: '目标', type: 'message', required: true, help: '要检查的消息' }
 const WHO: StartInput = { id: 'i_who', name: '谁', type: 'participant', required: false, help: '' }
@@ -65,6 +67,15 @@ function mountInspector(props: { nodeId?: string; config?: CallConfig; inputs?: 
 type Wrapper = ReturnType<typeof mountInspector>
 
 const lastInputs = (w: Wrapper) => w.emitted('update-inputs')!.at(-1)![0]
+const options = (parent: Element) => [...parent.children].map((o) => [o.getAttribute('value'), o.textContent.trim()])
+const choices = (w: Wrapper) =>
+  [...w.get('[data-testid="call-blueprint"]').element.children].map((e) =>
+    e.tagName === 'OPTGROUP'
+      ? ['optgroup', e.getAttribute('label'), options(e)]
+      : (e as HTMLOptionElement).disabled
+        ? ['option', e.textContent.trim(), true]
+        : ['option', e.getAttribute('value'), e.textContent.trim()],
+  )
 const bypassBox = (w: Wrapper) => w.get('[data-testid="call-bypass"]').element as HTMLInputElement
 
 function reply(data: unknown, status = 200) {
@@ -133,6 +144,94 @@ describe('CallInspector', () => {
     it('says a sub blueprint without plain inputs takes none', () => {
       workspace()
       expect(mountInspector({ config: { blueprint: 'k77xq1' } }).get('[data-testid="call-inputs-empty"]').text()).toBe(t('blueprintEditor.call.noInputs'))
+    })
+
+    it('offers a disabled placeholder before the sub blueprints when nothing is chosen yet', () => {
+      workspace()
+      const w = mountInspector({ config: UNCHOSEN })
+      expect(choices(w)).toEqual([
+        ['option', t('blueprintNode.call.none'), true],
+        ['option', 'k3f9a2', 'Ad check'],
+        ['option', 'k77xq1', 'Welcome'],
+      ])
+      expect(w.get('[data-testid="call-open"]').attributes('disabled')).toBe('')
+      expect(w.get('[data-testid="call-inputs-empty"]').text()).toBe(t('blueprintEditor.call.noTarget'))
+    })
+
+    it('shows the placeholder as the current choice when nothing is chosen yet', () => {
+      workspace()
+      const select = mountInspector({ config: UNCHOSEN }).get('[data-testid="call-blueprint"]').element as HTMLSelectElement
+      expect(select.selectedOptions[0]?.text.trim()).toBe(t('blueprintNode.call.none'))
+    })
+
+    describe('grouped by folder', () => {
+      // fb「Anti spam」：Spam words、Ad check；fa「Greeting」：Hello；fe「Empty」没有子蓝图；Welcome 不在文件夹里，Lost 指向不存在的文件夹
+      function foldered() {
+        const ws = workspace()
+        const at = (name: string, folder: string | null) => ({ name, folder, graph: sub([]) })
+        ws.committed = {
+          main: { name: '主蓝图', folder: null, graph: MAIN },
+          k1: at('Spam words', 'fb'),
+          k2: at('Ad check', 'fb'),
+          k3: at('Welcome', null),
+          k4: at('Lost', 'fgone'),
+          k5: at('Hello', 'fa'),
+        }
+        ws.folders = { fa: 'Greeting', fe: 'Empty', fb: 'Anti spam' }
+        return ws
+      }
+
+      it('groups the sub blueprints under their folders in the order of the tree, the ones in no folder last, skipping empty folders', () => {
+        foldered()
+        expect(choices(mountInspector({ config: { blueprint: 'k1' } }))).toEqual([
+          ['optgroup', 'Anti spam', [['k2', 'Ad check'], ['k1', 'Spam words']]],
+          ['optgroup', 'Greeting', [['k5', 'Hello']]],
+          ['optgroup', t('blueprintTree.unfiled'), [['k4', 'Lost'], ['k3', 'Welcome']]],
+        ])
+      })
+
+      it('keeps the placeholder outside the groups and emits the sub blueprint picked from a group', async () => {
+        foldered()
+        const w = mountInspector({ config: UNCHOSEN })
+        expect(choices(w)[0]).toEqual(['option', t('blueprintNode.call.none'), true])
+        await w.get('[data-testid="call-blueprint"]').setValue('k5')
+        expect(w.emitted('update')).toEqual([[{ blueprint: 'k5' }]])
+      })
+
+      it('lists only the folders when every sub blueprint is in one', () => {
+        const ws = foldered()
+        ws.setBlueprint('k3', { folder: 'fa' })
+        ws.setBlueprint('k4', { folder: 'fb' })
+        expect(choices(mountInspector({ config: { blueprint: 'k1' } }))).toEqual([
+          ['optgroup', 'Anti spam', [['k2', 'Ad check'], ['k4', 'Lost'], ['k1', 'Spam words']]],
+          ['optgroup', 'Greeting', [['k5', 'Hello'], ['k3', 'Welcome']]],
+        ])
+      })
+
+      it('follows a sub blueprint moved into another folder and a renamed folder in the workspace', async () => {
+        const ws = foldered()
+        const w = mountInspector({ config: { blueprint: 'k1' } })
+        ws.setBlueprint('k3', { folder: 'fa' })
+        ws.setFolders({ fa: 'Greeting', fe: 'Empty', fb: 'Zero spam' })
+        await flushPromises()
+        expect(choices(w)).toEqual([
+          ['optgroup', 'Greeting', [['k5', 'Hello'], ['k3', 'Welcome']]],
+          ['optgroup', 'Zero spam', [['k2', 'Ad check'], ['k1', 'Spam words']]],
+          ['optgroup', t('blueprintTree.unfiled'), [['k4', 'Lost']]],
+        ])
+      })
+
+      it('lists plain options by name without groups when there are no folders', () => {
+        const ws = foldered()
+        ws.folders = {}
+        expect(choices(mountInspector({ config: { blueprint: 'k1' } }))).toEqual([
+          ['option', 'k2', 'Ad check'],
+          ['option', 'k5', 'Hello'],
+          ['option', 'k4', 'Lost'],
+          ['option', 'k1', 'Spam words'],
+          ['option', 'k3', 'Welcome'],
+        ])
+      })
     })
   })
 

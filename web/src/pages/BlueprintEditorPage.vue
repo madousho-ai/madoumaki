@@ -67,7 +67,7 @@ import QuickConditionInspector from '../blueprint/inspector/QuickConditionInspec
 import { quickDefaults, type QuickConfig, type SwitchConfig } from '../blueprint/macro'
 import StartInspector from '../blueprint/inspector/StartInspector.vue'
 import CallInspector from '../blueprint/inspector/CallInspector.vue'
-import { folderGroups, nextName, startEvent, subList, type CallConfig, type StartConfig } from '../blueprint/sub'
+import { startEvent, type CallConfig, type StartConfig } from '../blueprint/sub'
 import { eventVars } from '../blueprint/expr/complete'
 import ImportDialog from '../blueprint/import/ImportDialog.vue'
 import UpstreamPicker from '../blueprint/import/UpstreamPicker.vue'
@@ -271,34 +271,15 @@ const macroKinds = computed(() => new Set((options.value?.node_kinds ?? []).filt
 const palette = computed(() => {
   const q = paletteQuery.value.trim().toLowerCase()
   const here = isMain.value ? 'main' : 'sub'
-  const kinds = KIND_ORDER.filter((k) => table.value.kinds.has(k) && !FIXED_KINDS.includes(k) && k !== CALL_KIND && [here, 'both'].includes(placement.value.get(k) ?? 'both'))
+  const kinds = KIND_ORDER.filter((k) => table.value.kinds.has(k) && !FIXED_KINDS.includes(k) && [here, 'both'].includes(placement.value.get(k) ?? 'both'))
     .filter((k) => !q || `${t(`blueprintTerms.kind.${k}`)} ${k}`.toLowerCase().includes(q))
   const groups: { cat: Category | 'macro'; kinds: NodeKind[] }[] = [
+    { cat: 'call', kinds: kinds.filter((k) => CATEGORY[k] === 'call') },
     { cat: 'macro', kinds: kinds.filter((k) => macroKinds.value.has(k)) },
     ...CATEGORIES.map((cat) => ({ cat, kinds: kinds.filter((k) => !macroKinds.value.has(k) && CATEGORY[k] === cat) })),
   ]
   return groups.filter((g) => g.kinds.length)
 })
-
-const subEntries = computed(() => subList(ws.view, MAIN_KEY))
-// null：这张画布上放不了调用节点
-const paletteSubs = computed(() => {
-  if (!table.value.kinds.has(CALL_KIND) || ![isMain.value ? 'main' : 'sub', 'both'].includes(placement.value.get(CALL_KIND) ?? 'both')) return null
-  const q = paletteQuery.value.trim().toLowerCase()
-  return subEntries.value.filter((b) => !q || `${b.name} ${b.key}`.toLowerCase().includes(q))
-})
-// 有文件夹时面板里的子蓝图按文件夹分组，和左边的树同一个顺序；搜索时空的组不列
-const paletteFolders = computed(() => {
-  const shown = paletteSubs.value
-  if (!shown) return []
-  const keys = new Set(shown.map((b) => b.key))
-  const hasFolders = Object.keys(ws.folders).length > 0
-  return folderGroups(ws.view, ws.folders, MAIN_KEY)
-    .map((g) => ({ ...g, subs: g.subs.filter((b) => keys.has(b.key)) }))
-    .filter((g) => g.subs.length && (hasFolders || g.key === null))
-    .map((g) => ({ ...g, heading: hasFolders }))
-})
-const subFull = computed(() => !!ws.list && subEntries.value.length >= ws.list.blueprint_limit)
 
 const newPorts = (kind: NodeKind) => kindPorts(table.value, kind)
 
@@ -645,26 +626,25 @@ function paletteTitle(kind: NodeKind) {
   return t(`blueprintTerms.kindDesc.${kind}`)
 }
 
-function addNode(kind: NodeKind, position?: { x: number; y: number }, callee?: string) {
+function addNode(kind: NodeKind, position?: { x: number; y: number }) {
   if (!canAdd()) return
   const at = position ?? spread(canvas.value?.centerPosition?.(kind) ?? { x: 0, y: 0 })
   const first = (options.value?.events?.[0]?.event ?? 'message')
-  const calleeName = callee === undefined ? undefined : ws.view[callee]?.name
   const node: CanvasNode = {
     id: newId(nodes.value.map((n) => n.id)),
     type: kind,
     position: { x: Math.round(at.x / 4) * 4, y: Math.round(at.y / 4) * 4 },
     data: {
-      name: uniqueName(calleeName || t(`blueprintTerms.kind.${kind}`), nodes.value.map((n) => n.data.name)),
+      name: uniqueName(t(`blueprintTerms.kind.${kind}`), nodes.value.map((n) => n.data.name)),
       ref: newRef(table.value, kind, nodes.value.map((n) => n.data.ref)),
-      config: callee === undefined ? defaultConfig(kind, first, options.value?.events) : ({ blueprint: callee } satisfies CallConfig),
+      config: defaultConfig(kind, first, options.value?.events),
     },
     deletable: !FIXED_KINDS.includes(kind),
   }
   prefillPending.add(node.id)
   nodes.value = [...nodes.value.map((n) => ({ ...n, selected: false })), { ...node, selected: true }]
   selection.value = { node: node.id, edge: null }
-  void focusInInspector('[data-testid="node-name"]')
+  void focusInInspector(kind === CALL_KIND ? '[data-testid="call-blueprint"]' : '[data-testid="node-name"]')
 }
 
 async function focusInInspector(selector: string) {
@@ -684,11 +664,7 @@ function spread(p: { x: number; y: number }) {
   return q
 }
 
-// 画布放下时只带回种类；拖的是哪张子蓝图记在这里，拖放都在这一页里
-let dragCallee: string | undefined
-
-function onPaletteDrag(e: DragEvent, kind: NodeKind, callee?: string) {
-  dragCallee = callee
+function onPaletteDrag(e: DragEvent, kind: NodeKind) {
   if (!canAdd() || !e.dataTransfer) {
     e.preventDefault()
     return
@@ -698,13 +674,21 @@ function onPaletteDrag(e: DragEvent, kind: NodeKind, callee?: string) {
 }
 
 function onDropKind(kind: NodeKind, p: { x: number; y: number }) {
-  addNode(kind, p, kind === CALL_KIND ? dragCallee : undefined)
-  dragCallee = undefined
+  addNode(kind, p)
 }
 
-function newSubFromPalette() {
-  if (readonly.value || subFull.value) return
-  openBlueprint(ws.createSub(nextName(Object.values(ws.view).map((b) => b.name), (n) => t('blueprintTree.newName', { n }))))
+// 节点名还是默认的（种类名，或原来调用的那张子蓝图的名字）时，跟着换成新选的子蓝图的名字；用户自己起的名字不动
+function pickCallee(id: string, config: CallConfig) {
+  const node = nodes.value.find((n) => n.id === id)
+  if (!node) return
+  const old = (node.data.config as CallConfig).blueprint
+  const name = node.data.name ?? ''
+  const bases = [t(`blueprintTerms.kind.${CALL_KIND}`), old ? ws.view[old]?.name : undefined].filter((b): b is string => !!b)
+  const isDefault = name === '' || bases.some((b) => name === b || (name.startsWith(`${b} `) && /^\d+$/.test(name.slice(b.length + 1))))
+  const next = config.blueprint ? ws.view[config.blueprint]?.name : undefined
+  if (isDefault && next && config.blueprint !== old) {
+    updateNode(id, { config, name: uniqueName(next, nodes.value.filter((n) => n.id !== id).map((n) => n.data.name)) })
+  } else updateNode(id, { config })
 }
 
 // 快捷条件的勾选项按事件种类不同，放下时还不知道事件：和预填一样，等第一次接上执行线再按那条线的默认勾上。
@@ -1851,63 +1835,6 @@ watch([groupId, userId], () => void load(), { immediate: true })
             </p>
             <div class="bp-palette-groups">
               <section
-                v-if="paletteSubs && (paletteSubs.length || !paletteQuery.trim())"
-                class="bp-palette-group"
-                data-testid="palette-subs"
-              >
-                <h3>{{ t('blueprintEditor.paletteSubs') }}</h3>
-                <template
-                  v-for="g in paletteFolders"
-                  :key="g.key ?? ''"
-                >
-                  <h4
-                    v-if="g.heading"
-                    class="bp-palette-folder"
-                    :data-testid="g.key !== null ? `palette-folder-${g.key}` : 'palette-unfiled'"
-                  >
-                    <AppIcon
-                      v-if="g.key !== null"
-                      name="folder"
-                      :size="11"
-                    />{{ g.key !== null ? g.name : t('blueprintTree.unfiled') }}
-                  </h4>
-                  <button
-                    v-for="b in g.subs"
-                    :key="b.key"
-                    type="button"
-                    class="bp-palette-item cat-action bp-palette-sub"
-                    :draggable="canAdd()"
-                    :disabled="!canAdd()"
-                    :title="nodes.length >= nodeLimit ? paletteTitle(CALL_KIND as NodeKind) : t('blueprintEditor.paletteSubTitle', { name: b.name })"
-                    :aria-label="t('blueprintEditor.paletteSubAdd', { name: b.name })"
-                    :data-testid="`palette-sub-${b.key}`"
-                    @click="addNode(CALL_KIND as NodeKind, undefined, b.key)"
-                    @dragstart="onPaletteDrag($event, CALL_KIND as NodeKind, b.key)"
-                    @dragend="dragCallee = undefined"
-                  >
-                    <AppIcon
-                      :name="ICON.call_blueprint"
-                      :size="13"
-                    />
-                    <span class="bp-palette-name">{{ b.name }}</span>
-                  </button>
-                </template>
-                <button
-                  v-if="!paletteSubs.length"
-                  type="button"
-                  class="bp-palette-new"
-                  :disabled="subFull"
-                  :title="subFull ? t('blueprintTree.full', { n: ws.list?.blueprint_limit ?? 0 }) : undefined"
-                  data-testid="palette-new-sub"
-                  @click="newSubFromPalette"
-                >
-                  <AppIcon
-                    name="plus"
-                    :size="13"
-                  />{{ t('blueprintTree.new') }}
-                </button>
-              </section>
-              <section
                 v-for="g in palette"
                 :key="g.cat"
                 class="bp-palette-group"
@@ -1936,7 +1863,7 @@ watch([groupId, userId], () => void load(), { immediate: true })
                 </button>
               </section>
               <p
-                v-if="!palette.length && !paletteSubs?.length"
+                v-if="!palette.length"
                 class="bp-hint"
               >
                 {{ t('blueprintEditor.paletteNoMatch') }}
@@ -2342,7 +2269,7 @@ watch([groupId, userId], () => void load(), { immediate: true })
                   :issues="selectedIssues"
                   :warnings="selectedWarnings"
                   :readonly="readonly"
-                  @update="(c) => updateNode(selectedNode!.id, { config: c })"
+                  @update="(c) => pickCallee(selectedNode!.id, c)"
                   @update-inputs="(v) => updateNode(selectedNode!.id, { inputs: v })"
                   @open="openBlueprint"
                 />

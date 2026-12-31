@@ -5,7 +5,7 @@ import type { IsValidConnection } from '@xyflow/vue'
 import type { Issue } from './issues'
 import { EMPTY_PORTS, type PortSpec } from './ports'
 
-export type Category = 'trigger' | 'condition' | 'action' | 'data'
+export type Category = 'call' | 'trigger' | 'condition' | 'action' | 'data'
 
 export const ACTION_KINDS = [
   'delete_message',
@@ -27,7 +27,7 @@ export type KnownKind = NodeKind | (typeof ACTION_KINDS)[number]
 export const CATEGORY: Record<KnownKind, Category> = {
   event_source: 'trigger',
   start: 'trigger',
-  call_blueprint: 'action',
+  call_blueprint: 'call',
   decision: 'condition',
   condition: 'condition',
   switch: 'condition',
@@ -82,7 +82,7 @@ export interface CanvasHost {
   conflictCount?: (nodeId: string) => number
   // 刚放下的片段：哪些节点是入口、哪些执行输出空着（出口），接线时看
   placedMark?: (nodeId: string) => { entry: boolean; exits: string[] } | null
-  // 子蓝图节点调用的那张的名字：不给时从工作区读。字符串 = 在，null = 确实不在，undefined = 判断不了（不标「不存在」）
+  // 子蓝图引用调用的那张的名字：不给时从工作区读。字符串 = 在，null = 确实不在，undefined = 判断不了（不标「不存在」）
   calleeName?: (key: string) => string | null | undefined
   // 没接线的执行输出：主蓝图里到此为止，子蓝图里回到主蓝图
   inSub?: () => boolean

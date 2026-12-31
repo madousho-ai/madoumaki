@@ -11,7 +11,7 @@ import type { Scope } from '../expr/complete'
 import { fieldIssues, type Issue } from '../issues'
 import { callInputs } from '../ports'
 import RefInput from '../RefInput.vue'
-import { byRef, plainLimits, scalarText, startEvent, subList, type CallConfig } from '../sub'
+import { byRef, folderGroups, plainLimits, scalarText, startEvent, type CallConfig } from '../sub'
 import { MAIN_KEY, startInputs, useWorkspaceStore, type WorkspaceBlueprint } from '../workspace'
 import FieldIssues from './FieldIssues.vue'
 import type { NodeInputValues } from './NodeInputs.vue'
@@ -34,7 +34,13 @@ const uid = useId()
 
 const callee = computed(() => props.config.blueprint)
 const target = computed(() => (callee.value ? ws.view[callee.value] : undefined))
-const subs = computed(() => subList(ws.view, MAIN_KEY))
+// 子蓝图多了也好找：有文件夹时按文件夹分组，和左边的树同一个顺序
+const groups = computed(() => {
+  const hasFolders = Object.keys(ws.folders).length > 0
+  return folderGroups(ws.view, ws.folders, MAIN_KEY)
+    .filter((g) => g.subs.length && (hasFolders || g.key === null))
+    .map((g) => ({ ...g, heading: hasFolders }))
+})
 const declared = computed(() => new Map((startInputs(target.value?.graph) ?? []).map((i) => [i.id ?? '', i])))
 const ports = computed(() =>
   callInputs(ws.view, { config: props.config, inputs: props.inputs }).map((p) => {
@@ -116,7 +122,7 @@ async function setBypass(on: boolean) {
       <span class="label">{{ t('blueprintEditor.call.blueprint') }}</span>
       <select
         class="rg-input"
-        :value="callee"
+        :value="callee ?? ''"
         :disabled="readonly"
         :aria-invalid="at('config/blueprint').length > 0"
         data-testid="call-blueprint"
@@ -124,18 +130,37 @@ async function setBypass(on: boolean) {
       >
         <option
           v-if="!target"
-          :value="callee"
+          :value="callee ?? ''"
           disabled
         >
           {{ callee ? t('blueprintNode.call.missing', { key: callee }) : t('blueprintNode.call.none') }}
         </option>
-        <option
-          v-for="s in subs"
-          :key="s.key"
-          :value="s.key"
+        <template
+          v-for="g in groups"
+          :key="g.key ?? ''"
         >
-          {{ s.name }}
-        </option>
+          <optgroup
+            v-if="g.heading"
+            :label="g.key !== null ? g.name : t('blueprintTree.unfiled')"
+          >
+            <option
+              v-for="s in g.subs"
+              :key="s.key"
+              :value="s.key"
+            >
+              {{ s.name }}
+            </option>
+          </optgroup>
+          <template v-else>
+            <option
+              v-for="s in g.subs"
+              :key="s.key"
+              :value="s.key"
+            >
+              {{ s.name }}
+            </option>
+          </template>
+        </template>
       </select>
       <span
         v-if="calleeEvent"

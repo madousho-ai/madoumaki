@@ -52,6 +52,15 @@ describe('NodeShell', () => {
     expect(order.indexOf('bp-node-desc')).toBeLessThan(order.indexOf('bp-ports'))
   })
 
+  it.each([
+    ['call_blueprint', 'cat-call'],
+    ['decision', 'cat-condition'],
+    ['kick', 'cat-action'],
+    ['kv_read', 'cat-data'],
+  ])('colours a %s node by its category %s', (kind, cls) => {
+    expect(mountShell({ kind }).classes().filter((c) => c.startsWith('cat-'))).toEqual([cls])
+  })
+
   it('renders no description line when there is none', () => {
     expect(mountShell({}).find('[data-testid="node-description-k1"]').exists()).toBe(false)
     expect(mountShell({ description: '' }).find('.bp-node-desc').exists()).toBe(false)

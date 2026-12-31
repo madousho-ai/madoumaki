@@ -101,7 +101,7 @@ function needs(ws: Ws, blueprint: string, graph: Graph, ids?: Map<string, string
     })
 }
 
-// 子蓝图节点跟着换了键的子蓝图改
+// 子蓝图引用跟着换了键的子蓝图改
 function rekey(graph: Graph, keys: Record<string, string>): Graph {
   const g = clone(graph)
   for (const n of g.nodes ?? []) {

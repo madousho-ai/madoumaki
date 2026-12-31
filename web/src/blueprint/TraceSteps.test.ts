@@ -709,6 +709,7 @@ describe('TraceSteps sub blueprint calls', () => {
     const w = mountNested()
     expect(w.get('[data-testid="step-2-bypassed"]').text()).toBe(t('trace.call.end.bypassed'))
     expect(w.get('[data-testid="step-2"]').classes()).toContain('bypassed')
+    expect(w.get('[data-testid="step-2"]').classes().filter((c) => c.startsWith('cat-'))).toEqual(['cat-call'])
     expect(has(w, 'call-2-toggle')).toBe(false)
     expect(has(w, 'call-2-canvas')).toBe(false)
     expect(has(w, 'frame-2')).toBe(false)
