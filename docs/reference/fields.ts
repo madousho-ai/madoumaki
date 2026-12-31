@@ -25,6 +25,7 @@ export const fieldDesc: Record<string, Record<string, string>> = {
     date: '发送时间，Unix 秒数。',
     link: '这条消息的链接。',
     is_forward: '是不是转发来的。',
+    is_automatic_forward: '是不是关联频道的帖子自动转发进讨论群的那一条。',
     is_edited: '是不是编辑过的消息。',
     has_media: '是否带图片、视频、文件等媒体。',
     links: '正文和按钮里出现的链接。',
@@ -33,6 +34,7 @@ export const fieldDesc: Record<string, Record<string, string>> = {
   member_join: {
     method: '入群方式。',
     invite_link_name: '用的邀请链接的名字；不是通过邀请链接进来的，或链接没有名字时是空字符串。',
+    added_by_admin: '是不是被群主或群管理员拉进来的（按已同步的群管理名单判断）。',
   },
   join_request: {
     bio: '申请人在申请里带的简介。',
@@ -56,9 +58,25 @@ export const decisionFieldDesc: Record<string, string> = {
   confidence: '模型给出的置信度。',
 }
 
+// data.json 的 other_limits：每个键都要在这里，参考页按键取值。
+export const otherLimitDesc: Record<string, string> = {
+  sub_blueprints_default: '每群子蓝图数量的默认上限',
+  sub_blueprints_min: 'Root 能设的子蓝图上限最小值',
+  sub_blueprints_max: 'Root 能设的子蓝图上限最大值',
+  folders: '每群文件夹数量上限',
+  workspace_bytes: '一次检查或提交的请求体最大字节数',
+  check_rate: '每人每群在检查频率窗口内最多检查几次',
+  check_rate_window: '检查频率窗口（秒）',
+  traces_per_blueprint: '每张蓝图最多留几条临时执行日志',
+  trace_ttl: '临时执行日志过期时间（秒）',
+  commit_keep: '被取代的提交至少保留多久（秒）',
+}
+
 export const limitDesc: Record<string, [string, string]> = {
-  nodes: ['一张蓝图最多几个节点', '个'],
-  name: ['节点名称、问题 ID、选项名最长', '个字符'],
+  nodes: ['一张蓝图（主蓝图或子蓝图）最多几个节点', '个'],
+  switch_branches: ['一个分流节点最多几个分支（不算「否则」）', '个'],
+  folder_name: ['文件夹名最长', '个字符'],
+  name: ['蓝图名称、节点名称、问题 ID、选项名最长', '个字符'],
   description: ['蓝图简介最长', '个字符'],
   node_description: ['节点简介最长', '个字符'],
   ref: ['蓝图引用名最长', '个字符'],

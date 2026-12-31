@@ -114,6 +114,9 @@ func (s *Store) ClearTraces(ctx context.Context, blueprintID int64) error {
 	return s.dropTraces(ctx, blueprintID)
 }
 
+// dropTraces deletes the bodies along with the index. That is only safe because every temporary
+// execution log stores its own body, a sub blueprint's under {task}-{blueprint ID} too: with one body
+// shared across the blueprints of an execution, clearing one blueprint's log would empty the others'.
 func (s *Store) dropTraces(ctx context.Context, blueprintID int64, extra ...string) error {
 	set := BlueprintTracesKey(blueprintID)
 	ids, err := s.c.ZRange(ctx, set, 0, -1).Result()

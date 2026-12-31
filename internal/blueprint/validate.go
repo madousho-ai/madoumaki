@@ -56,6 +56,7 @@ const (
 	CodeGroupKVDisabled      = "group_kv_disabled"
 	CodeKVKeyFreeText        = "kv_key_free_text"
 	CodeMaybeNil             = "maybe_nil"
+	CodeDecisionUnfiltered   = "decision_unfiltered"
 	maxPosition              = 1e6
 	reservedOption           = "uncertain"
 )
@@ -915,6 +916,39 @@ func (c *graphCheck) configWarnings() {
 	}
 	c.labelsUnrecorded()
 	c.kvWarnings()
+	c.decisionUnfiltered()
+}
+
+// decisionUnfiltered: every admin and bot message and every edit enters the
+// main blueprint, so a decision node an event source reaches without a
+// condition, quick condition or switch on the way spends an LLM call on each
+// of them. Only lines inside this blueprint are followed, not into callees.
+func (c *graphCheck) decisionUnfiltered() {
+	seen := make([]bool, len(c.g.Nodes))
+	var queue []int
+	for i, n := range c.g.Nodes {
+		if n.Kind == nodes.KindEventSource && c.events[i] != "" {
+			seen[i] = true
+			queue = append(queue, i)
+		}
+	}
+	for len(queue) > 0 {
+		u := queue[0]
+		queue = queue[1:]
+		for _, w := range c.adj[u] {
+			if seen[w] {
+				continue
+			}
+			seen[w] = true
+			switch c.g.Nodes[w].Kind {
+			case nodes.KindDecision:
+				c.warn(nodeLoc(c.g.Nodes[w].ID), CodeDecisionUnfiltered)
+			case nodes.KindCondition, nodes.KindQuickCondition, nodes.KindSwitch:
+			default:
+				queue = append(queue, w)
+			}
+		}
+	}
 }
 
 func (c *graphCheck) labelsUnrecorded() {

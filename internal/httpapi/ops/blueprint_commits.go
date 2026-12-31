@@ -205,7 +205,7 @@ func RegisterBlueprintCommits(api huma.API, svc *blueprint.Service) {
 		OperationID: "commitBlueprints", Method: http.MethodPost, Path: base,
 		Summary: "Commit a workspace", Tags: []string{"blueprints"}, DefaultStatus: http.StatusCreated,
 		Errors:       append(slices.Clone(errs), http.StatusConflict, http.StatusGone, http.StatusRequestEntityTooLarge),
-		MaxBodyBytes: workspaceMaxBody,
+		MaxBodyBytes: blueprint.WorkspaceMaxBody,
 	}, authz.ActionGroupBlueprintsManage)
 	huma.Register(api, commit,
 		func(ctx context.Context, in *CommitBlueprintsInput) (*BlueprintCommitResultOutput, error) {

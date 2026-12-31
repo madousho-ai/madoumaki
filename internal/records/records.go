@@ -569,15 +569,20 @@ type Service struct {
 	o Options
 }
 
+const (
+	DefaultTraceTTL = 24 * time.Hour
+	DefaultTraceCap = 50
+)
+
 func New(o Options) *Service {
 	if o.Clock == nil {
 		o.Clock = time.Now
 	}
 	if o.TraceTTL == 0 {
-		o.TraceTTL = 24 * time.Hour
+		o.TraceTTL = DefaultTraceTTL
 	}
 	if o.TraceCap == 0 {
-		o.TraceCap = 50
+		o.TraceCap = DefaultTraceCap
 	}
 	if o.Log == nil {
 		o.Log = slog.Default()

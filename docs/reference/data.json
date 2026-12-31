@@ -1260,6 +1260,18 @@
     "switch_branches": 20,
     "template": 2000
   },
+  "other_limits": {
+    "check_rate": 10,
+    "check_rate_window": 5,
+    "commit_keep": 604800,
+    "folders": 20,
+    "sub_blueprints_default": 10,
+    "sub_blueprints_max": 1000,
+    "sub_blueprints_min": 1,
+    "trace_ttl": 86400,
+    "traces_per_blueprint": 50,
+    "workspace_bytes": 8388608
+  },
   "service_kinds": [
     "join",
     "leave",

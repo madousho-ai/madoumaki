@@ -89,7 +89,7 @@ describe('RecordSinkInspector', () => {
       { grants: DENIED, warnings: [{ code: 'grant_off', path: 'config/image_storage', param: 'image_storage' }] },
     )
     expect(w.get('[data-testid="record-storage-stored"]').attributes('aria-checked')).toBe('true')
-    expect(w.get('[data-testid="record-not-granted"]').text()).toContain('switched to metadata only on save')
+    expect(w.get('[data-testid="record-not-granted"]').text()).toContain('switched to metadata only on commit')
     await w.get('[data-testid="record-storage-metadata"]').trigger('click')
     expect(w.emitted('update')!.at(-1)).toEqual([{ image_storage: 'metadata' }])
   })
@@ -114,7 +114,7 @@ describe('RecordSinkInspector', () => {
     )
     expect(w.get('[data-testid="record-grant"]').text()).toBe('需要 Root 允许')
     expect(w.get('[data-testid="record-inactive"]').text()).toBe('消息源没打开图片，不会存')
-    expect(w.get('[data-testid="record-not-granted"]').text()).toContain('保存时会改成只存元数据')
+    expect(w.get('[data-testid="record-not-granted"]').text()).toContain('提交时会改成只存元数据')
   })
 })
 

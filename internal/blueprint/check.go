@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"time"
 
 	"github.com/madousho-ai/madoumaki/internal/nodes"
 	"github.com/madousho-ai/madoumaki/internal/store"
@@ -74,6 +75,16 @@ func (s *Service) ValidateRun(ctx context.Context, groupID int64, set Set) (Set,
 	}
 	return set, res, nil
 }
+
+// WorkspaceMaxBody is set explicitly because huma's 1 MiB default is reached
+// by a dozen changed blueprints with large decision nodes (research R14).
+const WorkspaceMaxBody = 8 << 20
+
+// research R13: the editor sends one check at a time, so only a misbehaving client reaches this.
+const (
+	CheckRateLimit  = 10
+	CheckRateWindow = 5 * time.Second
+)
 
 // checkSize bounds the work one check or commit may ask for (research R14), before anything is resolved:
 // the byte limit alone would let a group with a high sub blueprint limit send hundreds of blueprints.

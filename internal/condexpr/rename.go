@@ -2,6 +2,9 @@ package condexpr
 
 import "fmt"
 
+// RenameRef has a TypeScript twin in web/src/blueprint/expr/rename.ts. Both run the cases in
+// testdata/rename_cases.json, so add a case there rather than to either side's own tests: a rename the
+// two disagree on shows up as a merge result that differs from what the editor showed.
 func RenameRef(src, from, to string, template bool) (string, error) {
 	if !template {
 		out, iss := renameExpr(src, from, to)

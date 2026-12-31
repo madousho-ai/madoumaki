@@ -1874,3 +1874,130 @@ func TestValidateSetGivesDupNameToAnUnchangedSubBlueprint(t *testing.T) {
 		"kb":   {{sevError, "name", "dup_name"}, uncalledW},
 	})
 }
+
+// decision is a decision node with one yes/no question on a line of event, its LLM upstream a platform one
+// and its material the event (evt.message, evt.member_join, evt.join_request).
+func decision(id, event string) GraphNode {
+	cfg, err := json.Marshal(map[string]any{
+		"llm_upstream": map[string]any{"kind": nodes.UpstreamPlatform, "id": 7},
+		"model":        map[string]any{"preset_id": 8},
+		"questions":    []any{map[string]any{"name": "q", "type": "yes_no", "instructions": "广告?", "options": []any{}}},
+		"blocks":       nodes.DefaultBlocks(event),
+	})
+	if err != nil {
+		panic(err)
+	}
+	return GraphNode{ID: id, Kind: nodes.KindDecision, Name: id, Ref: id, Config: cfg,
+		Inputs: map[string]nodes.Input{"material": {Ref: "evt." + event}}}
+}
+
+func unfilteredW(id string) issue { return issue{sevWarning, "nodes/" + id, "decision_unfiltered"} }
+
+// T154 (plan「风险」1): every admin and bot message and every edit enters the main blueprint, so a decision
+// an event source reaches with no condition, quick condition or switch on the way is a warning at the
+// decision. The search stops at the first decision of a path and does not go into called sub blueprints.
+func TestValidateSetWarnsAboutADecisionNoJudgmentStandsBefore(t *testing.T) {
+	sub := subGraphOf("message", "[]", []GraphNode{labels("x1")}, edge("st", "out", "x1"))
+	cases := []struct {
+		name  string
+		nodes []GraphNode
+		edges []Edge
+		want  []issue
+	}{
+		{"straight from the message source",
+			[]GraphNode{decision("d1", "message")},
+			[]Edge{edge("message", "out", "d1")},
+			[]issue{unfilteredW("d1")}},
+		{"after labels, a KV write and a call",
+			[]GraphNode{labels("l1"), kvNode("k1", "hits"), callNode("call1", subKey, nil), decision("d1", "message")},
+			[]Edge{edge("message", "out", "l1"), edge("l1", "out", "k1"), edge("k1", "out", "call1"), edge("call1", "out", "d1")},
+			[]issue{unfilteredW("d1")}},
+		{"forked by a call to two decisions",
+			[]GraphNode{callNode("call1", subKey, nil), decision("d1", "message"), decision("d2", "message")},
+			[]Edge{edge("message", "out", "call1"), edge("call1", "out", "d1"), edge("call1", "failed", "d2")},
+			[]issue{unfilteredW("d1"), unfilteredW("d2")}},
+		{"one path judged, the other not",
+			[]GraphNode{callNode("call1", subKey, nil), condNode("c1", `evt.message.text == "a"`), decision("d1", "message")},
+			[]Edge{edge("message", "out", "call1"), edge("call1", "out", "c1"), edge("c1", "yes", "d1"), edge("call1", "failed", "d1")},
+			[]issue{unfilteredW("d1")}},
+		{"after a condition on both outputs",
+			[]GraphNode{condNode("c1", `evt.message.text == "a"`), decision("d1", "message"), decision("d2", "message")},
+			[]Edge{edge("message", "out", "c1"), edge("c1", "yes", "d1"), edge("c1", "no", "d2")},
+			[]issue{}},
+		{"after a quick condition",
+			[]GraphNode{quickNode("q1", allQuick), decision("d1", "message"), decision("d2", "message")},
+			[]Edge{edge("message", "out", "q1"), edge("q1", "yes", "d1"), edge("q1", "no", "d2")},
+			[]issue{}},
+		{"after a switch, on a branch and on else",
+			[]GraphNode{switchNode("sw1", "b1"), decision("d1", "message"), decision("d2", "message")},
+			[]Edge{edge("message", "out", "sw1"), edge("sw1", "b1", "d1"), edge("sw1", "else", "d2")},
+			[]issue{}},
+		{"judged then other nodes",
+			[]GraphNode{quickNode("q1", allQuick), labels("l1"), callNode("call1", subKey, nil), decision("d1", "message")},
+			[]Edge{edge("message", "out", "q1"), edge("q1", "yes", "l1"), edge("l1", "out", "call1"), edge("call1", "out", "d1")},
+			[]issue{}},
+		{"no event source reaches it",
+			[]GraphNode{decision("d1", "message")},
+			[]Edge{},
+			[]issue{}},
+		{"a decision after a decision",
+			[]GraphNode{decision("d1", "message"), decision("d2", "message")},
+			[]Edge{edge("message", "out", "d1"), edge("d1", "out", "d2")},
+			[]issue{unfilteredW("d1")}},
+		{"on the member join and join request lines",
+			[]GraphNode{decision("d1", "member_join"), decision("d2", "join_request")},
+			[]Edge{edge("member_join", "out", "d1"), edge("join_request", "out", "d2")},
+			[]issue{unfilteredW("d1"), unfilteredW("d2")}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			res := validateSet(withSub(mainSet(mainGraph(c.nodes, c.edges...)), subKey, sub))
+			assertIssues(t, "main errors", errorsOf(res, "main"), []issue{})
+			assertIssues(t, "decision_unfiltered", issuesWithCode(res, "main", "decision_unfiltered"), c.want)
+		})
+	}
+}
+
+// Two event sources reaching one decision give one warning; the lines meeting is the error it always is.
+func TestValidateSetWarnsOnceAboutADecisionTwoEventSourcesReach(t *testing.T) {
+	g := mainGraph([]GraphNode{decision("d1", "message")}, edge("message", "out", "d1"), edge("member_join", "out", "d1"))
+	res := validateSet(mainSet(g))
+	assertIssues(t, "decision_unfiltered", issuesWithCode(res, "main", "decision_unfiltered"), []issue{unfilteredW("d1")})
+	assertIssues(t, "event_mixed", issuesWithCode(res, "main", "event_mixed"), []issue{{sevError, "edges/member_join/out", "event_mixed"}})
+}
+
+// A sub blueprint has no event source: a decision right after its start node is not warned about, and
+// neither is the call of it straight from the message source, since the search does not enter callees.
+func TestValidateSetDoesNotWarnAboutADecisionInASubBlueprint(t *testing.T) {
+	sub := subGraphOf("message", "[]", []GraphNode{decision("d1", "message")}, edge("st", "out", "d1"))
+	res := validateSet(callSet("message", nil, sub))
+	assertChecked(t, res, map[string][]issue{"main": {}, subKey: {}})
+}
+
+// The warning does not stop a commit: it is the blueprint's only issue and the check has no error.
+func TestValidateSetDecisionUnfilteredIsOnlyAWarning(t *testing.T) {
+	res := validateSet(mainSet(mainGraph([]GraphNode{decision("d1", "message"), record("r1")}, edge("message", "out", "d1"), edge("d1", "out", "r1"))))
+	assertChecked(t, res, map[string][]issue{"main": {unfilteredW("d1")}})
+	if res.HasErrors() {
+		t.Fatalf("HasErrors() = true, want false")
+	}
+}
+
+// kvNode is a KV write node incrementing key, with ref kvdb1.
+func kvNode(id, key string) GraphNode {
+	cfg, err := json.Marshal(map[string]any{"op": "incr", "key": key, "max_wait": nodes.KVMaxWaitMin})
+	if err != nil {
+		panic(err)
+	}
+	return GraphNode{ID: id, Kind: nodes.KindKVWrite, Name: id, Ref: "kvdb1", Config: cfg}
+}
+
+// An event source outside the three fixed IDs is not an entry (entry_dup): no event comes through it,
+// so the decision after it is unreachable, not unfiltered.
+func TestValidateSetDoesNotWarnAboutADecisionAfterAStrayEventSource(t *testing.T) {
+	g := mainGraph([]GraphNode{source("spam"), decision("d1", "message")}, edge("spam", "out", "d1"))
+	res := validateSet(mainSet(g))
+	assertIssues(t, "decision_unfiltered", issuesWithCode(res, "main", "decision_unfiltered"), []issue{})
+	assertIssues(t, "entry_dup", issuesWithCode(res, "main", "entry_dup"), []issue{{sevError, "nodes/spam", "entry_dup"}})
+	assertIssues(t, "unreachable", issuesWithCode(res, "main", "unreachable"), []issue{{sevWarning, "nodes/d1", "unreachable"}})
+}

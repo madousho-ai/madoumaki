@@ -17,10 +17,6 @@ import (
 	"github.com/madousho-ai/madoumaki/internal/records"
 )
 
-// workspaceMaxBody is set explicitly because huma's 1 MiB default is reached
-// by a dozen changed blueprints with large decision nodes (research R14).
-const workspaceMaxBody = 8 << 20
-
 type BlueprintCommitRef struct {
 	ID          int64     `json:"id"`
 	CommittedBy RootRef   `json:"committed_by"`
@@ -601,12 +597,7 @@ type RateLimiter interface {
 	AllowKey(ctx context.Context, key string, limit int, window time.Duration) (bool, time.Duration, error)
 }
 
-// research R13: the editor sends one check at a time, so only a misbehaving client reaches this.
-const (
-	checkRateLimit  = 10
-	checkRateWindow = 5 * time.Second
-	reasonRateLimit = "rate_limited"
-)
+const reasonRateLimit = "rate_limited"
 
 func RegisterBlueprints(api huma.API, svc *blueprint.Service, recs *records.Service, limiter RateLimiter) {
 	errs := []int{http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity, http.StatusServiceUnavailable}
@@ -685,13 +676,13 @@ func RegisterBlueprints(api huma.API, svc *blueprint.Service, recs *records.Serv
 
 	check := op("checkBlueprintSet", http.MethodPost, "/api/groups/{group_id}/blueprint-check", "Check a workspace without committing it", 0, authz.ActionGroupBlueprintsManage)
 	check.Errors = append(slices.Clone(check.Errors), http.StatusGone, http.StatusRequestEntityTooLarge, http.StatusTooManyRequests)
-	check.MaxBodyBytes = workspaceMaxBody
+	check.MaxBodyBytes = blueprint.WorkspaceMaxBody
 	huma.Register(api, check,
 		func(ctx context.Context, in *CheckBlueprintSetInput) (*BlueprintCheckOutput, error) {
 			gid := grantedGroupID(ctx, in.GroupID)
 			if limiter != nil {
 				// A Valkey error lets the check through: checking costs nothing, and refusing would stop editing.
-				ok, retry, err := limiter.AllowKey(ctx, kv.CheckRateKey(gid, callerID(ctx)), checkRateLimit, checkRateWindow)
+				ok, retry, err := limiter.AllowKey(ctx, kv.CheckRateKey(gid, callerID(ctx)), blueprint.CheckRateLimit, blueprint.CheckRateWindow)
 				if err == nil && !ok {
 					return nil, tooMany("too many checks", retry, http.Header{"X-Madoumaki-Reason": {reasonRateLimit}})
 				}

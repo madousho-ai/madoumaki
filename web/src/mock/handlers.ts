@@ -283,7 +283,31 @@ function checkGraph(graph: Graph, main: boolean, set: Resolved): BlueprintIssues
       else if (p.type && p.type !== v.type && !(typeGroups[p.type] ?? []).includes(v.type)) errors.push({ location: at, code: 'ref_type', param: path })
     }
   }
+  if (main) warnings.push(...unfiltered(nodes, graph.edges ?? []))
   return { errors, warnings, node_events: events, scope: graphScope(graph, protocolOf) }
+}
+
+const FILTERS = new Set(['condition', 'quick_condition', 'switch'])
+
+// 每条执行线只报路上第一个决策节点；调用节点不跟进子蓝图，接着走主蓝图里它后面的线
+function unfiltered(nodes: GraphNode[], edges: NonNullable<Graph['edges']>): BlueprintProblem[] {
+  const kind = new Map(nodes.map((n) => [n.id ?? '', n.kind]))
+  const queue = nodes.filter((n) => n.kind === 'event_source').map((n) => n.id ?? '')
+  const seen = new Set<string>()
+  const out: BlueprintProblem[] = []
+  while (queue.length) {
+    const at = queue.shift() ?? ''
+    if (seen.has(at)) continue
+    seen.add(at)
+    const k = kind.get(at)
+    if (k === 'decision') {
+      out.push({ location: `nodes/${at}`, code: 'decision_unfiltered' })
+      continue
+    }
+    if (k && FILTERS.has(k)) continue
+    for (const e of edges) if (e.from === at) queue.push(e.to)
+  }
+  return out
 }
 
 function calledKeys(set: Resolved): Set<string> {

@@ -2,12 +2,15 @@ package blueprint
 
 import (
 	"sort"
+	"time"
 
 	"github.com/madousho-ai/madoumaki/internal/condexpr"
 	"github.com/madousho-ai/madoumaki/internal/groupkv"
 	"github.com/madousho-ai/madoumaki/internal/groups"
 	"github.com/madousho-ai/madoumaki/internal/llmclient"
 	"github.com/madousho-ai/madoumaki/internal/nodes"
+	"github.com/madousho-ai/madoumaki/internal/records"
+	"github.com/madousho-ai/madoumaki/internal/store"
 )
 
 type RefPort struct {
@@ -81,17 +84,20 @@ type RefDecisionAnswer struct {
 }
 
 type Reference struct {
-	NodeKinds     []RefNodeKind       `json:"node_kinds"`
-	Events        []RefEvent          `json:"events"`
-	Types         []RefType           `json:"types"`
-	TypeGroups    map[string][]string `json:"type_groups"`
-	Run           RefRun              `json:"run"`
-	Expr          RefExpr             `json:"expr"`
-	KVOps         []RefKVOp           `json:"kv_ops"`
-	Decision      []RefDecisionAnswer `json:"decision"`
-	Limits        map[string]int      `json:"limits"`
-	ServiceKinds  []string            `json:"service_kinds"`
-	ReservedRoots []string            `json:"reserved_roots"`
+	NodeKinds  []RefNodeKind       `json:"node_kinds"`
+	Events     []RefEvent          `json:"events"`
+	Types      []RefType           `json:"types"`
+	TypeGroups map[string][]string `json:"type_groups"`
+	Run        RefRun              `json:"run"`
+	Expr       RefExpr             `json:"expr"`
+	KVOps      []RefKVOp           `json:"kv_ops"`
+	Decision   []RefDecisionAnswer `json:"decision"`
+	Limits     map[string]int      `json:"limits"`
+	// OtherLimits are the limits outside the node and field table: counts per group, rates and how long
+	// things are kept (durations in seconds).
+	OtherLimits   map[string]int `json:"other_limits"`
+	ServiceKinds  []string       `json:"service_kinds"`
+	ReservedRoots []string       `json:"reserved_roots"`
 	// IDLists: node kind → config list → the item field it is merged by.
 	IDLists map[string]map[string]string `json:"id_lists"`
 }
@@ -164,6 +170,13 @@ func BuildReference() Reference {
 		"expr": l.Expr, "mute_seconds": l.MuteSeconds, "template": l.Template, "delete_after": l.DeleteAfter,
 		"mentions": l.Mentions, "dm_recipients": l.DMRecipients, "node_description": l.NodeDescription,
 		"kv_max_wait_min": l.KVMaxWaitMin, "kv_max_wait_max": l.KVMaxWaitMax, "switch_branches": l.SwitchBranches, "folder_name": l.FolderName,
+	}
+	out.OtherLimits = map[string]int{
+		"sub_blueprints_default": store.DefaultBlueprintGroupLimit, "sub_blueprints_min": minGroupLimit, "sub_blueprints_max": maxGroupLimit,
+		"folders": MaxFolders, "workspace_bytes": WorkspaceMaxBody,
+		"check_rate": CheckRateLimit, "check_rate_window": int(CheckRateWindow / time.Second),
+		"traces_per_blueprint": records.DefaultTraceCap, "trace_ttl": int(records.DefaultTraceTTL / time.Second),
+		"commit_keep": int(GCKeep / time.Second),
 	}
 	return out
 }

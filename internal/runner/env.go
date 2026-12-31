@@ -47,7 +47,7 @@ type execState struct {
 	session    *enrich.Session
 	grants     grants.Set
 	overlay    *groupkv.Overlay
-	// Main blueprint node ID → the sub blueprint it called when the bypass was set (T078 loads these).
+	// Main blueprint node ID → the sub blueprint it called when the bypass was set.
 	bypasses map[string]int64
 	loadSub  subLoader
 	subs     map[string]*subGraph

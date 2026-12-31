@@ -127,7 +127,13 @@ describe('mock check of macro nodes', () => {
   const branches = (bs: { id: string; expr: string }[]) => ({ branches: bs.map((b) => ({ ...b, name: '' })) })
 
   it('passes the committed demo graph with no errors and no maybe_nil', async () => {
-    expect(await check((n) => n)).toEqual({ errors: [], warnings: [] })
+    // 入群申请的消息源直接接着决策节点 d2：这条提示正是要演示的
+    expect(await check((n) => n)).toEqual({ errors: [], warnings: [{ location: 'nodes/d2', code: 'decision_unfiltered' }] })
+  })
+
+  it('warns decision_unfiltered only on the first decision reached without a filter', async () => {
+    const { warnings } = await check((n) => n.map((x) => (x.id === QUICK_NODE_ID ? ({ ...x, kind: 'add_labels', config: { labels: [] } }) : x)))
+    expect(warnings.filter((w) => w.code === 'decision_unfiltered')).toEqual([{ location: 'nodes/d2', code: 'decision_unfiltered' }])
   })
 
   it('reports a ticked item that does not belong to the line', async () => {
@@ -156,7 +162,7 @@ describe('mock check of macro nodes', () => {
 
   it('warns maybe_nil on evt.sender once the quick condition no longer checks not_admin', async () => {
     const { warnings } = await check((n) => config(n, QUICK_NODE_ID, { not_bot: true }))
-    expect(warnings).toEqual([{ location: 'nodes/a6/inputs/participant', code: 'maybe_nil' }])
+    expect(warnings).toEqual([{ location: 'nodes/a6/inputs/participant', code: 'maybe_nil' }, { location: 'nodes/d2', code: 'decision_unfiltered' }])
   })
 })
 

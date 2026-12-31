@@ -388,8 +388,10 @@ func TestTypicalGraphsPassValidateSet(t *testing.T) {
 			On(JoinRequest, Decision(up, YesNo("q", "q")), Decline(), Record()),
 		), `{"a1":"message","a2":"message","a3":"member_join","a4":"join_request","c1":"message","d1":"message","d2":"member_join","d3":"join_request","join_request":"join_request","member_join":"member_join","message":"message","r1":"message","r2":"member_join","r3":"join_request"}`,
 			// research R6: evt.sender is nil for an anonymous admin, and no quick condition with not_admin
-			// stands before the mute and kick of the message line.
-			`[{"Location":"nodes/a1/inputs/participant","Code":"maybe_nil"},{"Location":"nodes/a2/inputs/participant","Code":"maybe_nil"}]`},
+			// stands before the mute and kick of the message line. Each line reaches its decision straight
+			// from the event source, with no judgment before it (T154).
+			`[{"Location":"nodes/a1/inputs/participant","Code":"maybe_nil"},{"Location":"nodes/a2/inputs/participant","Code":"maybe_nil"},` +
+				`{"Location":"nodes/d1","Code":"decision_unfiltered"},{"Location":"nodes/d2","Code":"decision_unfiltered"},{"Location":"nodes/d3","Code":"decision_unfiltered"}]`},
 		{"send and dm with overridden inputs", Chain(Message,
 			SendMessage("{{ evt.sender.name }}", 0).Input("@mention", "evt.sender").Input("@reply", "evt.message"),
 			DMAdmins("owner", "看看").Input("@about", "evt.message"),

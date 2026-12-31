@@ -343,7 +343,7 @@ const (
 )
 
 // prefill is what the editor fills into a newly placed node (contracts/graph.md §3.2); a row without
-// an event applies on every event. Once the prefill table moves into nodes (T057), read it from there.
+// an event applies on every event.
 var prefill = map[string]map[string]map[string]string{
 	nodes.KindDecision: {
 		Message:     {nodes.PortMaterial: evtMessage},
@@ -940,8 +940,6 @@ func BlueprintID(t testing.TB, env Env, groupID int64, key string) int64 {
 	return id
 }
 
-// bypasser is blueprint.Service once it can turn bypass on and off (T078); asserted at run time so
-// bp builds before that.
 type bypasser interface {
 	SetBypass(ctx context.Context, groupID int64, nodeID string, on bool, by int64) error
 }
