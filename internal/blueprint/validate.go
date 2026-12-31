@@ -509,16 +509,21 @@ func (c *graphCheck) bind() {
 		if !ok {
 			continue
 		}
-		scope := nodes.ExprScope(pctx)
-		for k, v := range c.vars {
-			if _, fixed := scope[k]; !fixed {
-				scope[k] = v
-			}
-		}
+		scope := c.scope(i)
 		for _, rt := range rc.RefTexts() {
 			c.checkRefText(nodeLoc(n.ID)+"/config/"+rt.Field, rt, scope)
 		}
 	}
+}
+
+func (c *graphCheck) scope(i int) condexpr.Scope {
+	scope := nodes.ExprScope(c.parseContext(i))
+	for k, v := range c.vars {
+		if _, fixed := scope[k]; !fixed {
+			scope[k] = v
+		}
+	}
+	return scope
 }
 
 func (c *graphCheck) checkRefText(loc string, rt nodes.RefText, scope condexpr.Scope) {
@@ -612,7 +617,7 @@ func (c *graphCheck) kvWarnings() {
 		if c.opts.KVDisabled {
 			c.warn(loc, CodeGroupKVDisabled)
 		}
-		kinds, _ := condexpr.TemplateKinds(kc.Key, c.vars)
+		kinds, _ := condexpr.TemplateKinds(kc.Key, c.scope(i))
 		for _, k := range kinds {
 			if k != condexpr.KindNumber && k != condexpr.KindBool {
 				c.warn(loc, CodeKVKeyFreeText)

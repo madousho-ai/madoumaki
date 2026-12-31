@@ -415,3 +415,51 @@ func TestValidateSetGroupsIssuesByBlueprintKey(t *testing.T) {
 	assertIssues(t, "k3f9a2 ref_reserved", issuesWithCode(res, "k3f9a2", "ref_reserved"), []issue{})
 	assertIssues(t, "k3f9a2 folder_missing", issuesWithCode(res, "k3f9a2", "folder_missing"), []issue{{sevError, "folder", "folder_missing"}})
 }
+
+// kvOn is a main blueprint whose event source of event runs one KV write node
+// k1 (ref kvdb1) incrementing key.
+func kvOn(event, key string) Set {
+	cfg, err := json.Marshal(map[string]any{"op": "incr", "key": key, "max_wait": nodes.KVMaxWaitMin})
+	if err != nil {
+		panic(err)
+	}
+	kv := GraphNode{ID: "k1", Kind: nodes.KindKVWrite, Name: "计数", Ref: "kvdb1", Config: cfg}
+	return mainSet(mainGraph([]GraphNode{kv}, edge(event, "out", "k1")))
+}
+
+func TestValidateSetKVKeyFreeTextFollowsTheEventOfTheLine(t *testing.T) {
+	cases := []struct {
+		name  string
+		event string
+		key   string
+		want  []issue
+	}{
+		{"message: a number field of evt is not free text", "message", "warn:{{ evt.sender.id }}", []issue{}},
+		{"message: a text field of evt is free text", "message", "warn:{{ evt.message.text }}",
+			[]issue{{sevWarning, "nodes/k1/config/key", "kv_key_free_text"}}},
+		{"member_join: evt.member.id is a number", "member_join", "warn:{{ evt.member.id }}", []issue{}},
+		{"join_request: evt.applicant.id is a number", "join_request", "warn:{{ evt.applicant.id }}", []issue{}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			res := validateSet(kvOn(c.event, c.key))
+
+			assertIssues(t, "main issues", issuesOf(res, "main"), c.want)
+		})
+	}
+}
+
+// The same key that is a number on a member_join line is not known to be one
+// on a join_request line, whose evt has no member. The unknown field itself is
+// reported by the reference and expression checks; only the KV warning is
+// asserted here.
+func TestValidateSetKVKeyFreeTextUsesTheEvtShapeOfTheLine(t *testing.T) {
+	const key = "warn:{{ evt.member.id }}"
+
+	onJoin := validateSet(kvOn("member_join", key))
+	onRequest := validateSet(kvOn("join_request", key))
+
+	assertIssues(t, "member_join kv_key_free_text", issuesWithCode(onJoin, "main", "kv_key_free_text"), []issue{})
+	assertIssues(t, "join_request kv_key_free_text", issuesWithCode(onRequest, "main", "kv_key_free_text"),
+		[]issue{{sevWarning, "nodes/k1/config/key", "kv_key_free_text"}})
+}
