@@ -6,25 +6,19 @@ import (
 
 	"github.com/madousho-ai/madoumaki/internal/llmupstreams"
 	"github.com/madousho-ai/madoumaki/internal/nodes"
-	"github.com/madousho-ai/madoumaki/internal/store"
 )
 
+// GroupLLMUpstreamUsers lists the decision nodes of the head commit that use
+// the group LLM upstream.
 func (s *Service) GroupLLMUpstreamUsers(ctx context.Context, groupID, groupLLMUpstreamID int64) ([]llmupstreams.NodeRef, error) {
-	bs, err := store.ListBlueprints(ctx, s.o.DB, groupID)
-	if err != nil {
+	lc, err := s.head(ctx, s.o.DB, groupID)
+	if err != nil || lc == nil {
 		return nil, err
 	}
 	var out []llmupstreams.NodeRef
-	for _, b := range bs {
-		v, err := store.GetVersion(ctx, s.o.DB, groupID, b.ID, b.CurrentVersion)
-		if err != nil {
-			return nil, err
-		}
-		g, err := DecodeGraph(v.Graph)
-		if err != nil {
-			return nil, err
-		}
-		for _, n := range g.Nodes {
+	for _, k := range lc.set.Keys() {
+		b := lc.set.Blueprints[k]
+		for _, n := range b.Graph.Nodes {
 			if n.Kind != nodes.KindDecision {
 				continue
 			}
@@ -38,7 +32,7 @@ func (s *Service) GroupLLMUpstreamUsers(ctx context.Context, groupID, groupLLMUp
 				continue
 			}
 			if c.LLMUpstream.Kind == nodes.UpstreamGroup && c.LLMUpstream.ID == groupLLMUpstreamID {
-				out = append(out, llmupstreams.NodeRef{BlueprintID: b.ID, BlueprintName: b.Name, NodeID: n.ID, NodeName: n.Name})
+				out = append(out, llmupstreams.NodeRef{BlueprintID: lc.ids[k], BlueprintName: b.Name, NodeID: n.ID, NodeName: n.Name})
 			}
 		}
 	}

@@ -2,6 +2,7 @@ package blueprint
 
 import (
 	"encoding/json"
+	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -9,7 +10,7 @@ import (
 	"github.com/madousho-ai/madoumaki/internal/nodes"
 )
 
-const GraphSchemaVersion = 3
+const GraphSchemaVersion = 4
 
 type Graph struct {
 	Schema int         `json:"schema"`
@@ -17,50 +18,87 @@ type Graph struct {
 	Edges  []Edge      `json:"edges"`
 }
 
-type Position struct {
-	X float64 `json:"x"`
-	Y float64 `json:"y"`
-}
-
 type GraphNode struct {
-	ID          string          `json:"id"`
-	Kind        string          `json:"kind"`
-	Ref         string          `json:"ref"`
-	Name        string          `json:"name"`
-	Description string          `json:"description,omitempty"`
-	Position    Position        `json:"position"`
-	Config      json.RawMessage `json:"config"`
+	ID          string                 `json:"id"`
+	Kind        string                 `json:"kind"`
+	Name        string                 `json:"name,omitempty"`
+	Description string                 `json:"description,omitempty"`
+	Ref         string                 `json:"ref"`
+	Pos         [2]float64             `json:"pos"`
+	Config      json.RawMessage        `json:"config,omitempty"`
+	Inputs      map[string]nodes.Input `json:"inputs,omitempty"`
 }
 
-type PortRef struct {
-	Node string `json:"node"`
-	Port string `json:"port"`
-}
-
+// Edge is an execution edge; (From, Port) is its identity, since one
+// execution output carries at most one edge.
 type Edge struct {
-	ID   string  `json:"id"`
-	From PortRef `json:"from"`
-	To   PortRef `json:"to"`
+	From string `json:"from"`
+	Port string `json:"port"`
+	To   string `json:"to"`
 }
 
-var nodeSchemaNames = map[string]string{
-	nodes.KindEventSource:   "EventSourceNode",
-	nodes.KindDecision:      "DecisionNode",
-	nodes.KindCondition:     "ConditionNode",
-	nodes.KindRecordSink:    "RecordSinkNode",
-	nodes.KindAddLabels:     "AddLabelsNode",
-	nodes.KindStop:          "StopNode",
-	nodes.KindDeleteMessage: "DeleteMessageNode",
-	nodes.KindKick:          "KickNode",
-	nodes.KindBan:           "BanNode",
-	nodes.KindMute:          "MuteNode",
-	nodes.KindSendMessage:   "SendMessageNode",
-	nodes.KindDMAdmins:      "DmAdminsNode",
+// SourceNodeID is the fixed ID of the main blueprint's event source for an
+// event: the ID is the event, so nothing else stores which event a source is.
+func SourceNodeID(event string) string { return event }
 
-	nodes.KindApproveJoinRequest: "ApproveJoinRequestNode",
-	nodes.KindDeclineJoinRequest: "DeclineJoinRequestNode",
-	nodes.KindKVRead:             "KvReadNode",
-	nodes.KindKVWrite:            "KvWriteNode",
+// DecodeGraph parses a stored or submitted graph. Only the main blueprint gets
+// missing event sources filled in; a sub blueprint has none.
+func DecodeGraph(raw []byte, main bool) (Graph, error) {
+	var g Graph
+	if err := json.Unmarshal(raw, &g); err != nil {
+		return Graph{}, err
+	}
+	if g.Nodes == nil {
+		g.Nodes = []GraphNode{}
+	}
+	if g.Edges == nil {
+		g.Edges = []Edge{}
+	}
+	if main {
+		FillSources(&g)
+	}
+	return g, nil
+}
+
+// FillSources appends an event source for every event in nodes.EventOrder
+// whose fixed ID is absent, so adding an event kind later needs no migration.
+// An existing node holding that ID is kept even if its kind is wrong; the
+// check reports it rather than this silently replacing user data.
+func FillSources(g *Graph) {
+	have := make(map[string]bool, len(g.Nodes))
+	for _, n := range g.Nodes {
+		have[n.ID] = true
+	}
+	for i, ev := range nodes.EventOrder {
+		id := SourceNodeID(ev)
+		if have[id] {
+			continue
+		}
+		cfg, _ := json.Marshal(nodes.DefaultSourceConfig(ev))
+		g.Nodes = append(g.Nodes, GraphNode{
+			ID: id, Kind: nodes.KindEventSource, Pos: [2]float64{0, float64(160 * i)}, Config: cfg,
+		})
+	}
+}
+
+// NewMainGraph is the graph of a main blueprint that was never committed.
+func NewMainGraph() Graph {
+	g := Graph{Schema: GraphSchemaVersion, Nodes: []GraphNode{}, Edges: []Edge{}}
+	FillSources(&g)
+	return g
+}
+
+// nodeSchemaName derives the OpenAPI component name from the kind
+// ("dm_admins" → "DmAdminsNode"); generated clients depend on these names.
+func nodeSchemaName(kind string) string {
+	var b strings.Builder
+	for _, part := range strings.Split(kind, "_") {
+		if part == "" {
+			continue
+		}
+		b.WriteString(strings.ToUpper(part[:1]) + part[1:])
+	}
+	return b.String() + "Node"
 }
 
 const schemaRefPrefix = "#/components/schemas/"
@@ -87,16 +125,10 @@ func configSchema(kind string) *huma.Schema {
 	switch kind {
 	case nodes.KindEventSource:
 		return closed(map[string]*huma.Schema{
-			"event": enumS(nodes.EventOrder...),
-			"edits": boolS(),
-			"exclude": closed(map[string]*huma.Schema{
-				"admins": boolS(), "bots": boolS(), "channel_forwards": boolS(), "added_by_admins": boolS(),
+			"enrich": closed(map[string]*huma.Schema{
+				nodes.EnrichReferences: boolS(), nodes.EnrichPublicPages: boolS(),
+				nodes.EnrichImages: boolS(), nodes.EnrichPersonalChannel: boolS(),
 			}),
-			"sender_profile":   boolS(),
-			"references":       boolS(),
-			"public_pages":     boolS(),
-			"images":           boolS(),
-			"personal_channel": boolS(),
 		})
 	case nodes.KindDecision:
 		return closed(map[string]*huma.Schema{
@@ -182,15 +214,23 @@ func configSchema(kind string) *huma.Schema {
 	return closed(map[string]*huma.Schema{})
 }
 
+func inputsSchema() *huma.Schema {
+	return &huma.Schema{Type: huma.TypeObject, AdditionalProperties: closed(map[string]*huma.Schema{
+		"ref":   strS(),
+		"const": {},
+	})}
+}
+
 func nodeSchema(kind string) *huma.Schema {
 	s := closed(map[string]*huma.Schema{
 		"id":          strS(),
 		"kind":        enumS(kind),
-		"ref":         strS(),
 		"name":        strS(),
 		"description": strS(),
-		"position":    closed(map[string]*huma.Schema{"x": numS(), "y": numS()}),
+		"ref":         strS(),
+		"pos":         {Type: huma.TypeArray, Items: numS(), MinItems: new(2), MaxItems: new(2)},
 		"config":      configSchema(kind),
+		"inputs":      inputsSchema(),
 	})
 	s.Required = []string{"kind"}
 	return s
@@ -201,7 +241,7 @@ func (GraphNode) Schema(r huma.Registry) *huma.Schema {
 		Discriminator: &huma.Discriminator{PropertyName: "kind", Mapping: map[string]string{}},
 	}
 	for _, k := range nodes.All() {
-		name := nodeSchemaNames[k.Name()]
+		name := nodeSchemaName(k.Name())
 		if _, ok := r.Map()[name]; !ok {
 			s := nodeSchema(k.Name())
 			s.PrecomputeMessages()

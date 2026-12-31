@@ -23,13 +23,6 @@ const (
 )
 
 const (
-	OnFailureContinue = "continue"
-	OnFailureStop     = "stop"
-)
-
-const DefaultSourceName = "消息源"
-
-const (
 	defaultDebugDuration = 24 * time.Hour
 	defaultGCGrace       = time.Hour
 )

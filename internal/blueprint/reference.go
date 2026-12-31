@@ -19,6 +19,8 @@ type RefPort struct {
 
 type RefNodeKind struct {
 	Kind      string    `json:"kind"`
+	Placement string    `json:"placement"`
+	Macro     bool      `json:"macro,omitempty"`
 	RefPrefix string    `json:"ref_prefix"`
 	Ports     []RefPort `json:"ports"`
 }
@@ -71,17 +73,17 @@ type RefDecisionAnswer struct {
 }
 
 type Reference struct {
-	NodeKinds    []RefNodeKind       `json:"node_kinds"`
-	Events       []RefEvent          `json:"events"`
-	Types        []RefType           `json:"types"`
-	TypeGroups   map[string][]string `json:"type_groups"`
-	Run          RefRun              `json:"run"`
-	Expr         RefExpr             `json:"expr"`
-	KVOps        []RefKVOp           `json:"kv_ops"`
-	Decision     []RefDecisionAnswer `json:"decision"`
-	Limits       map[string]int      `json:"limits"`
-	ServiceKinds []string            `json:"service_kinds"`
-	SendKinds    []string            `json:"send_kinds"`
+	NodeKinds     []RefNodeKind       `json:"node_kinds"`
+	Events        []RefEvent          `json:"events"`
+	Types         []RefType           `json:"types"`
+	TypeGroups    map[string][]string `json:"type_groups"`
+	Run           RefRun              `json:"run"`
+	Expr          RefExpr             `json:"expr"`
+	KVOps         []RefKVOp           `json:"kv_ops"`
+	Decision      []RefDecisionAnswer `json:"decision"`
+	Limits        map[string]int      `json:"limits"`
+	ServiceKinds  []string            `json:"service_kinds"`
+	ReservedRoots []string            `json:"reserved_roots"`
 }
 
 func kvOps() []RefKVOp {
@@ -117,16 +119,16 @@ func decisionAnswers() []RefDecisionAnswer {
 
 func BuildReference() Reference {
 	out := Reference{
-		TypeGroups:   typeGroups(),
-		Run:          RefRun{Root: nodes.RunRoot, Shape: nodes.RunShape},
-		Expr:         RefExpr{MaxLen: condexpr.MaxLen, MaxNodes: condexpr.MaxNodes, Functions: condexpr.Functions()},
-		ServiceKinds: append([]string(nil), groups.ServiceKinds...),
-		SendKinds:    SendKinds(),
-		KVOps:        kvOps(),
-		Decision:     decisionAnswers(),
+		TypeGroups:    typeGroups(),
+		Run:           RefRun{Root: nodes.RootRun, Shape: nodes.RunShape},
+		Expr:          RefExpr{MaxLen: condexpr.MaxLen, MaxNodes: condexpr.MaxNodes, Functions: condexpr.Functions()},
+		ServiceKinds:  append([]string(nil), groups.ServiceKinds...),
+		ReservedRoots: reservedRoots(),
+		KVOps:         kvOps(),
+		Decision:      decisionAnswers(),
 	}
 	for _, k := range nodeKindOptions() {
-		rk := RefNodeKind{Kind: k.Kind, RefPrefix: k.RefPrefix, Ports: []RefPort{}}
+		rk := RefNodeKind{Kind: k.Kind, Placement: k.Placement, Macro: k.Macro, RefPrefix: k.RefPrefix, Ports: []RefPort{}}
 		for _, p := range k.Ports {
 			rk.Ports = append(rk.Ports, RefPort(p))
 		}

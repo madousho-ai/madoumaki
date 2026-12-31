@@ -18,6 +18,8 @@ type PortOption struct {
 
 type NodeKindOption struct {
 	Kind      string
+	Placement string
+	Macro     bool
 	RefPrefix string
 	Ports     []PortOption
 }
@@ -81,7 +83,7 @@ type EditorOptions struct {
 	TypeGroups        map[string][]string
 	Limits            Limits
 	ServiceKinds      []string
-	SendKinds         []string
+	ReservedRoots     []string
 	Grants            grants.Set
 }
 
@@ -126,15 +128,19 @@ func eventOptions() []EventOption {
 	out := []EventOption{}
 	for _, ev := range nodes.EventOrder {
 		info := nodes.Events[ev]
-		out = append(out, EventOption{Event: ev, Blocks: info.Blocks, DefaultBlocks: info.DefaultBlocks, ConfigFields: append([]string(nil), info.ConfigFields...), Vars: eventVars(ev)})
+		out = append(out, EventOption{Event: ev, Blocks: info.Blocks, DefaultBlocks: info.DefaultBlocks, ConfigFields: append([]string(nil), info.Enrich...), Vars: eventVars(ev)})
 	}
 	return out
 }
 
 func nodeKindOptions() []NodeKindOption {
 	out := []NodeKindOption{}
-	for _, k := range nodes.All() {
-		out = append(out, NodeKindOption{Kind: k.Name(), RefPrefix: k.RefPrefix(), Ports: portOptions(k.Ports(nil))})
+	for _, info := range nodes.Kinds() {
+		o := NodeKindOption{Kind: info.Name, Placement: info.Placement, Macro: info.Macro, Ports: []PortOption{}}
+		if k, ok := nodes.Get(info.Name); ok {
+			o.RefPrefix, o.Ports = k.RefPrefix(), portOptions(k.Ports(nil))
+		}
+		out = append(out, o)
 	}
 	return out
 }
@@ -147,7 +153,7 @@ func StaticOptions() *EditorOptions {
 		Events:            eventOptions(),
 		TypeGroups:        typeGroups(),
 		ServiceKinds:      append([]string(nil), groups.ServiceKinds...),
-		SendKinds:         SendKinds(),
+		ReservedRoots:     reservedRoots(),
 		Limits:            limits(),
 	}
 }
@@ -177,4 +183,8 @@ func (s *Service) Options(ctx context.Context, groupID int64) (*EditorOptions, e
 		out.GroupUpstreams = append(out.GroupUpstreams, LLMUpstreamOption{ID: g.ID, Name: g.Name, Protocol: g.Protocol, AllowImages: g.AllowImages, Usable: g.Usable, Reason: g.UnusableReason})
 	}
 	return out, nil
+}
+
+func reservedRoots() []string {
+	return []string{nodes.RootEvt, nodes.RootInput, nodes.RootRun}
 }

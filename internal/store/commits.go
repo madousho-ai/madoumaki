@@ -101,3 +101,47 @@ func MarkSuperseded(ctx context.Context, tx *gorm.DB, groupID, commitID int64, a
 		UpdateColumn("superseded_at", at.UTC())
 	return translate(res.Error)
 }
+
+// ClaimHead is the first write of a commit transaction: it rewrites head_commit_id with its own
+// value only while it is still old, so the transaction holds the write lock (SQLite) or the row
+// lock (PostgreSQL) before reading anything else. AdvanceHead then sets the new commit's ID, which
+// only exists once the commit row is inserted.
+func ClaimHead(tx *gorm.DB, groupID int64, old *int64) (bool, error) {
+	q := tx.Model(&Group{}).Where("id = ?", groupID)
+	if old == nil {
+		q = q.Where("head_commit_id IS NULL")
+	} else {
+		q = q.Where("head_commit_id = ?", *old)
+	}
+	res := q.UpdateColumn("head_commit_id", gorm.Expr("head_commit_id"))
+	if res.Error != nil {
+		return false, translate(res.Error)
+	}
+	return res.RowsAffected == 1, nil
+}
+
+// CountSubBlueprintsInHead counts, per group, the sub blueprints in the group's head commit.
+// Groups that never committed are absent.
+func CountSubBlueprintsInHead(ctx context.Context, db *gorm.DB, groupIDs []int64) (map[int64]int, error) {
+	out := map[int64]int{}
+	if len(groupIDs) == 0 {
+		return out, nil
+	}
+	var rows []struct {
+		GroupID int64
+		N       int
+	}
+	err := db.WithContext(ctx).Table("groups").
+		Select("groups.id AS group_id, COUNT(*) AS n").
+		Joins("JOIN blueprint_commit_items ON blueprint_commit_items.commit_id = groups.head_commit_id").
+		Joins("JOIN blueprints ON blueprints.id = blueprint_commit_items.blueprint_id").
+		Where("groups.id IN ? AND blueprints.is_main IS NULL", groupIDs).
+		Group("groups.id").Scan(&rows).Error
+	if err != nil {
+		return nil, translate(err)
+	}
+	for _, r := range rows {
+		out[r.GroupID] = r.N
+	}
+	return out, nil
+}

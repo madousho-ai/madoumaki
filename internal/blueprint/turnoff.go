@@ -15,10 +15,10 @@ type sourceSwitch struct {
 }
 
 var sourceSwitches = []sourceSwitch{
-	{grants.References, func(c *nodes.EventSourceConfig) *bool { return &c.References }},
-	{grants.PublicPages, func(c *nodes.EventSourceConfig) *bool { return &c.PublicPages }},
-	{grants.Images, func(c *nodes.EventSourceConfig) *bool { return &c.Images }},
-	{grants.PersonalChannel, func(c *nodes.EventSourceConfig) *bool { return &c.PersonalChannel }},
+	{grants.References, func(c *nodes.EventSourceConfig) *bool { return &c.Enrich.References }},
+	{grants.PublicPages, func(c *nodes.EventSourceConfig) *bool { return &c.Enrich.PublicPages }},
+	{grants.Images, func(c *nodes.EventSourceConfig) *bool { return &c.Enrich.Images }},
+	{grants.PersonalChannel, func(c *nodes.EventSourceConfig) *bool { return &c.Enrich.PersonalChannel }},
 }
 
 func granted(s grants.Set, it grants.Item) bool {
@@ -42,19 +42,56 @@ func parsedSource(n GraphNode) (*nodes.EventSourceConfig, bool) {
 		return nil, false
 	}
 	k, _ := nodes.Get(nodes.KindEventSource)
-	c, errs := k.ParseConfig(n.Config, nil)
+	c, errs := k.ParseConfig(n.Config)
 	if len(errs) > 0 {
 		return nil, false
 	}
 	sc, ok := c.(*nodes.EventSourceConfig)
-	return sc, ok
+	if !ok {
+		return nil, false
+	}
+	// The event decides which enrich fields MarshalJSON writes; a source's ID is its event.
+	sc.Event = n.ID
+	return sc, true
 }
 
-func TurnOff(g Graph, s grants.Set) (Graph, []TurnedOff) {
+func parsedRecord(n GraphNode) (*nodes.RecordSinkConfig, bool) {
+	if n.Kind != nodes.KindRecordSink {
+		return nil, false
+	}
+	k, _ := nodes.Get(nodes.KindRecordSink)
+	c, errs := k.ParseConfig(n.Config)
+	if len(errs) > 0 {
+		return nil, false
+	}
+	rc, ok := c.(*nodes.RecordSinkConfig)
+	return rc, ok
+}
+
+// TurnOff switches off, in the changed blueprints of s, the material
+// enrichment and image storage switches the group has no Root grant for. It
+// returns the switches it turned off, by blueprint key.
+func TurnOff(s Set, gs grants.Set) (Set, map[string][]TurnedOff) {
+	out := s
+	out.Blueprints = make(map[string]SetBlueprint, len(s.Blueprints))
+	off := map[string][]TurnedOff{}
+	for k, b := range s.Blueprints {
+		if b.VersionID == nil {
+			var o []TurnedOff
+			b.Graph, o = turnOffGraph(b.Graph, gs)
+			if len(o) > 0 {
+				off[k] = o
+			}
+		}
+		out.Blueprints[k] = b
+	}
+	return out, off
+}
+
+func turnOffGraph(g Graph, s grants.Set) (Graph, []TurnedOff) {
 	out := g
 	out.Nodes = append([]GraphNode(nil), g.Nodes...)
-	off := []TurnedOff{}
-	var records []TurnedOff
+	var off, records []TurnedOff
 	for i, n := range out.Nodes {
 		if rc, ok := parsedRecord(n); ok {
 			if rc.ImageStorage == nodes.ImageStorageStored && !s.ImageStorage {
@@ -85,17 +122,4 @@ func TurnOff(g Graph, s grants.Set) (Graph, []TurnedOff) {
 		out.Nodes[i].Config = b
 	}
 	return out, append(off, records...)
-}
-
-func parsedRecord(n GraphNode) (*nodes.RecordSinkConfig, bool) {
-	if n.Kind != nodes.KindRecordSink {
-		return nil, false
-	}
-	k, _ := nodes.Get(nodes.KindRecordSink)
-	c, errs := k.ParseConfig(n.Config, nil)
-	if len(errs) > 0 {
-		return nil, false
-	}
-	rc, ok := c.(*nodes.RecordSinkConfig)
-	return rc, ok
 }

@@ -3,11 +3,8 @@ package blueprint
 import (
 	"context"
 
-	"gorm.io/gorm"
-
 	"github.com/madousho-ai/madoumaki/internal/llmupstreams"
 	"github.com/madousho-ai/madoumaki/internal/nodes"
-	"github.com/madousho-ai/madoumaki/internal/store"
 )
 
 const (
@@ -29,7 +26,6 @@ type FileFolder struct {
 type FileItem struct {
 	Name        string
 	Description string
-	OnFailure   string
 	Graph       Graph
 }
 
@@ -61,24 +57,8 @@ func (e *exporter) protocol(ctx context.Context, ref llmupstreams.LLMUpstreamRef
 	return p, nil
 }
 
-type exportRow struct {
-	b     store.Blueprint
-	graph string
-}
-
-func loadRow(ctx context.Context, db *gorm.DB, groupID int64, b store.Blueprint) (exportRow, error) {
-	v, err := store.GetVersion(ctx, db, groupID, b.ID, b.CurrentVersion)
-	if err != nil {
-		return exportRow{}, err
-	}
-	return exportRow{b: b, graph: v.Graph}, nil
-}
-
-func (e *exporter) item(ctx context.Context, r exportRow) (FileItem, error) {
-	g, err := DecodeGraph(r.graph)
-	if err != nil {
-		return FileItem{}, err
-	}
+func (e *exporter) item(ctx context.Context, name, description string, g Graph) (FileItem, error) {
+	var err error
 	out := g
 	out.Nodes = make([]GraphNode, len(g.Nodes))
 	for i, n := range g.Nodes {
@@ -102,62 +82,5 @@ func (e *exporter) item(ctx context.Context, r exportRow) (FileItem, error) {
 		n.Config = cfg
 		out.Nodes[i] = n
 	}
-	return FileItem{Name: r.b.Name, Description: r.b.Description, OnFailure: r.b.OnFailure, Graph: out}, nil
-}
-
-func (s *Service) Export(ctx context.Context, groupID, blueprintID int64) (*File, error) {
-	b, err := store.GetBlueprint(ctx, s.o.DB, groupID, blueprintID)
-	if err != nil {
-		return nil, err
-	}
-	r, err := loadRow(ctx, s.o.DB, groupID, *b)
-	if err != nil {
-		return nil, err
-	}
-	it, err := s.newExporter(groupID).item(ctx, r)
-	if err != nil {
-		return nil, err
-	}
-	return &File{Format: FileFormat, Version: FileVersion, Blueprints: []FileItem{it}}, nil
-}
-
-func (s *Service) ExportFolder(ctx context.Context, groupID, folderID int64) (*File, error) {
-	var name string
-	var rows []exportRow
-	err := s.o.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		f, err := store.GetFolder(ctx, tx, groupID, folderID)
-		if err != nil {
-			return err
-		}
-		name = f.Name
-		bs, err := store.ListBlueprints(ctx, tx, groupID)
-		if err != nil {
-			return err
-		}
-		for _, b := range bs {
-			if b.FolderID != f.ID {
-				continue
-			}
-			r, err := loadRow(ctx, tx, groupID, b)
-			if err != nil {
-				return err
-			}
-			rows = append(rows, r)
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	if len(rows) == 0 {
-		return nil, &OpError{Reason: ReasonFolderEmpty}
-	}
-	e := s.newExporter(groupID)
-	file := &File{Format: FileFormat, Version: FileVersion, Folder: &FileFolder{Name: name}, Blueprints: make([]FileItem, len(rows))}
-	for i, r := range rows {
-		if file.Blueprints[i], err = e.item(ctx, r); err != nil {
-			return nil, err
-		}
-	}
-	return file, nil
+	return FileItem{Name: name, Description: description, Graph: out}, nil
 }

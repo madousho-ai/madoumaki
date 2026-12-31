@@ -2,18 +2,39 @@ package blueprint
 
 import "context"
 
-func (s *Service) CheckGraph(ctx context.Context, groupID int64, g Graph) (Validation, error) {
+type CheckResult struct {
+	Result
+	Head *HeadView
+}
+
+func (s *Service) validateOptions(ctx context.Context, groupID int64) (ValidateOptions, error) {
 	gs, kvOff, err := s.groupState(ctx, groupID)
 	if err != nil {
-		return Validation{}, err
+		return ValidateOptions{}, err
 	}
-	g, upgraded := normalize(g)
-	v, err := ValidateGraph(ctx, g, groupID, s.checker(), gs, kvOff)
+	return ValidateOptions{GroupID: groupID, Checker: s.checker(), Grants: &gs, KVDisabled: kvOff}, nil
+}
+
+func (s *Service) Check(ctx context.Context, groupID int64, req WorkspaceBody) (*CheckResult, error) {
+	set, err := s.Resolve(ctx, groupID, req.Base, req)
 	if err != nil {
-		return Validation{}, err
+		return nil, err
 	}
-	if upgraded {
-		v.Graph = &g
+	opts, err := s.validateOptions(ctx, groupID)
+	if err != nil {
+		return nil, err
 	}
-	return v, nil
+	res := ValidateSet(ctx, set, opts)
+	if res.Err != nil {
+		return nil, res.Err
+	}
+	lc, err := s.head(ctx, s.o.DB, groupID)
+	if err != nil {
+		return nil, err
+	}
+	hv, err := s.headView(ctx, s.o.DB, groupID, lc)
+	if err != nil {
+		return nil, err
+	}
+	return &CheckResult{Result: res, Head: hv}, nil
 }

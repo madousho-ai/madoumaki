@@ -1,17 +1,17 @@
 package blueprint
 
-import "strings"
+import (
+	"errors"
+	"strings"
+)
 
 const (
-	ReasonInvalidInput    = "invalid_input"
-	ReasonGraphInvalid    = "graph_invalid"
-	ReasonNameTaken       = "name_taken"
-	ReasonLimitReached    = "limit_reached"
-	ReasonVersionConflict = "version_conflict"
-	ReasonLayoutChanged   = "layout_changed"
-	ReasonFolderIsDefault = "folder_is_default"
-	ReasonFolderEmpty     = "folder_empty"
-	ReasonFolderNotFound  = "folder_not_found"
+	ReasonInvalidInput = "invalid_input"
+	ReasonGraphInvalid = "graph_invalid"
+	ReasonLimitReached = "limit_reached"
+	ReasonBaseGone     = "base_gone"
+	ReasonConflict     = "conflict"
+	ReasonHeadMoved    = "head_moved"
 )
 
 const CodeMismatch = "mismatch"
@@ -29,6 +29,8 @@ type OpError struct {
 	Reason string
 	Fields []FieldError
 	Msg    string
+	// Issues is the whole check result behind graph_invalid, grouped by blueprint key.
+	Issues *Result
 }
 
 func (e *OpError) Error() string {
@@ -47,3 +49,13 @@ func (e *OpError) Error() string {
 	}
 	return b.String()
 }
+
+// The sentinels are *OpError values so the HTTP layer maps them by Reason like
+// every other OpError; compare with errors.Is, never by Reason alone.
+var (
+	ErrBaseGone  error = &OpError{Reason: ReasonBaseGone}
+	ErrConflict  error = &OpError{Reason: ReasonConflict}
+	ErrHeadMoved error = &OpError{Reason: ReasonHeadMoved}
+)
+
+var ErrNotImplemented = errors.New("not implemented")

@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
+	"maps"
 	"slices"
 	"time"
 
@@ -14,92 +14,49 @@ import (
 	"github.com/madousho-ai/madoumaki/internal/store"
 )
 
-type Item struct {
-	ID             int64
-	Name           string
-	Description    string
-	Event          string
-	Enabled        bool
-	DebugUntil     *time.Time
-	OnFailure      string
-	CurrentVersion int
-	UpdatedAt      time.Time
+type HeadView struct {
+	ID          int64
+	CommittedBy Actor
+	CreatedAt   time.Time
+	// Changed lists the blueprint keys this commit changed against its first
+	// parent; deleted keys are included.
+	Changed []string
 }
 
 type FolderView struct {
-	ID         int64
-	Name       string
-	Enabled    bool
-	IsDefault  bool
-	Blueprints []Item
+	Key  string
+	Name string
 }
 
-type LayoutView struct {
+type Item struct {
+	// ID is 0 for the main blueprint of a group that never committed.
+	ID          int64
+	Key         string
+	IsMain      bool
+	Name        string
+	Folder      string
+	Signature   nodes.Signature
+	Description string
+	DebugUntil  *time.Time
+	// Version is 0 for the main blueprint of a group that never committed.
+	Version int
+}
+
+type ListView struct {
+	Head                 *HeadView
 	Folders              []FolderView
+	Blueprints           []Item
+	MainDisabled         bool
+	Bypasses             []string
 	BlueprintCount       int
 	BlueprintLimit       int
 	BlueprintLimitCustom bool
-	FolderCount          int
 	FolderLimit          int
 }
 
-type VersionMeta struct {
-	Version int
-	SavedBy Actor
-	SavedAt time.Time
-}
-
-type Detail struct {
-	Item
-
-	FolderID  int64
-	Version   VersionMeta
-	Graph     Graph
-	Warnings  []Warning
-	CreatedBy Actor
-	CreatedAt time.Time
-	TurnedOff []TurnedOff
-
-	PendingSendNodes []string
-}
-
 type Patch struct {
-	Name        *string
 	Description *string
-	Enabled     *bool
 	Debug       *bool
-	OnFailure   *string
-}
-
-func item(b store.Blueprint) Item {
-	return Item{
-		ID: b.ID, Name: b.Name, Description: b.Description, Event: b.Event, Enabled: b.Enabled, DebugUntil: b.DebugUntil,
-		OnFailure: b.OnFailure, CurrentVersion: b.CurrentVersion, UpdatedAt: b.UpdatedAt,
-	}
-}
-
-func nameTaken(err error) error {
-	if errors.Is(err, store.ErrDuplicate) {
-		return &OpError{Reason: ReasonNameTaken}
-	}
-	return err
-}
-
-const sourceRef = "src"
-
-func firstGraph(event, sourceName string) (Graph, string, error) {
-	cfg, err := json.Marshal(nodes.DefaultSourceConfig(event))
-	if err != nil {
-		return Graph{}, "", err
-	}
-	return Graph{
-		Schema: GraphSchemaVersion,
-		Nodes: []GraphNode{{
-			ID: "source", Kind: nodes.KindEventSource, Ref: sourceRef, Name: sourceName,
-			Position: Position{}, Config: cfg,
-		}},
-		Edges: []Edge{},
-	}, string(cfg), nil
 }
 
 func encodeGraph(g Graph) (string, error) {
@@ -113,247 +70,121 @@ func encodeGraph(g Graph) (string, error) {
 	return string(b), err
 }
 
-func DecodeGraph(s string) (Graph, error) {
-	var g Graph
-	if err := json.Unmarshal([]byte(s), &g); err != nil {
-		return Graph{}, err
+func (s *Service) head(ctx context.Context, db *gorm.DB, groupID int64) (*loadedCommit, error) {
+	h, err := store.GetHeadCommitID(ctx, db, groupID)
+	if err != nil || h == nil {
+		return nil, err
 	}
-	if !needsUpgrade(g) && g.Schema != GraphSchemaVersion {
-		return Graph{}, fmt.Errorf("graph schema %d not supported", g.Schema)
-	}
-	if g.Nodes == nil {
-		g.Nodes = []GraphNode{}
-	}
-	if g.Edges == nil {
-		g.Edges = []Edge{}
-	}
-	if needsUpgrade(g) {
-		g = upgradeGraph(g)
-	}
-	return g, nil
+	return loadCommit(ctx, db, groupID, *h)
 }
 
-type CreateInput struct {
-	Name, Description string
-	Event, SourceName string
-	Graph             *Graph
-	FolderID          *int64
-	OnFailure         string
-}
-
-func checkCreateInput(in CreateInput) (onFailure, sourceName string, fe []FieldError) {
-	if code := ValidName(in.Name); code != "" {
-		fe = append(fe, FieldError{Field: "name", Code: code})
-	}
-	if code := ValidDescription(in.Description); code != "" {
-		fe = append(fe, FieldError{Field: "description", Code: code})
-	}
-	onFailure = in.OnFailure
-	switch onFailure {
-	case "":
-		onFailure = OnFailureContinue
-	case OnFailureContinue, OnFailureStop:
-	default:
-		fe = append(fe, FieldError{Field: "on_failure", Code: nodes.CodeUnknownValue})
-	}
-	sourceName = in.SourceName
-	if in.Graph == nil {
+// changedKeys compares a commit with its first parent. A parent GC already
+// removed counts as having had nothing.
+func changedKeys(ctx context.Context, db *gorm.DB, groupID int64, lc *loadedCommit) ([]string, error) {
+	var parent map[string]SetBlueprint
+	if p := lc.commit.ParentID; p != nil {
+		pc, err := loadCommit(ctx, db, groupID, *p)
 		switch {
-		case in.Event == "":
-			fe = append(fe, FieldError{Field: "event", Code: nodes.CodeRequired})
-		case !slices.Contains(nodes.EventOrder, in.Event):
-			fe = append(fe, FieldError{Field: "event", Code: nodes.CodeUnknownValue})
+		case errors.Is(err, store.ErrNotFound):
+		case err != nil:
+			return nil, err
+		default:
+			parent = pc.set.Blueprints
 		}
-		if sourceName == "" {
-			sourceName = DefaultSourceName
-		} else if !nodes.ValidNodeName(sourceName) {
-			fe = append(fe, FieldError{Field: "source_name", Code: nodes.CodeInvalidChars})
-		}
-	} else if sourceName != "" {
-		fe = append(fe, FieldError{Field: "source_name", Code: nodes.CodeNotApplicable})
 	}
-	return onFailure, sourceName, fe
+	out := []string{}
+	for k, b := range lc.set.Blueprints {
+		pb, ok := parent[k]
+		if !ok || *pb.VersionID != *b.VersionID || pb.Name != b.Name || pb.Folder != b.Folder {
+			out = append(out, k)
+		}
+	}
+	for k := range parent {
+		if _, ok := lc.set.Blueprints[k]; !ok {
+			out = append(out, k)
+		}
+	}
+	slices.Sort(out)
+	return out, nil
 }
 
-func (s *Service) Create(ctx context.Context, groupID, by int64, saver SaverInfo, in CreateInput) (*Detail, error) {
-	onFailure, sourceName, fe := checkCreateInput(in)
-	if len(fe) > 0 {
-		return nil, &OpError{Reason: ReasonInvalidInput, Fields: fe}
+func (s *Service) headView(ctx context.Context, db *gorm.DB, groupID int64, lc *loadedCommit) (*HeadView, error) {
+	if lc == nil {
+		return nil, nil
 	}
-
-	var (
-		g      Graph
-		off    []TurnedOff
-		warns  []Warning
-		event  string
-		srcCfg string
-	)
-	if in.Graph != nil {
-		p, err := s.prepare(ctx, groupID, *in.Graph)
-		if err != nil {
-			return nil, err
-		}
-		if len(p.Validation.Errors) > 0 {
-			return nil, &OpError{Reason: ReasonGraphInvalid, Fields: p.Validation.Errors}
-		}
-		if in.Event != "" && in.Event != p.Event {
-			return nil, &OpError{Reason: ReasonInvalidInput, Fields: []FieldError{{Field: "event", Code: CodeMismatch}}}
-		}
-		g, off, warns, event, srcCfg = p.Graph, p.TurnedOff, p.Validation.Warnings, p.Event, p.SourceConfig
-		if warns == nil {
-			warns = []Warning{}
-		}
-	} else {
-		var err error
-		if g, _, err = firstGraph(in.Event, sourceName); err != nil {
-			return nil, err
-		}
-		gs, err := s.grantsFor(ctx, groupID)
-		if err != nil {
-			return nil, err
-		}
-		g, off = TurnOff(g, gs)
-		if event, srcCfg, err = sourceOf(g); err != nil {
-			return nil, err
-		}
-	}
-	doc, err := encodeGraph(g)
+	changed, err := changedKeys(ctx, db, groupID, lc)
 	if err != nil {
 		return nil, err
 	}
-	var id int64
-	err = s.o.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		grp, err := store.LockGroupByID(ctx, tx, groupID)
-		if err != nil {
-			return err
-		}
-		folder, err := store.EnsureDefaultFolder(ctx, tx, groupID, by)
-		if err != nil {
-			return err
-		}
-		if in.FolderID != nil {
-			f, err := store.GetFolder(ctx, tx, groupID, *in.FolderID)
-			if errors.Is(err, store.ErrNotFound) {
-				return &OpError{Reason: ReasonFolderNotFound}
-			}
+	actor, err := s.actors(ctx, lc.commit.CommittedBy)
+	if err != nil {
+		return nil, err
+	}
+	return &HeadView{ID: lc.commit.ID, CommittedBy: actor(lc.commit.CommittedBy), CreatedAt: lc.commit.CreatedAt, Changed: changed}, nil
+}
+
+func (s *Service) List(ctx context.Context, groupID int64) (*ListView, error) {
+	db := s.o.DB
+	grp, err := store.GetGroup(ctx, db, groupID)
+	if err != nil {
+		return nil, err
+	}
+	lc, err := s.head(ctx, db, groupID)
+	if err != nil {
+		return nil, err
+	}
+	limit, custom, err := effectiveLimit(ctx, db, grp)
+	if err != nil {
+		return nil, err
+	}
+	out := &ListView{
+		Folders: []FolderView{}, Blueprints: []Item{}, Bypasses: []string{},
+		MainDisabled: grp.MainBlueprintDisabled, BlueprintLimit: limit, BlueprintLimitCustom: custom, FolderLimit: MaxFolders,
+	}
+	if out.Head, err = s.headView(ctx, db, groupID, lc); err != nil {
+		return nil, err
+	}
+	set, ids := EmptySet(), map[string]int64{}
+	if lc != nil {
+		set, ids = lc.set, lc.ids
+	}
+	for _, k := range slices.Sorted(maps.Keys(set.Folders)) {
+		out.Folders = append(out.Folders, FolderView{Key: k, Name: set.Folders[k]})
+	}
+	for _, k := range set.Keys() {
+		b := set.Blueprints[k]
+		it := Item{Key: k, IsMain: k == MainKey, Name: b.Name, Folder: b.Folder, Signature: Signature(b.Graph)}
+		if id, ok := ids[k]; ok {
+			row, err := store.GetBlueprint(ctx, db, groupID, id)
 			if err != nil {
-				return err
+				return nil, err
 			}
-			folder = f
+			v, err := store.GetVersionByID(ctx, db, groupID, *b.VersionID)
+			if err != nil {
+				return nil, err
+			}
+			it.ID, it.Description, it.DebugUntil, it.Version = row.ID, row.Description, row.DebugUntil, v.Version
 		}
-		limit, _, err := effectiveLimit(ctx, tx, grp)
-		if err != nil {
-			return err
+		if !it.IsMain {
+			out.BlueprintCount++
 		}
-		n, err := store.CountBlueprints(ctx, tx, groupID)
-		if err != nil {
-			return err
-		}
-		if n >= int64(limit) {
-			return &OpError{Reason: ReasonLimitReached, Msg: fmt.Sprintf("blueprint limit is %d", limit)}
-		}
-		pos, err := store.MaxPositionInFolder(ctx, tx, groupID, folder.ID)
-		if err != nil {
-			return err
-		}
-		now := s.now()
-		b := store.Blueprint{
-			GroupID: groupID, FolderID: folder.ID, Position: pos + 1, Name: in.Name, Description: in.Description, Event: event,
-			// 带图建出来的蓝图一启用就开始处理消息，而它的LLM上游、管理员名单是刚填的，还没试跑过。
-			Enabled:   in.Graph == nil,
-			OnFailure: onFailure, CurrentVersion: 1, SourceConfig: srcCfg,
-			CreatedBy: by, CreatedAt: now, UpdatedAt: now,
-		}
-		if err := store.InsertBlueprint(ctx, tx, &b); err != nil {
-			return err
-		}
-		id = b.ID
-		pendingDoc, _, err := s.pendingAfterSaveTx(ctx, tx, groupID, nil, g, saver)
-		if err != nil {
-			return err
-		}
-		return store.InsertVersion(ctx, tx, &store.BlueprintVersion{
-			BlueprintID: b.ID, GroupID: groupID, Version: 1, Graph: doc, SavedBy: by, SavedAt: now,
-			PendingSendNodes: pendingDoc,
-		})
-	})
-	if err != nil {
-		return nil, nameTaken(err)
+		out.Blueprints = append(out.Blueprints, it)
 	}
-	d, err := s.Get(ctx, groupID, id)
+	bps, err := store.ListBypasses(ctx, db, groupID)
 	if err != nil {
 		return nil, err
 	}
-	d.TurnedOff = off
-	if in.Graph != nil {
-		d.Warnings = warns
+	for _, b := range bps {
+		out.Bypasses = append(out.Bypasses, b.NodeID)
 	}
-	return d, nil
+	return out, nil
 }
 
-func (s *Service) Get(ctx context.Context, groupID, id int64) (*Detail, error) {
-	b, err := store.GetBlueprint(ctx, s.o.DB, groupID, id)
-	if err != nil {
-		return nil, err
-	}
-	v, err := store.GetVersion(ctx, s.o.DB, groupID, id, b.CurrentVersion)
-	if err != nil {
-		return nil, err
-	}
-	g, err := DecodeGraph(v.Graph)
-	if err != nil {
-		return nil, err
-	}
-	gs, kvOff, err := s.groupState(ctx, groupID)
-	if err != nil {
-		return nil, err
-	}
-	val, err := ValidateGraph(ctx, g, groupID, s.checker(), gs, kvOff)
-	if err != nil {
-		return nil, err
-	}
-	warns := val.Warnings
-	actor, err := s.actors(ctx, b.CreatedBy, v.SavedBy)
-	if err != nil {
-		return nil, err
-	}
-	if warns == nil {
-		warns = []Warning{}
-	}
-	pending, err := DecodePending(v.PendingSendNodes)
-	if err != nil {
-		return nil, err
-	}
-	return &Detail{
-		Item:      item(*b),
-		FolderID:  b.FolderID,
-		Version:   VersionMeta{Version: v.Version, SavedBy: actor(v.SavedBy), SavedAt: v.SavedAt},
-		Graph:     g,
-		Warnings:  warns,
-		CreatedBy: actor(b.CreatedBy),
-		CreatedAt: b.CreatedAt,
-
-		PendingSendNodes: pending,
-	}, nil
-}
-
-func (s *Service) Update(ctx context.Context, groupID, id int64, p Patch) (*Detail, error) {
-	var fe []FieldError
-	if p.Name != nil {
-		if code := ValidName(*p.Name); code != "" {
-			fe = append(fe, FieldError{Field: "name", Code: code})
-		}
-	}
+func (s *Service) Update(ctx context.Context, groupID, id int64, p Patch) (*Item, error) {
 	if p.Description != nil {
 		if code := ValidDescription(*p.Description); code != "" {
-			fe = append(fe, FieldError{Field: "description", Code: code})
+			return nil, invalid("description", code)
 		}
-	}
-	if p.OnFailure != nil && *p.OnFailure != OnFailureContinue && *p.OnFailure != OnFailureStop {
-		fe = append(fe, FieldError{Field: "on_failure", Code: nodes.CodeUnknownValue})
-	}
-	if len(fe) > 0 {
-		return nil, &OpError{Reason: ReasonInvalidInput, Fields: fe}
 	}
 	err := s.o.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if _, err := store.LockBlueprint(ctx, tx, groupID, id); err != nil {
@@ -361,17 +192,8 @@ func (s *Service) Update(ctx context.Context, groupID, id int64, p Patch) (*Deta
 		}
 		now := s.now()
 		cols := map[string]any{"updated_at": now}
-		if p.Name != nil {
-			cols["name"] = *p.Name
-		}
 		if p.Description != nil {
 			cols["description"] = *p.Description
-		}
-		if p.Enabled != nil {
-			cols["enabled"] = *p.Enabled
-		}
-		if p.OnFailure != nil {
-			cols["on_failure"] = *p.OnFailure
 		}
 		if p.Debug != nil {
 			if *p.Debug {
@@ -383,83 +205,11 @@ func (s *Service) Update(ctx context.Context, groupID, id int64, p Patch) (*Deta
 		return store.UpdateBlueprintFields(ctx, tx, groupID, id, cols)
 	})
 	if err != nil {
-		return nil, nameTaken(err)
-	}
-	return s.Get(ctx, groupID, id)
-}
-
-func (s *Service) Delete(ctx context.Context, groupID, id int64) error {
-	return s.o.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return s.deleteTx(ctx, tx, groupID, id)
-	})
-}
-
-func (s *Service) deleteTx(ctx context.Context, tx *gorm.DB, groupID, id int64) error {
-	b, err := store.LockBlueprint(ctx, tx, groupID, id)
-	if err != nil {
-		return err
-	}
-	if err := store.MarkReplaced(ctx, tx, groupID, id, b.CurrentVersion, s.now()); err != nil && !errors.Is(err, store.ErrNotFound) {
-		return err
-	}
-	return store.DeleteBlueprint(ctx, tx, groupID, id)
-}
-
-func (s *Service) ensureDefaultFolder(ctx context.Context, groupID, by int64) error {
-	fs, err := store.ListFolders(ctx, s.o.DB, groupID)
-	if err != nil {
-		return err
-	}
-	for _, f := range fs {
-		if f.IsDefault != nil && *f.IsDefault {
-			return nil
-		}
-	}
-	return s.o.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if _, err := store.LockGroupByID(ctx, tx, groupID); err != nil {
-			return err
-		}
-		_, err := store.EnsureDefaultFolder(ctx, tx, groupID, by)
-		return err
-	})
-}
-
-func (s *Service) Layout(ctx context.Context, groupID, by int64) (*LayoutView, error) {
-	if err := s.ensureDefaultFolder(ctx, groupID, by); err != nil {
 		return nil, err
 	}
-	grp, err := store.GetGroup(ctx, s.o.DB, groupID)
+	b, err := store.GetBlueprint(ctx, s.o.DB, groupID, id)
 	if err != nil {
 		return nil, err
 	}
-	fs, err := store.ListFolders(ctx, s.o.DB, groupID)
-	if err != nil {
-		return nil, err
-	}
-	bs, err := store.ListBlueprints(ctx, s.o.DB, groupID)
-	if err != nil {
-		return nil, err
-	}
-	limit, custom, err := effectiveLimit(ctx, s.o.DB, grp)
-	if err != nil {
-		return nil, err
-	}
-	out := &LayoutView{
-		Folders:        make([]FolderView, 0, len(fs)),
-		BlueprintCount: len(bs), BlueprintLimit: limit, BlueprintLimitCustom: custom,
-		FolderCount: len(fs), FolderLimit: MaxFolders,
-	}
-	idx := map[int64]int{}
-	for _, f := range fs {
-		idx[f.ID] = len(out.Folders)
-		out.Folders = append(out.Folders, FolderView{
-			ID: f.ID, Name: f.Name, Enabled: f.Enabled, IsDefault: f.IsDefault != nil && *f.IsDefault, Blueprints: []Item{},
-		})
-	}
-	for _, b := range bs {
-		if i, ok := idx[b.FolderID]; ok {
-			out.Folders[i].Blueprints = append(out.Folders[i].Blueprints, item(b))
-		}
-	}
-	return out, nil
+	return &Item{ID: b.ID, Key: b.Key, IsMain: b.IsMain != nil && *b.IsMain, Description: b.Description, DebugUntil: b.DebugUntil}, nil
 }

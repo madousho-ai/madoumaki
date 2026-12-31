@@ -112,11 +112,12 @@ func (s *Service) GroupLimitsFor(ctx context.Context, groupIDs []int64) (map[int
 		GroupID int64
 		N       int
 	}
-	var bc, uc []count
-	if err := db.Model(&store.Blueprint{}).Select("group_id, COUNT(*) AS n").Where("group_id IN ?", groupIDs).Group("group_id").Scan(&bc).Error; err != nil {
+	var uc []count
+	if err := db.Model(&store.GroupLLMUpstream{}).Select("group_id, COUNT(*) AS n").Where("group_id IN ?", groupIDs).Group("group_id").Scan(&uc).Error; err != nil {
 		return nil, err
 	}
-	if err := db.Model(&store.GroupLLMUpstream{}).Select("group_id, COUNT(*) AS n").Where("group_id IN ?", groupIDs).Group("group_id").Scan(&uc).Error; err != nil {
+	bn, err := store.CountSubBlueprintsInHead(ctx, db, groupIDs)
+	if err != nil {
 		return nil, err
 	}
 	bpDefault, err := store.GetBlueprintGroupLimit(ctx, db)
@@ -126,10 +127,6 @@ func (s *Service) GroupLimitsFor(ctx context.Context, groupIDs []int64) (map[int
 	upDefault, _, _, err := store.GetGroupLLMUpstreamLimit(ctx, db)
 	if err != nil {
 		return nil, err
-	}
-	bn := make(map[int64]int, len(bc))
-	for _, c := range bc {
-		bn[c.GroupID] = c.N
 	}
 	un := make(map[int64]int, len(uc))
 	for _, c := range uc {
