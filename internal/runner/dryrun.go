@@ -26,59 +26,37 @@ type DryRunInput struct {
 	RunAt     int64
 }
 
+// DryRun walks in.Graph as the main blueprint. Pending is ignored; the workspace-based dry run is T036.
 func (r *Runner) DryRun(ctx context.Context, in DryRunInput) records.Trace {
 	var b [8]byte
 	_, _ = rand.Read(b[:])
 	taskID := "dry-" + hex.EncodeToString(b[:])
 	log := r.o.Log.With("task_id", taskID, "group_id", in.Group.ID)
-	st := &intake.Staged{Snapshot: in.Snapshot}
-	edited := in.Snapshot.Message != nil && in.Snapshot.Message.EditDate != 0
-	tr := r.newTrace(taskID, records.TriggerDryRun, in.Group.ID, in.Blueprint, st, edited)
-	tr.Version = in.Blueprint.CurrentVersion
+	tr := r.newTrace(taskID, records.TriggerDryRun, in.Group.ID, &intake.Staged{Snapshot: in.Snapshot})
+	tr.DryRun = true
+	tr.Main.Blueprint = records.FrameBlueprint{ID: in.Blueprint.ID, Key: in.Blueprint.Key}
 
-	task := newTaskState()
-	task.botID = in.BotID
-	r.prepareTask(ctx, task, in.Group, in.BotID, log)
-	task.session.Seed(in.Seed)
-	task.session.ReadOnly()
-	src := graphSource(in.Graph)
-	ev := &env{r: r, snap: in.Snapshot, src: src, taskID: taskID, groupID: in.Group.ID, group: in.Group, task: task, tr: &tr, dry: true, runAt: in.RunAt}
-	if ev.runAt == 0 {
-		ev.runAt = tr.StartedAt.Unix()
+	s := newExecState(r, taskID, in.Group, &tr)
+	s.botID, s.dry = in.BotID, true
+	if in.RunAt != 0 {
+		s.runAt = in.RunAt
 	}
-	ev.startEnrichment()
-	ev.startImageStorage(in.Graph)
-	r.walk(ctx, in.Graph, in.Pending, src, ev, &tr, log)
+	r.prepareTask(ctx, s, in.Group, in.BotID, log)
+	s.session.Seed(in.Seed)
+	s.session.ReadOnly()
+	r.runMain(ctx, s, in.Graph, log)
 	tr.DurationMS = r.now().Sub(tr.StartedAt).Milliseconds()
 	return tr
 }
 
-func graphSource(g *blueprint.Graph) nodes.EventSourceConfig {
-	k, _ := nodes.Get(nodes.KindEventSource)
-	for _, n := range g.Nodes {
-		if n.Kind != nodes.KindEventSource {
-			continue
-		}
-		if c, errs := k.ParseConfig(n.Config, nil); len(errs) == 0 {
-			if sc, ok := c.(*nodes.EventSourceConfig); ok {
-				return *sc
-			}
-		}
-		break
-	}
-	return nodes.EventSourceConfig{}
-}
-
 func dryStep(tr *records.Trace, node *blueprint.GraphNode, step *records.Step) {
 	switch node.Kind {
-	case nodes.KindStop:
-		step.Stop = records.StopWouldStop
 	case nodes.KindRecordSink:
 		rec := &records.StepRecord{WouldRecord: true, Labels: slices.Clone(tr.Labels), ImageStorage: records.ImageStorageMetadata}
 		if rec.Labels == nil {
 			rec.Labels = []string{}
 		}
-		if is := tr.ImageStorage; is != nil {
+		if is := tr.ImageStore; is != nil {
 			rec.ImageStorage, rec.Downgraded = is.Actual, is.Downgraded
 		}
 		step.Record = rec

@@ -33,17 +33,17 @@ type imageUse struct {
 	res   []enrich.ImageResult
 }
 
-func (e *env) enrichImages(ctx context.Context, snap material.Snapshot, blocks []string, ref llmupstreams.LLMUpstreamRef, ch *enrich.ChannelResult, out *nodes.Enriched) {
+func (e *frame) enrichImages(ctx context.Context, snap material.Snapshot, blocks []string, ref llmupstreams.LLMUpstreamRef, ch *enrich.ChannelResult, out *nodes.Enriched) {
 	if e.r.o.LLMUpstreams == nil {
 		out.NoImages = nodes.ReasonLLMUpstreamDisallowsImages
 		return
 	}
-	if ok, err := e.r.o.LLMUpstreams.AcceptsImages(ctx, e.groupID, ref); err != nil || !ok {
+	if ok, err := e.r.o.LLMUpstreams.AcceptsImages(ctx, e.group.ID, ref); err != nil || !ok {
 		out.NoImages = nodes.ReasonLLMUpstreamDisallowsImages
 		return
 	}
 	out.Used = map[string]string{}
-	s := e.task.session
+	s := e.session
 	if s == nil {
 		return
 	}
@@ -110,7 +110,7 @@ func (e *env) enrichImages(ctx context.Context, snap material.Snapshot, blocks [
 	sort.SliceStable(out.Images, func(a, b int) bool { return pos[out.Images[a].Ref] < pos[out.Images[b].Ref] })
 }
 
-func (e *env) senderImages(ctx context.Context, snap material.Snapshot, s *enrich.Session, ch *enrich.ChannelResult) []imageUse {
+func (e *frame) senderImages(ctx context.Context, snap material.Snapshot, s *enrich.Session, ch *enrich.ChannelResult) []imageUse {
 	var uses []imageUse
 	if av := e.senderAvatar(ctx, snap); av != nil {
 		p := material.Pick{File: material.File{Role: material.RoleOriginal, FileID: av.FileID, FileUniqueID: av.FileUniqueID},
@@ -153,12 +153,12 @@ func messageImages(ctx context.Context, snap material.Snapshot, s *enrich.Sessio
 	return uses
 }
 
-func (e *env) senderAvatar(ctx context.Context, snap material.Snapshot) *profiles.File {
+func (e *frame) senderAvatar(ctx context.Context, snap material.Snapshot) *profiles.File {
 	target := nodes.SenderTarget(snap)
-	if target == 0 || e.task.session == nil {
+	if target == 0 || e.session == nil {
 		return nil
 	}
-	res := e.task.session.Sender(ctx, target)
+	res := e.session.Sender(ctx, target)
 	e.recordUse(records.ProfileUse{Kind: string(profiles.KindSender), Target: strconv64(target), Source: res.Source,
 		FetchedAt: res.FetchedAt.UTC(), Status: res.Status})
 	if res.Avatar == nil || res.Avatar.FileUniqueID == "" {
@@ -167,7 +167,7 @@ func (e *env) senderAvatar(ctx context.Context, snap material.Snapshot) *profile
 	return res.Avatar
 }
 
-func (e *env) imageEntry(u imageUse, r enrich.ImageResult) string {
+func (e *execState) imageEntry(u imageUse, r enrich.ImageResult) string {
 	for _, it := range e.tr.Images {
 		if it.FileUniqueID == r.FileUniqueID && it.Kind == r.Kind {
 			return it.ID

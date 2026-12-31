@@ -26,43 +26,97 @@ import (
 	"github.com/madousho-ai/madoumaki/internal/store"
 )
 
-type taskState struct {
-	botID      int64
-	epoch      int64
-	ownerTgID  int64
+// execState is what one execution shares across every frame it enters.
+type execState struct {
+	r         *Runner
+	exec      *execution
+	taskID    string
+	group     *store.Group
+	snap      material.Snapshot
+	evt       nodes.Evt
+	runAt     int64
+	tr        *records.Trace
+	botID     int64
+	epoch     int64
+	ownerTgID int64
+	// Set when a node failed because the group's service bot changed: the rest of the execution would act
+	// through a bot that no longer serves the group.
 	botChanged bool
 	deleted    map[int]bool
 	session    *enrich.Session
 	grants     grants.Set
-	exec       *execution
 	overlay    *groupkv.Overlay
-}
-
-func newTaskState() *taskState { return &taskState{deleted: map[int]bool{}} }
-
-type env struct {
-	r        *Runner
-	snap     material.Snapshot
-	src      nodes.EventSourceConfig
-	taskID   string
-	groupID  int64
-	profiles []records.ProfileUse
-	stopped  bool
-	group    *store.Group
-	task     *taskState
-	tr       *records.Trace
-	node     *blueprint.GraphNode
+	// Main blueprint node ID → the sub blueprint it called when the bypass was set (T078 loads these).
+	bypasses map[string]int64
 	admins   []nodes.Admin
 	adminsOK bool
 	pngs     map[string]*imaging.Image
 	pooled   map[string]bool
 	dry      bool
-	runAt    int64
 }
 
-var _ nodes.Env = (*env)(nil)
+func newExecState(r *Runner, taskID string, g *store.Group, tr *records.Trace) *execState {
+	return &execState{r: r, taskID: taskID, group: g, snap: tr.Snapshot, evt: nodes.EvtValue(tr.Event, tr.Snapshot),
+		runAt: tr.StartedAt.Unix(), tr: tr, deleted: map[int]bool{}}
+}
 
-func (e *env) startEnrichment() {
+// frame is one graph being walked: the main blueprint, or one call of a sub blueprint. Blueprint variables and
+// material enrichment belong to the frame; everything else is the execution's. It is the nodes.Env a node of
+// this graph runs against.
+type frame struct {
+	*execState
+	bp     records.FrameBlueprint
+	graph  *blueprint.Graph
+	main   bool
+	plain  []nodes.PlainInput
+	inputs map[string]nodes.Arg
+	vars   map[string]nodes.Value
+	rec    *records.Frame
+	node   *blueprint.GraphNode
+}
+
+var _ nodes.Env = (*frame)(nil)
+
+func (s *execState) newFrame(bp records.FrameBlueprint, g *blueprint.Graph, main bool, en nodes.Enrich, rec *records.Frame) *frame {
+	rec.Blueprint = bp
+	if rec.Steps == nil {
+		rec.Steps = []records.Step{}
+	}
+	f := &frame{execState: s, bp: bp, graph: g, main: main, vars: map[string]nodes.Value{}, rec: rec}
+	f.startEnrichment(en)
+	return f
+}
+
+// frameEnd is how walking a frame ended; the caller of the frame decides what it means for the execution.
+type frameEnd int
+
+const (
+	frameReturned frameEnd = iota
+	frameFailed
+	// The execution must not go on in any frame (service bot changed); a call node does not take its failed output.
+	frameAborted
+)
+
+// callRequest and callResult are the shape of entering a sub blueprint from a call node of a frame. Calls are
+// not executable yet: call_blueprint has no node implementation (T075).
+type callRequest struct {
+	Node   *blueprint.GraphNode
+	Callee string
+	Inputs map[string]nodes.Arg
+}
+
+type callResult struct {
+	End   string
+	Frame *records.Frame
+}
+
+var errCallNotImplemented = errors.New("runner: calling a sub blueprint is not implemented")
+
+func (f *frame) Call(context.Context, callRequest) (callResult, error) {
+	return callResult{}, errCallNotImplemented
+}
+
+func (f *frame) startEnrichment(src nodes.Enrich) {
 	state := func(on, granted bool) string {
 		switch {
 		case !on:
@@ -72,26 +126,26 @@ func (e *env) startEnrichment() {
 		}
 		return records.EnrichmentOn
 	}
-	g := e.task.grants
-	e.tr.Enrichment = &records.Enrichment{
-		References:      state(e.src.References, g.References),
-		PublicPages:     state(e.src.PublicPages, g.PublicPages),
-		Images:          state(e.src.Images, g.Images),
-		PersonalChannel: state(e.src.PersonalChannel, g.PersonalChannel),
+	g := f.grants
+	f.rec.Enrich = &records.Enrichment{
+		References:      state(src.References, g.References),
+		PublicPages:     state(src.PublicPages, g.PublicPages),
+		Images:          state(src.Images, g.Images),
+		PersonalChannel: state(src.PersonalChannel, g.PersonalChannel),
 	}
 }
 
-func (e *env) startImageStorage(g *blueprint.Graph) {
+func (s *execState) startImageStorage(g *blueprint.Graph) {
 	is := &records.ImageStorage{Wanted: records.ImageStorageMetadata, Actual: records.ImageStorageMetadata}
 	for _, n := range g.Nodes {
 		if n.Kind != nodes.KindRecordSink {
 			continue
 		}
 		k, _ := nodes.Get(nodes.KindRecordSink)
-		c, errs := k.ParseConfig(n.Config, nil)
+		c, errs := k.ParseConfig(n.Config)
 		if rc, ok := c.(*nodes.RecordSinkConfig); ok && len(errs) == 0 && rc.ImageStorage == nodes.ImageStorageStored {
 			is.Wanted = records.ImageStorageStored
-			if e.task.grants.ImageStorage {
+			if s.grants.ImageStorage {
 				is.Actual = records.ImageStorageStored
 			} else {
 				is.Downgraded = true
@@ -99,11 +153,11 @@ func (e *env) startImageStorage(g *blueprint.Graph) {
 		}
 		break
 	}
-	e.tr.ImageStorage = is
+	s.tr.ImageStore = is
 }
 
-func (e *env) on(it grants.Item) bool {
-	en := e.tr.Enrichment
+func (f *frame) on(it grants.Item) bool {
+	en := f.rec.Enrich
 	if en == nil {
 		return false
 	}
@@ -122,23 +176,25 @@ func (e *env) on(it grants.Item) bool {
 	return false
 }
 
-func (e *env) Snapshot() material.Snapshot { return e.snap }
-func (e *env) TaskID() string              { return e.taskID }
-func (e *env) GroupID() int64              { return e.groupID }
-
-func (e *env) StopFolder() {
-	if !e.dry {
-		e.stopped = true
-	}
+func (f *frame) Frame() nodes.Frame {
+	return nodes.Frame{Evt: f.evt, InSub: !f.main, Plain: f.plain, Inputs: f.inputs, Vars: f.vars}
 }
 
-func (e *env) Group() nodes.GroupInfo {
+func (f *frame) parseContext() nodes.ParseContext {
+	return nodes.ParseContext{Event: f.evt.Event, Inputs: f.plain, InSub: !f.main}
+}
+
+func (e *frame) Snapshot() material.Snapshot { return e.snap }
+func (e *frame) TaskID() string              { return e.taskID }
+func (e *frame) GroupID() int64              { return e.group.ID }
+
+func (e *frame) Group() nodes.GroupInfo {
 	return nodes.GroupInfo{ID: e.group.ID, ChatID: e.group.ChatID, Type: e.group.Type, Title: e.group.Title}
 }
 
-func (e *env) Deleted(messageID int) bool { return e.task.deleted[messageID] }
+func (e *frame) Deleted(messageID int) bool { return e.deleted[messageID] }
 
-func (e *env) KV(ctx context.Context, req nodes.KVRequest) (nodes.KVOutcome, error) {
+func (e *frame) KV(ctx context.Context, req nodes.KVRequest) (nodes.KVOutcome, error) {
 	svc := e.r.o.GroupKV
 	if svc == nil {
 		return nodes.KVOutcome{}, errors.New("runner: no group kv service")
@@ -166,7 +222,7 @@ func (e *env) KV(ctx context.Context, req nodes.KVRequest) (nodes.KVOutcome, err
 		}
 		if !t.Free && t.Wait > 0 {
 			start := e.r.now()
-			err := e.r.park(ctx, e.task.exec, func(ctx context.Context) error {
+			err := e.r.park(ctx, e.exec, func(ctx context.Context) error {
 				defer leave()
 				return svc.Await(ctx, t)
 			})
@@ -184,7 +240,7 @@ func (e *env) KV(ctx context.Context, req nodes.KVRequest) (nodes.KVOutcome, err
 	return nodes.KVOutcome{Result: res, Waited: waited}, nil
 }
 
-func (e *env) kvDry(ctx context.Context, svc *groupkv.Service, req nodes.KVRequest) (nodes.KVOutcome, error) {
+func (e *frame) kvDry(ctx context.Context, svc *groupkv.Service, req nodes.KVRequest) (nodes.KVOutcome, error) {
 	eff, err := svc.Effective(ctx, e.group.ID)
 	if err != nil {
 		return nodes.KVOutcome{}, &groupkv.Error{Reason: groupkv.ReasonStorage}
@@ -192,31 +248,31 @@ func (e *env) kvDry(ctx context.Context, svc *groupkv.Service, req nodes.KVReque
 	if eff.Disabled {
 		return nodes.KVOutcome{}, &groupkv.Error{Reason: groupkv.ReasonDisabled}
 	}
-	if e.task.overlay == nil {
-		e.task.overlay = groupkv.NewOverlay()
+	if e.overlay == nil {
+		e.overlay = groupkv.NewOverlay()
 	}
-	res, err := svc.ExecOverlay(ctx, e.task.overlay, groupkv.Request{GroupID: e.group.ID, Cmd: req.Cmd, Args: req.Args})
+	res, err := svc.ExecOverlay(ctx, e.overlay, groupkv.Request{GroupID: e.group.ID, Cmd: req.Cmd, Args: req.Args})
 	if err != nil {
 		return nodes.KVOutcome{}, err
 	}
 	return nodes.KVOutcome{Result: res, DryRun: req.Cmd.Write}, nil
 }
 
-func (e *env) RunAt() int64 { return e.runAt }
+func (e *frame) RunAt() int64 { return e.runAt }
 
-func (e *env) RecordURL() string {
-	if e.tr.Recorded == nil {
+func (e *frame) RecordURL() string {
+	if len(e.tr.Recorded) == 0 {
 		return ""
 	}
-	return fmt.Sprintf("%s/groups/%d/records/by-trace/%s", strings.TrimRight(e.r.o.PublicURL, "/"), e.group.ID, e.tr.ID)
+	return fmt.Sprintf("%s/groups/%d/records/by-trace/%s", strings.TrimRight(e.r.o.PublicURL, "/"), e.group.ID, e.tr.Task)
 }
 
-func (e *env) Act(ctx context.Context, req actions.Request) actions.Result {
+func (e *frame) Act(ctx context.Context, req actions.Request) actions.Result {
 	g := e.group
 	req.Group = actions.GroupInfo{ID: g.ID, ChatID: g.ChatID, Type: g.Type, Title: g.Title, MuteChannelAsBan: g.MuteChannelAsBan}
-	req.BotID, req.Epoch, req.OwnerTgID = e.task.botID, e.task.epoch, e.task.ownerTgID
-	req.Source = actions.Source{Kind: store.ActionSourceBlueprint, BlueprintID: e.tr.BlueprintID, BlueprintName: e.tr.BlueprintName,
-		Version: e.tr.Version, TaskID: e.tr.TaskID}
+	req.BotID, req.Epoch, req.OwnerTgID = e.botID, e.epoch, e.ownerTgID
+	req.Source = actions.Source{Kind: store.ActionSourceBlueprint, BlueprintID: e.bp.ID, BlueprintName: e.bp.Name,
+		Version: e.bp.Version, TaskID: e.taskID}
 	if e.node != nil {
 		req.Source.NodeID, req.Source.NodeName = e.node.ID, e.node.Name
 	}
@@ -226,7 +282,7 @@ func (e *env) Act(ctx context.Context, req actions.Request) actions.Result {
 		}
 		res := e.r.o.Plan.Plan(ctx, req)
 		if req.Action == actions.ActionDeleteMessage && res.Result != actions.ResultFailed {
-			e.task.deleted[req.MessageID] = true
+			e.deleted[req.MessageID] = true
 		}
 		return res
 	}
@@ -235,12 +291,12 @@ func (e *env) Act(ctx context.Context, req actions.Request) actions.Result {
 	}
 	res := e.r.o.Actions.Do(ctx, req)
 	if req.Action == actions.ActionDeleteMessage && res.Result == actions.ResultOK {
-		e.task.deleted[req.MessageID] = true
+		e.deleted[req.MessageID] = true
 	}
 	return res
 }
 
-func (e *env) Admins(ctx context.Context) ([]nodes.Admin, error) {
+func (e *frame) Admins(ctx context.Context) ([]nodes.Admin, error) {
 	if e.adminsOK {
 		return e.admins, nil
 	}
@@ -263,7 +319,7 @@ func (e *env) Admins(ctx context.Context) ([]nodes.Admin, error) {
 	return out, nil
 }
 
-func (e *env) Invoke(ctx context.Context, req llmupstreams.InvokeRequest) (llmupstreams.InvokeResult, error) {
+func (e *frame) Invoke(ctx context.Context, req llmupstreams.InvokeRequest) (llmupstreams.InvokeResult, error) {
 	switch {
 	case e.dry:
 		req.Source = llmupstreams.SourceDryRun
@@ -273,28 +329,25 @@ func (e *env) Invoke(ctx context.Context, req llmupstreams.InvokeRequest) (llmup
 	return e.r.o.LLMUpstreams.Invoke(ctx, req)
 }
 
-func (e *env) Profile(ctx context.Context, target int64) nodes.ProfileLookup {
-	if !e.src.SenderProfile {
-		return nodes.ProfileLookup{Status: nodes.ProfileSkipped}
-	}
-	if e.task.session == nil {
+func (e *frame) Profile(ctx context.Context, target int64) nodes.ProfileLookup {
+	if e.session == nil {
 		return nodes.ProfileLookup{Status: profiles.StatusFailed}
 	}
-	res := e.task.session.Sender(ctx, target)
+	res := e.session.Sender(ctx, target)
 	out := nodes.ProfileLookup{Status: res.Status, FromCache: res.Source != enrich.SourceFetched, FetchedAt: res.FetchedAt}
 	if res.Status == profiles.StatusOK {
 		out.Data = &material.Profile{Bio: res.Bio, Description: res.Description, EmojiStatus: res.EmojiStatus}
 	}
 	t := strconv.FormatInt(target, 10)
-	if res.Source != "" && !slices.ContainsFunc(e.profiles, func(u records.ProfileUse) bool { return u.Target == t }) {
-		e.profiles = append(e.profiles, records.ProfileUse{
+	if res.Source != "" && !slices.ContainsFunc(e.tr.Profiles, func(u records.ProfileUse) bool { return u.Target == t }) {
+		e.tr.Profiles = append(e.tr.Profiles, records.ProfileUse{
 			Kind: string(profiles.KindSender), Target: t, Source: res.Source, FetchedAt: res.FetchedAt.UTC(), Status: out.Status,
 		})
 	}
 	return out
 }
 
-func (e *env) PersonalChannel(ctx context.Context, p nodes.ParticipantValue) *nodes.PersonalChannel {
+func (e *frame) PersonalChannel(ctx context.Context, p nodes.ParticipantValue) *nodes.PersonalChannel {
 	r := e.channel(ctx, p.ID, p.IsChannel)
 	if r == nil {
 		return nil
@@ -309,8 +362,8 @@ func (e *env) PersonalChannel(ctx context.Context, p nodes.ParticipantValue) *no
 	return out
 }
 
-func (e *env) channel(ctx context.Context, user int64, isChannel bool) *enrich.ChannelResult {
-	s := e.task.session
+func (e *frame) channel(ctx context.Context, user int64, isChannel bool) *enrich.ChannelResult {
+	s := e.session
 	if !e.on(grants.PersonalChannel) || isChannel || user == 0 || s == nil {
 		return nil
 	}
@@ -331,7 +384,7 @@ func (e *env) channel(ctx context.Context, user int64, isChannel bool) *enrich.C
 	return &r
 }
 
-func (e *env) enrichChannels(ctx context.Context, snap material.Snapshot, blocks []string, extra *material.Extra) map[string]*enrich.ChannelResult {
+func (e *frame) enrichChannels(ctx context.Context, snap material.Snapshot, blocks []string, extra *material.Extra) map[string]*enrich.ChannelResult {
 	got := map[string]*enrich.ChannelResult{}
 	for _, b := range []string{material.BlockSender, material.BlockMember} {
 		if !slices.Contains(blocks, b) {
@@ -377,7 +430,7 @@ func (e *env) enrichChannels(ctx context.Context, snap material.Snapshot, blocks
 	return got
 }
 
-func (e *env) Enrich(ctx context.Context, snap material.Snapshot, blocks []string, ref llmupstreams.LLMUpstreamRef) nodes.Enriched {
+func (e *frame) Enrich(ctx context.Context, snap material.Snapshot, blocks []string, ref llmupstreams.LLMUpstreamRef) nodes.Enriched {
 	var out nodes.Enriched
 	out.Extra.SenderProfile, out.Missing = nodes.SenderProfile(ctx, e, snap, blocks)
 	var channels map[string]*enrich.ChannelResult
@@ -393,16 +446,14 @@ func (e *env) Enrich(ctx context.Context, snap material.Snapshot, blocks []strin
 	return out
 }
 
-func (e *env) enrichReferences(ctx context.Context, snap material.Snapshot, blocks []string, extra *material.Extra) {
+func (e *frame) enrichReferences(ctx context.Context, snap material.Snapshot, blocks []string, extra *material.Extra) {
 	bios := map[string][]material.Target{}
-	if e.src.SenderProfile {
-		for _, b := range []string{material.BlockSender, material.BlockMember} {
-			if !slices.Contains(blocks, b) {
-				continue
-			}
-			if bt := material.BioReferences(participantBio(snap, b, extra.SenderProfile)); len(bt) > 0 {
-				bios[b] = bt
-			}
+	for _, b := range []string{material.BlockSender, material.BlockMember} {
+		if !slices.Contains(blocks, b) {
+			continue
+		}
+		if bt := material.BioReferences(participantBio(snap, b, extra.SenderProfile)); len(bt) > 0 {
+			bios[b] = bt
 		}
 	}
 	refs := map[string]*material.RefProfile{}
@@ -410,7 +461,7 @@ func (e *env) enrichReferences(ctx context.Context, snap material.Snapshot, bloc
 	if len(bios) > 0 {
 		extra.BioLinks = map[string][]material.BioLink{}
 	}
-	s := e.task.session
+	s := e.session
 	if s == nil {
 		return
 	}
@@ -475,9 +526,9 @@ func participantBio(snap material.Snapshot, block string, p *material.Profile) s
 	return ""
 }
 
-func (e *env) recordUse(u records.ProfileUse) {
-	if slices.ContainsFunc(e.profiles, func(x records.ProfileUse) bool { return x.Kind == u.Kind && x.Target == u.Target }) {
+func (s *execState) recordUse(u records.ProfileUse) {
+	if slices.ContainsFunc(s.tr.Profiles, func(x records.ProfileUse) bool { return x.Kind == u.Kind && x.Target == u.Target }) {
 		return
 	}
-	e.profiles = append(e.profiles, u)
+	s.tr.Profiles = append(s.tr.Profiles, u)
 }

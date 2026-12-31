@@ -66,13 +66,10 @@ type Images interface {
 	Put(ctx context.Context, key string, img imaging.Image, paired bool) error
 }
 
-type CandidatesFunc func(ctx context.Context, groupID int64, event string) ([]blueprint.Candidate, error)
-
 type Options struct {
 	DB             *gorm.DB
 	KV             *kv.Store
 	Bots           Bots
-	Blueprints     CandidatesFunc
 	Records        Records
 	QuotaMarks     QuotaMarks
 	Enrich         *enrich.Service
@@ -142,12 +139,6 @@ func New(o Options) *Runner {
 	}
 	if o.Enrich == nil {
 		o.Enrich = enrich.New(enrich.Options{})
-	}
-	if o.Blueprints == nil {
-		db := o.DB
-		o.Blueprints = func(ctx context.Context, groupID int64, event string) ([]blueprint.Candidate, error) {
-			return blueprint.Candidates(ctx, db, groupID, event)
-		}
 	}
 	root, stop := context.WithCancel(context.Background())
 	return &Runner{o: o, slots: newSlots(o.Slots), root: root, stop: stop, waitGroups: map[int64]int{}}
@@ -284,90 +275,78 @@ func (r *Runner) process(ctx context.Context, x *execution, taskID string, p que
 	if owner != 0 {
 		bot.OwnerTgID = &owner
 	}
-
-	cands, err := r.o.Blueprints(ctx, g.ID, st.Snapshot.Event)
-	if err != nil {
-		log.WarnContext(ctx, "runner read blueprints failed", "err", err)
+	if g.HeadCommitID == nil {
+		log.DebugContext(ctx, "runner drop task", "reason", intake.ReasonNotWired)
 		return
 	}
-	edited := st.Snapshot.Message != nil && st.Snapshot.Message.EditDate != 0
+	mainBP, err := store.GetMainBlueprint(ctx, r.o.DB, g.ID)
+	if err != nil {
+		log.ErrorContext(ctx, "runner read main blueprint failed", "err", err)
+		return
+	}
 	trigger := p.Trigger
 	if trigger == "" {
 		trigger = records.TriggerAuto
 	}
+	tr := r.newTrace(taskID, trigger, g.ID, &st)
+	tr.Bot = bot
+	tr.Commit = new(*g.HeadCommitID)
+	debugOn := mainBP.DebugUntil != nil && mainBP.DebugUntil.After(r.o.Clock())
+	tr.Main.Blueprint = records.FrameBlueprint{ID: mainBP.ID, Key: mainBP.Key}
+	graph, err := r.loadMain(ctx, g.ID, *g.HeadCommitID, mainBP, &tr.Main.Blueprint)
 	if queued := r.o.Clock().Sub(st.AcceptedAt); x == nil || (r.o.MaxWait > 0 && queued > r.o.MaxWait) {
-		r.expire(ctx, taskID, trigger, g.ID, bot, cands, &st, edited, queued, log)
+		r.expire(ctx, tr, queued, log)
 		return
 	}
-	stopped := map[int64]bool{}
-	task := newTaskState()
-	task.exec = x
-	task.botID, task.epoch, task.ownerTgID = p.BotID, p.Epoch, owner
-	r.prepareTask(ctx, task, g, p.BotID, log)
-	for _, c := range cands {
-		if ctx.Err() != nil {
-			break
-		}
-		if blueprint.Excluded(c.SourceConfig, st.Facts, edited) {
-			continue
-		}
-		b, err := store.GetBlueprint(ctx, r.o.DB, g.ID, c.BlueprintID)
-		if errors.Is(err, store.ErrNotFound) {
-			continue
-		}
-		if err == nil && (!b.Enabled || stopped[b.FolderID]) {
-			continue
-		}
-		if b == nil {
-			b = &store.Blueprint{ID: c.BlueprintID, GroupID: g.ID}
-		}
-		tr := r.newTrace(taskID, trigger, g.ID, b, &st, edited)
-		tr.Bot = bot
-		debugOn := b.DebugUntil != nil && b.DebugUntil.After(r.o.Clock())
-		var ev *env
-		if err != nil {
-			log.ErrorContext(ctx, "runner read blueprint failed", "blueprint_id", c.BlueprintID, "err", err)
-			r.failNoVersion(&tr)
-		} else {
-			ev = r.execute(ctx, &tr, g, task, b, &st, c.SourceConfig, log)
-		}
-		r.finish(&tr, b, debugOn, ev, log)
-		if err == nil && tr.StoppedFolder {
-			stopped[b.FolderID] = true
-		}
-		if task.botChanged {
-			break
-		}
+	if err != nil {
+		log.ErrorContext(ctx, "runner read main blueprint version failed", "blueprint_id", mainBP.ID, "commit_id", *g.HeadCommitID, "err", err)
+		r.failNoVersion(&tr)
+		r.finish(&tr, debugOn, nil, log)
+		return
 	}
+	s := newExecState(r, taskID, g, &tr)
+	s.exec = x
+	s.botID, s.epoch, s.ownerTgID = p.BotID, p.Epoch, owner
+	r.prepareTask(ctx, s, g, p.BotID, log)
+	r.runMain(ctx, s, graph, log)
+	r.finish(&tr, debugOn, s, log)
 }
 
-func (r *Runner) expire(ctx context.Context, taskID, trigger string, groupID int64, bot *records.TraceBot, cands []blueprint.Candidate, st *intake.Staged, edited bool, queued time.Duration, log *slog.Logger) {
-	n := 0
-	for _, c := range cands {
-		if blueprint.Excluded(c.SourceConfig, st.Facts, edited) {
-			continue
-		}
-		b, err := store.GetBlueprint(ctx, r.o.DB, groupID, c.BlueprintID)
-		if err != nil || !b.Enabled {
-			continue
-		}
-		// Whether an earlier blueprint in the folder would have stopped it is only known by executing that one, so every blueprint that would have run gets its own entry.
-		tr := r.newTrace(taskID, trigger, groupID, b, st, edited)
-		tr.Bot = bot
-		tr.Outcome = records.OutcomeExpired
-		tr.Version = b.CurrentVersion
-		n++
-		if r.o.Records == nil {
-			continue
-		}
+// loadMain reads the main blueprint's version in the given commit; the whole execution uses this commit even
+// if someone commits meanwhile.
+func (r *Runner) loadMain(ctx context.Context, groupID, commitID int64, b *store.Blueprint, fb *records.FrameBlueprint) (*blueprint.Graph, error) {
+	_, items, err := store.GetCommit(ctx, r.o.DB, groupID, commitID)
+	if err != nil {
+		return nil, err
+	}
+	i := slices.IndexFunc(items, func(it store.BlueprintCommitItem) bool { return it.BlueprintID == b.ID })
+	if i < 0 {
+		return nil, fmt.Errorf("commit %d has no main blueprint", commitID)
+	}
+	fb.Name = items[i].Name
+	v, err := store.GetVersionByID(ctx, r.o.DB, groupID, items[i].VersionID)
+	if err != nil {
+		return nil, err
+	}
+	fb.Version = v.Version
+	g, err := blueprint.DecodeGraph([]byte(v.Graph), true)
+	if err != nil {
+		return nil, err
+	}
+	return &g, nil
+}
+
+func (r *Runner) expire(ctx context.Context, tr records.Trace, queued time.Duration, log *slog.Logger) {
+	tr.Outcome = records.OutcomeExpired
+	if r.o.Records != nil {
 		wctx, cancel := context.WithTimeout(context.Background(), r.o.CleanupTimeout)
-		err = r.o.Records.WriteTrace(wctx, tr, records.KeptForExpired)
+		err := r.o.Records.WriteTrace(wctx, tr, records.KeptForExpired)
 		cancel()
 		if err != nil {
-			log.ErrorContext(ctx, "runner write trace failed", "blueprint_id", tr.BlueprintID, "err", err)
+			log.ErrorContext(ctx, "runner write trace failed", "blueprint_id", tr.Main.Blueprint.ID, "err", err)
 		}
 	}
-	log.InfoContext(ctx, "runner task expired", "queued_ms", queued.Milliseconds(), "count", n)
+	log.InfoContext(ctx, "runner task expired", "queued_ms", queued.Milliseconds())
 }
 
 func (r *Runner) cleanup(taskID string, log *slog.Logger) {
@@ -379,21 +358,21 @@ func (r *Runner) cleanup(taskID string, log *slog.Logger) {
 	}
 }
 
-func (r *Runner) newTrace(taskID, trigger string, groupID int64, b *store.Blueprint, st *intake.Staged, edited bool) records.Trace {
+func (r *Runner) newTrace(taskID, trigger string, groupID int64, st *intake.Staged) records.Trace {
+	edited := st.Snapshot.Message != nil && st.Snapshot.Message.EditDate != 0
 	tr := records.Trace{
-		V:             records.TraceVersion,
-		ID:            fmt.Sprintf("%s-%d", taskID, b.ID),
-		TaskID:        taskID,
-		GroupID:       groupID,
-		BlueprintID:   b.ID,
-		BlueprintName: b.Name,
-		Event:         st.Snapshot.Event,
-		Trigger:       trigger,
-		Edited:        edited,
-		StartedAt:     r.now(),
-		Snapshot:      st.Snapshot,
-		Profiles:      []records.ProfileUse{},
-		Steps:         []records.Step{},
+		V:         records.TraceVersion,
+		Task:      taskID,
+		GroupID:   groupID,
+		Event:     st.Snapshot.Event,
+		Trigger:   trigger,
+		Edited:    edited,
+		StartedAt: r.now(),
+		Snapshot:  st.Snapshot,
+		Labels:    []string{},
+		Recorded:  []records.RecordedAt{},
+		Profiles:  []records.ProfileUse{},
+		Main:      records.Frame{Steps: []records.Step{}},
 	}
 	if !st.AcceptedAt.IsZero() {
 		q := tr.StartedAt.Sub(st.AcceptedAt).Milliseconds()
@@ -403,12 +382,6 @@ func (r *Runner) newTrace(taskID, trigger string, groupID int64, b *store.Bluepr
 		d := time.Unix(int64(st.Snapshot.Message.EditDate), 0).UTC()
 		tr.EditDate = &d
 	}
-	if f := st.Facts.Message; f != nil {
-		tr.Facts = records.Facts{SenderIsAdmin: &f.SenderIsAdmin, SenderIsBot: &f.SenderIsBot, AutomaticForward: &f.AutomaticForward}
-	}
-	if f := st.Facts.Join; f != nil {
-		tr.Facts = records.Facts{MemberIsBot: &f.MemberIsBot, AddedByAdmin: &f.AddedByAdmin}
-	}
 	return tr
 }
 
@@ -416,125 +389,113 @@ func (r *Runner) now() time.Time { return r.o.Clock().UTC() }
 
 func (r *Runner) failNoVersion(tr *records.Trace) {
 	e := internalErr()
-	tr.Steps = append(tr.Steps, records.Step{StartedAt: r.now(), Status: records.StatusFailed, Error: &e})
+	tr.Main.Steps = append(tr.Main.Steps, records.Step{StartedAt: r.now(), Status: records.StatusFailed, Error: &e})
 	tr.Outcome = records.OutcomeFailed
 }
 
-func (r *Runner) execute(ctx context.Context, tr *records.Trace, grp *store.Group, task *taskState, b *store.Blueprint, st *intake.Staged, src nodes.EventSourceConfig, log *slog.Logger) *env {
-	v, err := store.GetVersion(ctx, r.o.DB, b.GroupID, b.ID, b.CurrentVersion)
-	if err != nil {
-		log.ErrorContext(ctx, "runner read version failed", "blueprint_id", b.ID, "version", b.CurrentVersion, "err", err)
-		r.failNoVersion(tr)
-		return nil
-	}
-	tr.VersionID, tr.Version = v.ID, v.Version
-	g, err := blueprint.DecodeGraph(v.Graph)
-	if err != nil {
-		log.ErrorContext(ctx, "runner bad graph", "blueprint_id", b.ID, "version", v.Version, "err", err)
-		r.failNoVersion(tr)
-		return nil
-	}
-	pending, err := blueprint.DecodePending(v.PendingSendNodes)
-	if err != nil {
-		log.ErrorContext(ctx, "runner bad pending send nodes", "blueprint_id", b.ID, "version", v.Version, "err", err)
-		r.failNoVersion(tr)
-		return nil
-	}
-	ev := &env{r: r, snap: st.Snapshot, src: src, taskID: tr.TaskID, groupID: tr.GroupID, group: grp, task: task, tr: tr, runAt: tr.StartedAt.Unix()}
-	ev.startEnrichment()
-	ev.startImageStorage(&g)
-	r.walk(ctx, &g, pending, src, ev, tr, log)
-	return ev
-}
-
-func (r *Runner) walk(ctx context.Context, g *blueprint.Graph, pending []string, src nodes.EventSourceConfig, ev *env, tr *records.Trace, log *slog.Logger) {
-	var node *blueprint.GraphNode
-	byID := make(map[string]*blueprint.GraphNode, len(g.Nodes))
-	for i := range g.Nodes {
-		n := &g.Nodes[i]
-		byID[n.ID] = n
-		if n.Kind == nodes.KindEventSource && node == nil {
-			node = n
-		}
-	}
-	defer func() {
-		tr.Profiles = append(tr.Profiles, ev.profiles...)
-		tr.StoppedFolder = tr.StoppedFolder || ev.stopped
-	}()
-	if node == nil {
-		log.ErrorContext(ctx, "runner graph has no source", "blueprint_id", tr.BlueprintID, "version", tr.Version)
+// runMain walks the main blueprint from the event source of this event. Any node failing in the main
+// blueprint fails the whole execution.
+func (r *Runner) runMain(ctx context.Context, s *execState, g *blueprint.Graph, log *slog.Logger) {
+	tr := s.tr
+	src, en, ok := sourceOf(g, tr.Event)
+	if !ok {
+		log.ErrorContext(ctx, "runner graph has no source", "blueprint_id", tr.Main.Blueprint.ID, "version", tr.Main.Blueprint.Version, "event", tr.Event)
 		r.failNoVersion(tr)
 		return
 	}
-	source := &nodes.Source{Ref: node.Ref, Config: &src}
-	next := make(map[blueprint.PortRef]string, len(g.Edges))
-	feeds := make(map[blueprint.PortRef]blueprint.PortRef, len(g.Edges))
-	for _, e := range g.Edges {
-		next[e.From] = e.To.Node
-		feeds[e.To] = e.From
+	f := s.newFrame(tr.Main.Blueprint, g, true, en, &tr.Main)
+	s.startImageStorage(g)
+	switch r.walk(ctx, f, src, log) {
+	case frameReturned:
+		tr.Outcome = records.OutcomeOK
+	case frameAborted:
+		tr.Outcome = records.OutcomeAborted
+	default:
+		tr.Outcome = records.OutcomeFailed
 	}
-	vals := map[blueprint.PortRef]nodes.Value{}
-	ran := map[string]bool{}
+}
 
+// sourceOf finds the event source the main blueprint starts from for this event, with its enrichment settings.
+func sourceOf(g *blueprint.Graph, event string) (*blueprint.GraphNode, nodes.Enrich, bool) {
+	id := blueprint.SourceNodeID(event)
+	i := slices.IndexFunc(g.Nodes, func(n blueprint.GraphNode) bool { return n.ID == id })
+	if i < 0 || g.Nodes[i].Kind != nodes.KindEventSource {
+		return nil, nodes.Enrich{}, false
+	}
+	n := &g.Nodes[i]
+	k, _ := nodes.Get(nodes.KindEventSource)
+	c, errs := k.ParseConfig(n.Config)
+	sc, ok := c.(*nodes.EventSourceConfig)
+	if len(errs) > 0 || !ok {
+		return n, nodes.Enrich{}, true
+	}
+	return n, sc.Enrich, true
+}
+
+// walk runs one frame from node until an execution output with no edge, or a node fails. Every frame has its
+// own step limit (its node count); the task timeout is the execution's.
+func (r *Runner) walk(ctx context.Context, f *frame, node *blueprint.GraphNode, log *slog.Logger) frameEnd {
+	g := f.graph
+	byID := make(map[string]*blueprint.GraphNode, len(g.Nodes))
+	for i := range g.Nodes {
+		byID[g.Nodes[i].ID] = &g.Nodes[i]
+	}
+	type out struct{ node, port string }
+	next := make(map[out]string, len(g.Edges))
+	for _, e := range g.Edges {
+		next[out{e.From, e.Port}] = e.To
+	}
 	for steps := 1; ; steps++ {
 		step := records.Step{NodeID: node.ID, Kind: node.Kind, Name: node.Name, StartedAt: r.now()}
 		if steps > len(g.Nodes) {
-			log.ErrorContext(ctx, "runner step limit exceeded", "blueprint_id", tr.BlueprintID, "node_id", node.ID)
-			r.fail(tr, step, internalErr())
-			return
+			log.ErrorContext(ctx, "runner step limit exceeded", "blueprint_id", f.bp.ID, "node_id", node.ID)
+			r.fail(f, step, internalErr())
+			return frameFailed
 		}
-		if slices.Contains(pending, node.ID) {
-			ran[node.ID] = true
-			port := nodes.PortOut
-			step.Status, step.Port, step.Held = records.StatusOK, &port, records.HeldOwnerEnable
-			tr.Steps = append(tr.Steps, step)
-			to, ok := next[blueprint.PortRef{Node: node.ID, Port: port}]
-			if !ok || byID[to] == nil {
-				tr.Outcome = records.OutcomeEnded
-				return
-			}
-			node = byID[to]
-			continue
-		}
-		ev.node = node
-		res, _, err := r.run(ctx, ev, node, source, func(p nodes.Port) nodes.Value {
-			from, ok := feeds[blueprint.PortRef{Node: node.ID, Port: p.Name}]
-			if !ok || !ran[from.Node] {
-				return nil
-			}
-			return vals[from]
-		}, log)
+		f.node = node
+		res, inputs, err := r.run(ctx, f, node, log)
 		step.DurationMS = r.now().Sub(step.StartedAt).Milliseconds()
-		ran[node.ID] = true
-		for name, val := range res.Vars {
-			vals[blueprint.PortRef{Node: node.ID, Port: name}] = val
+		step.Inputs = stepInputs(inputs)
+		if res.Var != nil {
+			f.vars[node.Ref] = res.Var
 		}
-		recordStepOutput(&step, res, err == nil, tr)
+		recordStepOutput(&step, res, err == nil, f.tr)
 		if err != nil {
-			r.failNode(ctx, ev, node, tr, step, err, log)
-			return
+			return r.failNode(ctx, f, node, step, err, log)
 		}
 		step.Status = records.StatusOK
 		if res.Port != "" {
 			p := res.Port
 			step.Port = &p
 		}
-		tr.Steps = append(tr.Steps, step)
+		f.rec.Steps = append(f.rec.Steps, step)
 		if node.Kind == nodes.KindRecordSink {
-			id := node.ID
-			tr.Recorded = &id
-			tr.Subject = res.Step.RecordSubject
+			f.tr.Recorded = append(f.tr.Recorded, records.RecordedAt{Blueprint: f.bp.Key, Node: node.ID})
+			if res.Step.RecordSubject != "" {
+				f.tr.Subject = res.Step.RecordSubject
+			}
 		}
-		if ev.dry {
-			dryStep(tr, node, &tr.Steps[len(tr.Steps)-1])
+		if f.dry {
+			dryStep(f.tr, node, &f.rec.Steps[len(f.rec.Steps)-1])
 		}
-		to, ok := next[blueprint.PortRef{Node: node.ID, Port: res.Port}]
+		to, ok := next[out{node.ID, res.Port}]
 		if !ok || byID[to] == nil {
-			tr.Outcome = records.OutcomeEnded
-			return
+			return frameReturned
 		}
 		node = byID[to]
 	}
+}
+
+func stepInputs(in map[string]nodes.InputTrace) map[string]records.StepInput {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]records.StepInput, len(in))
+	for name, t := range in {
+		out[name] = records.StepInput{Ref: t.Ref, Const: t.Const,
+			Got: records.InputGot{Snapshot: t.Got.Snapshot, Nil: t.Got.Nil, Value: t.Got.Value}}
+	}
+	return out
 }
 
 func recordStepOutput(step *records.Step, res nodes.Result, ok bool, tr *records.Trace) {
@@ -556,21 +517,31 @@ func recordStepOutput(step *records.Step, res nodes.Result, ok bool, tr *records
 	}
 }
 
-func (r *Runner) failNode(ctx context.Context, ev *env, node *blueprint.GraphNode, tr *records.Trace, step records.Step, err error, log *slog.Logger) {
+// failNode records a failed step. Quota and group KV busy marks go on the blueprint the node is in.
+func (r *Runner) failNode(ctx context.Context, f *frame, node *blueprint.GraphNode, step records.Step, err error, log *slog.Logger) frameEnd {
 	e := classify(ctx, err)
 	if e.Category == CategoryInternal && !errors.Is(err, errPanic) {
-		log.ErrorContext(ctx, "runner node failed", "blueprint_id", tr.BlueprintID, "node_id", node.ID, "err", err)
+		log.ErrorContext(ctx, "runner node failed", "blueprint_id", f.bp.ID, "node_id", node.ID, "err", err)
 	}
-	if e.Category == CategoryQuota && !ev.dry {
-		r.markQuota(tr, &step, err, log)
+	if e.Category == CategoryQuota && !f.dry {
+		r.markQuota(f.bp.ID, &step, err, log)
 	}
-	if e.Category == CategoryGroupKV && e.Reason == groupkv.ReasonBusy && !ev.dry {
-		r.markBusy(tr, ev.group.ID, &step, log)
+	if e.Category == CategoryGroupKV && e.Reason == groupkv.ReasonBusy && !f.dry {
+		r.markBusy(f.bp.ID, f.group.ID, &step, log)
 	}
+	r.fail(f, step, e)
 	if e.Category == CategoryServiceBotChanged {
-		ev.task.botChanged = true
+		f.botChanged = true
 	}
-	r.fail(tr, step, e)
+	if aborted(e) {
+		return frameAborted
+	}
+	return frameFailed
+}
+
+// aborted is R8's "中止": the execution stops in every frame instead of a call node taking its failed output.
+func aborted(e records.StepError) bool {
+	return e.Category == CategoryServiceBotChanged || e.Category == CategoryTimeout && e.Reason == ReasonTaskTimeout
 }
 
 func mergeLabels(tr *records.Trace, labels []string) *records.StepLabels {
@@ -588,41 +559,40 @@ func mergeLabels(tr *records.Trace, labels []string) *records.StepLabels {
 	return out
 }
 
-func (r *Runner) markQuota(tr *records.Trace, step *records.Step, err error, log *slog.Logger) {
+func (r *Runner) markQuota(blueprintID int64, step *records.Step, err error, log *slog.Logger) {
 	var qe *llmupstreams.QuotaError
 	if r.o.QuotaMarks == nil || !errors.As(err, &qe) {
 		return
 	}
-	f := records.QuotaFailure{BlueprintID: tr.BlueprintID, At: r.now(), NodeID: step.NodeID, NodeName: step.Name, ResetAt: qe.ResetAt}
+	f := records.QuotaFailure{BlueprintID: blueprintID, At: r.now(), NodeID: step.NodeID, NodeName: step.Name, ResetAt: qe.ResetAt}
 	if d := step.Decision; d != nil && d.LLMUpstream != nil {
 		f.LLMUpstreamID, f.LLMUpstreamName = d.LLMUpstream.ID, d.LLMUpstream.Name
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), r.o.CleanupTimeout)
 	defer cancel()
 	if err := r.o.QuotaMarks.MarkQuotaFailure(ctx, f); err != nil {
-		log.Error("runner mark quota failure failed", "blueprint_id", tr.BlueprintID, "err", err)
+		log.Error("runner mark quota failure failed", "blueprint_id", blueprintID, "err", err)
 	}
 }
 
-func (r *Runner) markBusy(tr *records.Trace, groupID int64, step *records.Step, log *slog.Logger) {
+func (r *Runner) markBusy(blueprintID, groupID int64, step *records.Step, log *slog.Logger) {
 	if r.o.GroupKV == nil {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), r.o.CleanupTimeout)
 	defer cancel()
-	if err := r.o.GroupKV.MarkBusy(ctx, tr.BlueprintID, groupID, step.NodeID, step.Name, r.now()); err != nil {
-		log.Error("runner mark group kv busy failed", "blueprint_id", tr.BlueprintID, "err", err)
+	if err := r.o.GroupKV.MarkBusy(ctx, blueprintID, groupID, step.NodeID, step.Name, r.now()); err != nil {
+		log.Error("runner mark group kv busy failed", "blueprint_id", blueprintID, "err", err)
 	}
 }
 
-func (r *Runner) fail(tr *records.Trace, step records.Step, e records.StepError) {
+func (r *Runner) fail(f *frame, step records.Step, e records.StepError) {
 	step.Status = records.StatusFailed
 	step.Error = &e
-	tr.Steps = append(tr.Steps, step)
-	tr.Outcome = records.OutcomeFailed
+	f.rec.Steps = append(f.rec.Steps, step)
 }
 
-func (r *Runner) run(ctx context.Context, ev *env, n *blueprint.GraphNode, source *nodes.Source, input func(nodes.Port) nodes.Value, log *slog.Logger) (res nodes.Result, cfg nodes.Config, err error) {
+func (r *Runner) run(ctx context.Context, f *frame, n *blueprint.GraphNode, log *slog.Logger) (res nodes.Result, traces map[string]nodes.InputTrace, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			log.ErrorContext(ctx, "runner node panicked", "node_id", n.ID, "kind", n.Kind, "stack", string(debug.Stack()))
@@ -633,77 +603,80 @@ func (r *Runner) run(ctx context.Context, ev *env, n *blueprint.GraphNode, sourc
 	if !ok {
 		return nodes.Result{}, nil, fmt.Errorf("unknown node kind %q", n.Kind)
 	}
-	if n.Kind == nodes.KindEventSource {
-		cfg = source.Config
-	} else {
-		var errs []nodes.FieldError
-		cfg, errs = kind.ParseConfig(n.Config, source)
-		if len(errs) > 0 {
-			return nodes.Result{}, nil, fmt.Errorf("bad config: %v", errs)
-		}
+	cfg, errs := kind.ParseConfig(n.Config)
+	if len(errs) == 0 {
+		errs = nodes.Bind(n.Kind, cfg, f.parseContext(), n.Inputs)
 	}
-	in := map[string]nodes.Value{}
-	for _, p := range kind.Ports(cfg) {
-		if p.Kind != nodes.PortDataIn {
-			continue
-		}
-		v := input(p)
-		if v == nil && p.Required && !kind.AcceptsNil() {
-			return nodes.Result{}, cfg, &nilInputError{port: p.Name}
-		}
-		in[p.Name] = v
+	if len(errs) > 0 {
+		return nodes.Result{}, nil, fmt.Errorf("bad config: %v", errs)
 	}
-	res, err = kind.Run(ctx, ev, cfg, in)
-	return res, cfg, err
+	in, traces, err := nodes.ReadInputs(n.Kind, cfg, f.Frame(), n.Inputs)
+	if err != nil {
+		return nodes.Result{}, traces, err
+	}
+	res, err = kind.Run(ctx, f, cfg, in)
+	return res, traces, err
 }
 
-func (r *Runner) finish(tr *records.Trace, b *store.Blueprint, debugOn bool, ev *env, log *slog.Logger) {
+// finish writes what the execution leaves behind. For now only the main blueprint has a trace and a record:
+// per-frame rules for sub blueprints come with calls (T077, T128, T129).
+func (r *Runner) finish(tr *records.Trace, debugOn bool, s *execState, log *slog.Logger) {
 	tr.DurationMS = r.now().Sub(tr.StartedAt).Milliseconds()
-	if tr.Recorded != nil || tr.Outcome == records.OutcomeFailed || debugOn {
-		r.storeImages(tr, ev, log)
+	recorded := len(tr.Recorded) > 0
+	// The contract lists no trace for an aborted execution; it is kept the way a failed one is, so it is not lost.
+	failed := tr.Outcome == records.OutcomeFailed || tr.Outcome == records.OutcomeAborted
+	if recorded || failed || debugOn {
+		r.storeImages(tr, s, log)
 	}
-	if tr.Recorded != nil && r.o.Records != nil {
+	if recorded && r.o.Records != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), r.o.CleanupTimeout)
 		err := r.o.Records.WriteRecord(ctx, *tr)
 		cancel()
 		if err != nil {
-			log.Error("runner write record failed", "blueprint_id", tr.BlueprintID, "err", err)
+			log.Error("runner write record failed", "blueprint_id", tr.Main.Blueprint.ID, "err", err)
 			tr.Outcome = records.OutcomeFailed
 			tr.Error = &records.StepError{Category: CategoryInternal, Reason: ReasonRecordWrite}
+			failed = true
 		}
 	}
-	if tr.Outcome == records.OutcomeFailed && b.OnFailure == store.OnFailureStop {
-		tr.StoppedFolder = true
-	}
-	if (tr.Outcome == records.OutcomeFailed || debugOn) && r.o.Records != nil {
+	if (failed || debugOn) && r.o.Records != nil {
 		kept := records.KeptForDebug
-		if tr.Outcome == records.OutcomeFailed {
+		if failed {
 			kept = records.KeptForFailed
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), r.o.CleanupTimeout)
 		err := r.o.Records.WriteTrace(ctx, *tr, kept)
 		cancel()
 		if err != nil {
-			log.Error("runner write trace failed", "blueprint_id", tr.BlueprintID, "err", err)
+			log.Error("runner write trace failed", "blueprint_id", tr.Main.Blueprint.ID, "err", err)
 		}
 	}
-	attrs := []any{"blueprint_id", tr.BlueprintID, "version", tr.Version, "outcome", tr.Outcome, "duration_ms", tr.DurationMS}
+	attrs := []any{"blueprint_id", tr.Main.Blueprint.ID, "version", tr.Main.Blueprint.Version, "outcome", tr.Outcome, "duration_ms", tr.DurationMS}
+	if tr.Commit != nil {
+		attrs = append(attrs, "commit_id", *tr.Commit)
+	}
 	if tr.QueuedMS != nil {
 		attrs = append(attrs, "queued_ms", *tr.QueuedMS)
 	}
-	if tr.Outcome == records.OutcomeFailed && tr.Error != nil {
+	if failed && tr.Error != nil {
 		attrs = append(attrs, "category", tr.Error.Category, "reason", tr.Error.Reason)
-	} else if tr.Outcome == records.OutcomeFailed && len(tr.Steps) > 0 {
-		last := tr.Steps[len(tr.Steps)-1]
-		if last.Error != nil {
-			attrs = append(attrs, "category", last.Error.Category, "reason", last.Error.Reason, "node_id", last.NodeID)
+	} else if failed {
+		var last *records.Step
+		var in string
+		records.Walk(*tr, func(bp records.FrameBlueprint, st records.Step) {
+			if st.Error != nil {
+				last, in = &st, bp.Key
+			}
+		})
+		if last != nil {
+			attrs = append(attrs, "category", last.Error.Category, "reason", last.Error.Reason, "blueprint", in, "node_id", last.NodeID)
 		}
 	}
-	log.Info("runner blueprint executed", attrs...)
+	log.Info("runner executed", attrs...)
 }
 
-func (r *Runner) storeImages(tr *records.Trace, ev *env, log *slog.Logger) {
-	if ev == nil {
+func (r *Runner) storeImages(tr *records.Trace, s *execState, log *slog.Logger) {
+	if s == nil {
 		return
 	}
 	kept := tr.KeptImages()
@@ -718,13 +691,13 @@ func (r *Runner) storeImages(tr *records.Trace, ev *env, log *slog.Logger) {
 	done := map[string]bool{}
 	for i := range tr.Images {
 		it := &tr.Images[i]
-		img := ev.pngs[it.ID]
+		img := s.pngs[it.ID]
 		if it.Status != enrich.StatusImageOK || it.Key == nil || img == nil {
 			continue
 		}
 		if !kept[it.ID] {
 			// No Put here: it would refresh put_at and so keep the image longer on behalf of a group that does not store images.
-			it.Stored = ev.pooled[it.ID]
+			it.Stored = s.pooled[it.ID]
 			continue
 		}
 		if r.o.Images == nil {
@@ -735,7 +708,7 @@ func (r *Runner) storeImages(tr *records.Trace, ev *env, log *slog.Logger) {
 			// Images taken from the pool too: without a fresh put_at, cleanup could delete one before its ref is written.
 			err := r.o.Images.Put(ctx, *it.Key, *img, it.Kind == material.KindGIFFirst && hasLast[it.FileUniqueID])
 			if err != nil {
-				log.Error("runner put image failed", "blueprint_id", tr.BlueprintID, "image", it.ID, "err", err)
+				log.Error("runner put image failed", "blueprint_id", tr.Main.Blueprint.ID, "image", it.ID, "err", err)
 			}
 			ok = err == nil
 			done[*it.Key] = ok
@@ -884,7 +857,7 @@ func actionAttempts(in []actions.Attempt) []records.Attempt {
 	return out
 }
 
-func (r *Runner) prepareTask(ctx context.Context, task *taskState, g *store.Group, botID int64, log *slog.Logger) {
+func (r *Runner) prepareTask(ctx context.Context, task *execState, g *store.Group, botID int64, log *slog.Logger) {
 	var lim enrich.Limit
 	if r.o.Grants != nil {
 		if set, err := r.o.Grants.For(ctx, g); err != nil {
