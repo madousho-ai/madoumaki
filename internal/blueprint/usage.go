@@ -4,14 +4,16 @@ import (
 	"context"
 	"encoding/json"
 
+	"gorm.io/gorm"
+
 	"github.com/madousho-ai/madoumaki/internal/llmupstreams"
 	"github.com/madousho-ai/madoumaki/internal/nodes"
 )
 
 // GroupLLMUpstreamUsers lists the decision nodes of the head commit that use
 // the group LLM upstream.
-func (s *Service) GroupLLMUpstreamUsers(ctx context.Context, groupID, groupLLMUpstreamID int64) ([]llmupstreams.NodeRef, error) {
-	lc, err := s.head(ctx, s.o.DB, groupID)
+func (s *Service) GroupLLMUpstreamUsers(ctx context.Context, db *gorm.DB, groupID, groupLLMUpstreamID int64) ([]llmupstreams.NodeRef, error) {
+	lc, err := s.head(ctx, db, groupID)
 	if err != nil || lc == nil {
 		return nil, err
 	}

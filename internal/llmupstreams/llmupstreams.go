@@ -78,13 +78,15 @@ type NodeRef struct {
 	NodeName      string
 }
 
+// NodeUsage reads through db so the delete can ask inside its own transaction: SQLite has one
+// connection, and a read on another would wait for the transaction holding it.
 type NodeUsage interface {
-	GroupLLMUpstreamUsers(ctx context.Context, groupID, groupLLMUpstreamID int64) ([]NodeRef, error)
+	GroupLLMUpstreamUsers(ctx context.Context, db *gorm.DB, groupID, groupLLMUpstreamID int64) ([]NodeRef, error)
 }
 
 type noNodeUsage struct{}
 
-func (noNodeUsage) GroupLLMUpstreamUsers(context.Context, int64, int64) ([]NodeRef, error) {
+func (noNodeUsage) GroupLLMUpstreamUsers(context.Context, *gorm.DB, int64, int64) ([]NodeRef, error) {
 	return nil, nil
 }
 

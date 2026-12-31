@@ -120,6 +120,35 @@ func ClaimHead(tx *gorm.DB, groupID int64, old *int64) (bool, error) {
 	return res.RowsAffected == 1, nil
 }
 
+// LockGroupHead must be the first statement of a transaction that reads the head commit and then
+// writes on the strength of it (deleting a group LLM upstream nothing in the head uses): the no-op
+// update takes SQLite's write lock or PostgreSQL's row lock, so a commit cannot move the head
+// between that read and the write.
+func LockGroupHead(tx *gorm.DB, groupID int64) error {
+	res := tx.Model(&Group{}).Where("id = ?", groupID).UpdateColumn("head_commit_id", gorm.Expr("head_commit_id"))
+	if res.Error != nil {
+		return translate(res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// ListHeadCommitItems returns the items of the group's head commit, nil when it never committed.
+func ListHeadCommitItems(ctx context.Context, db *gorm.DB, groupID int64) ([]BlueprintCommitItem, error) {
+	var items []BlueprintCommitItem
+	err := db.WithContext(ctx).Table("blueprint_commit_items").
+		Select("blueprint_commit_items.*").
+		Joins("JOIN groups ON groups.head_commit_id = blueprint_commit_items.commit_id").
+		Where("groups.id = ?", groupID).
+		Order("blueprint_commit_items.blueprint_id").Find(&items).Error
+	if err != nil {
+		return nil, translate(err)
+	}
+	return items, nil
+}
+
 // CountSubBlueprintsInHead counts, per group, the sub blueprints in the group's head commit.
 // Groups that never committed are absent.
 func CountSubBlueprintsInHead(ctx context.Context, db *gorm.DB, groupIDs []int64) (map[int64]int, error) {

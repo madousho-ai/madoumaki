@@ -343,17 +343,22 @@ func (s *Service) UpdateGroupLLMUpstream(ctx context.Context, by, groupID, id in
 }
 
 func (s *Service) DeleteGroupLLMUpstream(ctx context.Context, groupID, id int64) error {
-	if _, err := store.GetGroupLLMUpstream(ctx, s.o.DB, groupID, id); err != nil {
-		return err
-	}
-	refs, err := s.o.NodeUsage.GroupLLMUpstreamUsers(ctx, groupID, id)
-	if err != nil {
-		return err
-	}
-	if len(refs) > 0 {
-		return inUseError(refs)
-	}
 	return s.o.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// The lock comes first: a commit that lands between the usage check and the delete would
+		// otherwise leave a decision node pointing at an upstream that no longer exists.
+		if err := store.LockGroupHead(tx, groupID); err != nil {
+			return err
+		}
+		if _, err := store.GetGroupLLMUpstream(ctx, tx, groupID, id); err != nil {
+			return err
+		}
+		refs, err := s.o.NodeUsage.GroupLLMUpstreamUsers(ctx, tx, groupID, id)
+		if err != nil {
+			return err
+		}
+		if len(refs) > 0 {
+			return inUseError(refs)
+		}
 		return store.DeleteGroupLLMUpstream(ctx, tx, groupID, id)
 	})
 }

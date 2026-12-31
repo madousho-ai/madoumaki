@@ -33,13 +33,15 @@ func (s *Service) MarkBusy(ctx context.Context, blueprintID, groupID int64, node
 }
 
 func (s *Service) BusyFailures(ctx context.Context, groupID int64) ([]BusyFailure, error) {
-	bs, err := store.ListBlueprints(ctx, s.o.DB, groupID)
+	// Only blueprints in the head commit are listed: one deleted since is gone from the editor, so
+	// its mark could not be acted on and expires with its TTL.
+	bs, err := store.ListHeadCommitItems(ctx, s.o.DB, groupID)
 	if err != nil {
 		return nil, err
 	}
 	keys := make([]string, len(bs))
 	for i, b := range bs {
-		keys[i] = kv.GroupKVBusyMarkKey(b.ID)
+		keys[i] = kv.GroupKVBusyMarkKey(b.BlueprintID)
 	}
 	raws, err := s.o.KV.GetMany(ctx, keys)
 	if err != nil {
@@ -52,10 +54,10 @@ func (s *Service) BusyFailures(ctx context.Context, groupID int64) ([]BusyFailur
 		}
 		var f BusyFailure
 		if err := json.Unmarshal(raw, &f); err != nil {
-			s.o.Logger.WarnContext(ctx, "group kv busy failure decode failed", "blueprint_id", bs[i].ID, "err", err)
+			s.o.Logger.WarnContext(ctx, "group kv busy failure decode failed", "blueprint_id", bs[i].BlueprintID, "err", err)
 			continue
 		}
-		f.BlueprintID, f.BlueprintName = bs[i].ID, bs[i].Key
+		f.BlueprintID, f.BlueprintName = bs[i].BlueprintID, bs[i].Name
 		out = append(out, f)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].At.After(out[j].At) })
