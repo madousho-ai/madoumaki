@@ -130,6 +130,23 @@ func configSchema(kind string) *huma.Schema {
 				nodes.EnrichImages: boolS(), nodes.EnrichPersonalChannel: boolS(),
 			}),
 		})
+	case nodes.KindStart:
+		s := closed(map[string]*huma.Schema{
+			"event": enumS(nodes.EventOrder...),
+			"inputs": {Type: huma.TypeArray, MaxItems: new(nodes.MaxPlainInputs), Items: closed(map[string]*huma.Schema{
+				"id": strS(), "name": strS(), "type": enumS(nodes.PlainTypes...), "required": boolS(), "default": {}, "help": strS(),
+			})},
+			"enrich": closed(map[string]*huma.Schema{
+				nodes.EnrichReferences: boolS(), nodes.EnrichPublicPages: boolS(),
+				nodes.EnrichImages: boolS(), nodes.EnrichPersonalChannel: boolS(),
+			}),
+		})
+		s.Required = []string{"event"}
+		return s
+	case nodes.KindCallBlueprint:
+		s := closed(map[string]*huma.Schema{"blueprint": strS()})
+		s.Required = []string{"blueprint"}
+		return s
 	case nodes.KindDecision:
 		return closed(map[string]*huma.Schema{
 			"protocol": strS(),

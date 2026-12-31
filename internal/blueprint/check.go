@@ -1,25 +1,66 @@
 package blueprint
 
-import "context"
+import (
+	"context"
+	"errors"
+
+	"github.com/madousho-ai/madoumaki/internal/store"
+)
 
 type CheckResult struct {
 	Result
 	Head *HeadView
 }
 
-func (s *Service) validateOptions(ctx context.Context, groupID int64) (ValidateOptions, error) {
+// validateOptions is shared by commit, check and dry run, so the sub blueprint
+// limit is judged by one rule against the base the workspace started from.
+func (s *Service) validateOptions(ctx context.Context, groupID int64, base *int64) (ValidateOptions, error) {
 	gs, kvOff, err := s.groupState(ctx, groupID)
 	if err != nil {
 		return ValidateOptions{}, err
 	}
-	return ValidateOptions{GroupID: groupID, Checker: s.checker(), Grants: &gs, KVDisabled: kvOff}, nil
+	grp, err := store.GetGroup(ctx, s.o.DB, groupID)
+	if err != nil {
+		return ValidateOptions{}, err
+	}
+	limit, _, err := effectiveLimit(ctx, s.o.DB, grp)
+	if err != nil {
+		return ValidateOptions{}, err
+	}
+	keys, err := s.commitKeys(ctx, groupID, base)
+	if err != nil {
+		return ValidateOptions{}, err
+	}
+	return ValidateOptions{GroupID: groupID, Checker: s.checker(), Grants: &gs, KVDisabled: kvOff, SubLimit: limit, BaseKeys: keys}, nil
+}
+
+func (s *Service) commitKeys(ctx context.Context, groupID int64, commitID *int64) ([]string, error) {
+	if commitID == nil {
+		return nil, nil
+	}
+	_, items, err := store.GetCommit(ctx, s.o.DB, groupID, *commitID)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, ErrBaseGone
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(items))
+	for _, it := range items {
+		b, err := store.GetBlueprint(ctx, s.o.DB, groupID, it.BlueprintID)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, b.Key)
+	}
+	return out, nil
 }
 
 // ValidateRun prepares a resolved set for a dry run the way Commit prepares
 // one: switches without a grant are turned off first, then the set is
 // checked with the same options. The returned set is what should run.
 func (s *Service) ValidateRun(ctx context.Context, groupID int64, set Set) (Set, Result, error) {
-	opts, err := s.validateOptions(ctx, groupID)
+	opts, err := s.validateOptions(ctx, groupID, set.Base)
 	if err != nil {
 		return Set{}, Result{}, err
 	}
@@ -36,7 +77,7 @@ func (s *Service) Check(ctx context.Context, groupID int64, req WorkspaceBody) (
 	if err != nil {
 		return nil, err
 	}
-	opts, err := s.validateOptions(ctx, groupID)
+	opts, err := s.validateOptions(ctx, groupID, req.Base)
 	if err != nil {
 		return nil, err
 	}

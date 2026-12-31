@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"slices"
 	"strconv"
@@ -48,6 +49,12 @@ type execState struct {
 	overlay    *groupkv.Overlay
 	// Main blueprint node ID → the sub blueprint it called when the bypass was set (T078 loads these).
 	bypasses map[string]int64
+	loadSub  subLoader
+	subs     map[string]*subGraph
+	// Sub blueprint failures a call node's failed output caught; each gets its own temporary execution log
+	// if the execution then ends normally.
+	caught   []caughtFailure
+	log      *slog.Logger
 	admins   []nodes.Admin
 	adminsOK bool
 	pngs     map[string]*imaging.Image
@@ -55,8 +62,8 @@ type execState struct {
 	dry      bool
 }
 
-func newExecState(r *Runner, taskID string, g *store.Group, tr *records.Trace) *execState {
-	return &execState{r: r, taskID: taskID, group: g, snap: tr.Snapshot, evt: nodes.EvtValue(tr.Event, tr.Snapshot),
+func newExecState(r *Runner, taskID string, g *store.Group, tr *records.Trace, log *slog.Logger) *execState {
+	return &execState{r: r, log: log, taskID: taskID, group: g, snap: tr.Snapshot, evt: nodes.EvtValue(tr.Event, tr.Snapshot),
 		runAt: tr.StartedAt.Unix(), tr: tr, deleted: map[int]bool{}}
 }
 
@@ -73,6 +80,8 @@ type frame struct {
 	vars   map[string]nodes.Value
 	rec    *records.Frame
 	node   *blueprint.GraphNode
+	// The call the running node made, if any; walk moves it onto the node's step.
+	call *records.Call
 }
 
 var _ nodes.Env = (*frame)(nil)
@@ -95,25 +104,185 @@ const (
 	frameFailed
 	// The execution must not go on in any frame (service bot changed); a call node does not take its failed output.
 	frameAborted
+	// A stop node, here or in a called sub blueprint: the execution ends normally.
+	frameStopped
 )
 
-// callRequest and callResult are the shape of entering a sub blueprint from a call node of a frame. Calls are
-// not executable yet: call_blueprint has no node implementation (T075).
-type callRequest struct {
-	Node   *blueprint.GraphNode
-	Callee string
-	Inputs map[string]nodes.Arg
+// subGraph is a sub blueprint version as one execution uses it. Calling the same sub blueprint twice makes
+// two frames that share only this.
+type subGraph struct {
+	bp     records.FrameBlueprint
+	graph  *blueprint.Graph
+	sig    nodes.Signature
+	start  *blueprint.GraphNode
+	enrich nodes.Enrich
 }
 
-type callResult struct {
-	End   string
-	Frame *records.Frame
+type caughtFailure struct {
+	bp    records.FrameBlueprint
+	frame *records.Frame
 }
 
-var errCallNotImplemented = errors.New("runner: calling a sub blueprint is not implemented")
+// subLoader reads a sub blueprint by key: from the execution's commit, or from the workspace in a dry run.
+type subLoader func(ctx context.Context, key string) (*subGraph, error)
 
-func (f *frame) Call(context.Context, callRequest) (callResult, error) {
-	return callResult{}, errCallNotImplemented
+var (
+	errCallDepth     = errors.New("runner: a sub blueprint cannot call another one")
+	errSubUnreadable = errors.New("runner: sub blueprint has no usable start node")
+)
+
+// abortError carries a sub blueprint's abort up through its call node, so the main frame aborts too
+// instead of the call node taking its failed output.
+type abortError struct{ cause records.StepError }
+
+func (e *abortError) Error() string {
+	return "runner: execution aborted in a sub blueprint: " + e.cause.Reason
+}
+
+func newSubGraph(bp records.FrameBlueprint, g *blueprint.Graph) (*subGraph, error) {
+	sg := &subGraph{bp: bp, graph: g, sig: blueprint.Signature(*g)}
+	k, _ := nodes.Get(nodes.KindStart)
+	for i := range g.Nodes {
+		if g.Nodes[i].Kind != nodes.KindStart {
+			continue
+		}
+		c, errs := k.ParseConfig(g.Nodes[i].Config)
+		sc, ok := c.(*nodes.StartConfig)
+		if len(errs) > 0 || !ok || sg.start != nil {
+			return nil, errSubUnreadable
+		}
+		sg.start, sg.enrich = &g.Nodes[i], sc.Enrich
+	}
+	if sg.start == nil {
+		return nil, errSubUnreadable
+	}
+	return sg, nil
+}
+
+func (s *execState) sub(ctx context.Context, key string) (*subGraph, error) {
+	if sg, ok := s.subs[key]; ok {
+		return sg, nil
+	}
+	if s.loadSub == nil {
+		return nil, fmt.Errorf("runner: no sub blueprint %q", key)
+	}
+	sg, err := s.loadSub(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	if s.subs == nil {
+		s.subs = map[string]*subGraph{}
+	}
+	s.subs[key] = sg
+	return sg, nil
+}
+
+var _ nodes.Caller = (*frame)(nil)
+
+// Call runs a sub blueprint for the call node f is running, in a new frame, and leaves the call for the step
+// (walk attaches f.call to the node's step). How the frame ended maps to research R8: walked off the end →
+// returned; stop node → stopped (the node ends the execution); a node failed → failed (the node takes its
+// failed output); aborted → an error, so no failed output is taken.
+func (f *frame) Call(ctx context.Context, req nodes.CallRequest) (nodes.CallResult, error) {
+	if !f.main {
+		return nodes.CallResult{}, errCallDepth
+	}
+	sg, err := f.sub(ctx, req.Blueprint)
+	if err != nil {
+		return nodes.CallResult{}, err
+	}
+	in := make(map[string]nodes.Arg, len(req.Inputs))
+	for name, a := range req.Inputs {
+		in[name] = withoutLookups(a)
+	}
+	rec := &records.Frame{Inputs: frameInputs(in)}
+	child := f.newFrame(sg.bp, sg.graph, false, sg.enrich, rec)
+	child.plain, child.inputs = sg.sig.Inputs, in
+	f.call = &records.Call{Frame: rec}
+	end := f.r.walk(ctx, child, sg.start, f.log)
+	var res nodes.CallResult
+	switch end {
+	case frameStopped:
+		res.End = nodes.CallStopped
+	case frameFailed:
+		res.End = nodes.CallFailed
+		if f.wired(f.node.ID, nodes.PortFailed) {
+			f.caught = append(f.caught, caughtFailure{bp: sg.bp, frame: rec})
+		}
+	case frameAborted:
+		f.call.End = records.CallAborted
+		return nodes.CallResult{}, &abortError{cause: lastError(rec)}
+	default:
+		res.End = nodes.CallReturned
+	}
+	f.call.End = res.End
+	return res, nil
+}
+
+func (f *frame) wired(node, port string) bool {
+	return slices.ContainsFunc(f.graph.Edges, func(e blueprint.Edge) bool { return e.From == node && e.Port == port })
+}
+
+// withoutLookups drops what an earlier frame looked up about a participant (research R25): the callee
+// decides with its own enrichment settings whether it may see a personal channel or admin status.
+func withoutLookups(a nodes.Arg) nodes.Arg {
+	if p, ok := a.Value.(nodes.ParticipantValue); ok {
+		p.PersonalChannel, p.ChannelLooked = nil, false
+		p.IsAdmin, p.AdminLooked = false, false
+		a.Value = p
+	}
+	return a
+}
+
+// bypassed reports whether the call node n of the main blueprint is bypassed. A row set while the node
+// called another sub blueprint does not count.
+func (f *frame) bypassed(ctx context.Context, n *blueprint.GraphNode, cc *nodes.CallConfig) bool {
+	callee, ok := f.bypasses[n.ID]
+	if !f.main || !ok {
+		return false
+	}
+	sg, err := f.sub(ctx, cc.Blueprint)
+	return err == nil && sg.bp.ID == callee
+}
+
+// nilSource names the snapshot property a reference that read nil points at, for the step's inputs.
+func (f *frame) nilSource(ref string) string {
+	if ref == nodes.RootEvt {
+		return f.evt.Root().Snapshot
+	}
+	if name, ok := strings.CutPrefix(ref, nodes.RootInput+"."); ok {
+		return f.inputs[name].Snapshot
+	}
+	if name, ok := strings.CutPrefix(ref, nodes.RootEvt+"."); ok {
+		return f.evt.Props[name].Snapshot
+	}
+	return ""
+}
+
+func lastError(f *records.Frame) records.StepError {
+	for i := len(f.Steps) - 1; i >= 0; i-- {
+		if e := f.Steps[i].Error; e != nil {
+			return *e
+		}
+	}
+	return internalErr()
+}
+
+// frameInputs records what each plain input got; a message or participant is named by its snapshot
+// property, never copied.
+func frameInputs(in map[string]nodes.Arg) map[string]records.InputGot {
+	out := make(map[string]records.InputGot, len(in))
+	for name, a := range in {
+		g := records.InputGot{Snapshot: a.Snapshot, Nil: a.Value == nil}
+		switch a.Value.(type) {
+		case string, float64, bool:
+			if a.Snapshot == "" {
+				g.Value = a.Value
+			}
+		}
+		out[name] = g
+	}
+	return out
 }
 
 func (f *frame) startEnrichment(src nodes.Enrich) {
@@ -180,8 +349,18 @@ func (f *frame) Frame() nodes.Frame {
 	return nodes.Frame{Evt: f.evt, InSub: !f.main, Plain: f.plain, Inputs: f.inputs, Vars: f.vars}
 }
 
-func (f *frame) parseContext() nodes.ParseContext {
-	return nodes.ParseContext{Event: f.evt.Event, Inputs: f.plain, InSub: !f.main}
+// parseContext binds a node of this frame. A call node needs its callee's signature, read from the callee's
+// version only when the node is reached.
+func (f *frame) parseContext(ctx context.Context, cfg nodes.Config) nodes.ParseContext {
+	pc := nodes.ParseContext{Event: f.evt.Event, Inputs: f.plain, InSub: !f.main}
+	if cc, ok := cfg.(*nodes.CallConfig); ok && cc != nil {
+		if sg, err := f.sub(ctx, cc.Blueprint); err == nil {
+			pc.Callees = map[string]nodes.Signature{cc.Blueprint: sg.sig}
+		} else {
+			f.log.ErrorContext(ctx, "runner read sub blueprint failed", "blueprint", cc.Blueprint, "err", err)
+		}
+	}
+	return pc
 }
 
 func (e *frame) Snapshot() material.Snapshot { return e.snap }

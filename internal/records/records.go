@@ -115,15 +115,20 @@ type InputGot struct {
 	Value    any    `json:"value,omitempty"`
 }
 
+// PortFailed mirrors nodes.PortFailed (records cannot import nodes): a call step on it caught its callee's failure.
+const PortFailed = "failed"
+
 const (
 	CallReturned = "returned"
 	CallStopped  = "stopped"
 	CallFailed   = "failed"
 	CallBypassed = "bypassed"
+	// The execution aborted inside the callee; the call node took neither output.
+	CallAborted = "aborted"
 )
 
 type Call struct {
-	End   string `json:"end" enum:"returned,stopped,failed,bypassed"`
+	End   string `json:"end" enum:"returned,stopped,failed,bypassed,aborted"`
 	Frame *Frame `json:"frame,omitempty"`
 }
 
@@ -462,9 +467,6 @@ func BuildSummary(t Trace, chat material.Chat) Summary {
 		s.Subject = &Subject{Name: a.Name, Username: a.Username}
 	}
 	Walk(t, func(bp FrameBlueprint, st Step) {
-		if st.Status == StatusFailed && st.Error != nil && s.Failed == nil {
-			s.Failed = &FailedSummary{Blueprint: bp.Key, Node: st.Name, Category: st.Error.Category, Reason: st.Error.Reason}
-		}
 		if st.Decision == nil || st.Status != StatusOK {
 			return
 		}
@@ -478,8 +480,31 @@ func BuildSummary(t Trace, chat material.Chat) Summary {
 			s.Answers = append(s.Answers, AnswerSummary{Node: st.Name, Question: q, Answer: llmclient.Answer{Uncertain: a.Uncertain, Yes: a.Yes != nil && *a.Yes, Choice: a.Choice}.Word(), Probability: a.Probability})
 		}
 	})
+	s.Failed = failedIn(t.Main)
 	fit(&s)
 	return s
+}
+
+// failedIn is the step that made the frame fail. A failure inside a call was caught, and is left out, when the
+// call step took its failed output and the frame went on after it; a failed output with no edge ends the frame
+// there, and that failure is the execution's. When an aborted call's node failed as well, the step inside is the one that went
+// wrong, so it wins over the call step.
+func failedIn(f Frame) *FailedSummary {
+	var out *FailedSummary
+	for i, st := range f.Steps {
+		var inner *FailedSummary
+		caught := st.Port != nil && *st.Port == PortFailed && i < len(f.Steps)-1
+		if st.Call != nil && st.Call.Frame != nil && !caught {
+			inner = failedIn(*st.Call.Frame)
+		}
+		switch {
+		case inner != nil:
+			out = inner
+		case st.Status == StatusFailed && st.Error != nil:
+			out = &FailedSummary{Blueprint: f.Blueprint.Key, Node: st.Name, Category: st.Error.Category, Reason: st.Error.Reason}
+		}
+	}
+	return out
 }
 
 func fit(s *Summary) {

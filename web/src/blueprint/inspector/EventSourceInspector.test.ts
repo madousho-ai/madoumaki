@@ -140,7 +140,7 @@ describe('EventSourceInspector', () => {
 
   it('lets a switch that is on but no longer granted be turned off, and not on again', async () => {
     const on: SourceConfig = { enrich: { images: true } }
-    const warnings: Issue[] = [{ path: 'config/enrich/images', code: 'not_granted', param: 'images' }]
+    const warnings: Issue[] = [{ path: 'config/enrich/images', code: 'grant_off', param: 'images' }]
     const w = mountInspector('message', { config: on, grants: { ...ALL, images: false }, warnings })
     expect(box(w, 'images').checked).toBe(true)
     expect(box(w, 'images').disabled).toBe(false)
@@ -155,18 +155,19 @@ describe('EventSourceInspector', () => {
     expect(w.get('[data-testid="grant-images"]').text()).toBe(t('blueprintEditor.source.needsGrant'))
   })
 
-  it('shows not_granted only on the switch its path names, and only for that code', () => {
+  it('shows grant_off only on the switch its path names, and only for that code', () => {
     const warnings: Issue[] = [
-      { path: 'config/enrich/images', code: 'not_granted', param: 'images' },
-      { path: 'config/images', code: 'not_granted', param: 'images' },
+      { path: 'config/enrich/images', code: 'grant_off', param: 'images' },
+      { path: 'config/images', code: 'grant_off', param: 'images' },
       { path: 'config/enrich/references', code: 'public_pages_inactive' },
+      { path: 'config/enrich/references', code: 'not_granted', param: 'references' },
     ]
     const w = mountInspector('message', { config: { enrich: { images: true, references: true } }, grants: ALL, warnings })
     expect(w.findAll('[data-testid^="not-granted-"]').map((e) => e.attributes('data-testid'))).toEqual(['not-granted-images'])
   })
 
   it('puts a validation issue under the switch its config/enrich path names', () => {
-    const issues: Issue[] = [{ path: 'config/enrich/references', code: 'not_granted' }, { path: 'config/references', code: 'required' }]
+    const issues: Issue[] = [{ path: 'config/enrich/references', code: 'grant_off' }, { path: 'config/references', code: 'required' }]
     const w = mountInspector('message', { config: { enrich: { references: true } }, grants: ALL, issues })
     expect(w.findAll('[data-issue-path]').map((e) => [e.attributes('data-issue-path'), e.element.closest('[data-testid^="enrich-row-"]')?.getAttribute('data-testid')])).toEqual([
       ['config/enrich/references', 'enrich-row-references'],

@@ -6,19 +6,19 @@ import { countIssues, fieldIssues, issuesUnder, locate, portIssues, problemOf } 
 const CHECK: BlueprintProblem[] = [
   { location: 'graph', code: 'too_many_nodes' },
   { location: 'nodes/k1', code: 'unreachable' },
-  { location: 'nodes/c1/ports/d1', code: 'input_unconnected' },
+  { location: 'nodes/c1/inputs/d1', code: 'required' },
   { location: 'nodes/c1/ref', code: 'ref_reserved' },
   { location: 'nodes/c1/config/expr', code: 'expr_unknown_field', from: 3, to: 7, param: 'mony', detail: '' },
-  { location: 'edges/e2', code: 'edge_type_mismatch', param: 'event,decision' },
+  { location: 'edges/k1/out', code: 'event_mixed' },
 ]
 
 const REFUSED: FieldError[] = [
   { location: 'graph', message: 'too_many_nodes' },
   { location: 'nodes/k1', message: 'unreachable' },
-  { location: 'nodes/c1/ports/d1', message: 'input_unconnected' },
+  { location: 'nodes/c1/inputs/d1', message: 'required' },
   { location: 'nodes/c1/ref', message: 'ref_reserved' },
   { location: 'nodes/c1/config/expr', message: 'expr_unknown_field', value: { from: 3, to: 7, param: 'mony', detail: '' } },
-  { location: 'edges/e2', message: 'edge_type_mismatch', value: { param: 'event,decision' } },
+  { location: 'edges/k1/out', message: 'event_mixed' },
 ]
 
 describe('problemOf', () => {
@@ -46,8 +46,8 @@ describe('locate', () => {
   it('puts each problem where its location points', () => {
     expect(issues.graph).toEqual([{ path: 'graph', code: 'too_many_nodes' }])
     expect(issues.nodes.get('k1')).toEqual([{ path: '', code: 'unreachable' }])
-    expect(issues.nodes.get('c1')!.map((i) => i.path)).toEqual(['ports/d1', 'ref', 'config/expr'])
-    expect(issues.edges.get('e2')).toEqual([{ path: '', code: 'edge_type_mismatch', param: 'event,decision' }])
+    expect(issues.nodes.get('c1')!.map((i) => i.path)).toEqual(['inputs/d1', 'ref', 'config/expr'])
+    expect(issues.edges.get('k1')).toEqual([{ path: 'out', code: 'event_mixed' }])
     expect(locate(REFUSED)).toEqual(issues)
   })
 
@@ -68,9 +68,10 @@ describe('locate', () => {
     expect(w.nodes.get('k1')).toEqual([{ path: '', code: 'no_key' }])
   })
 
-  it('finds the problems of a port, a field and a section', () => {
+  it('finds the problems of a data input, a field and a section, and none on the ports', () => {
     const c1 = issues.nodes.get('c1')
-    expect(portIssues(c1, 'd1').map((i) => i.code)).toEqual(['input_unconnected'])
+    expect(fieldIssues(c1, 'inputs/d1').map((i) => i.code)).toEqual(['required'])
+    expect(portIssues(c1, 'd1')).toEqual([])
     expect(portIssues(c1, 'in')).toEqual([])
     expect(fieldIssues(c1, 'config/expr')[0]).toMatchObject({ from: 3, to: 7, param: 'mony' })
     expect(issuesUnder(c1, 'config').map((i) => i.code)).toEqual(['expr_unknown_field'])

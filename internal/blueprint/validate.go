@@ -39,12 +39,17 @@ const (
 	CodeFolderMissing        = "folder_missing"
 	CodeUnreachable          = "unreachable"
 	CodeEventMixed           = "event_mixed"
+	CodeCalleeMissing        = "callee_missing"
+	CodeCalleeEvent          = "callee_event"
+	CodeCalleeBroken         = "callee_broken"
+	CodeUncalled             = "uncalled"
+	CodeLimit                = "limit"
 	CodeReserved             = "reserved"
-	CodeLabelsNotKept        = "labels_not_kept"
+	CodeLabelsUnrecorded     = "labels_unrecorded"
 	CodeLLMUpstreamNotFound  = "llm_upstream_not_found"
 	CodePresetNotFound       = "preset_not_found"
 	CodeMessageEmpty         = "message_empty"
-	CodeNotGranted           = "not_granted"
+	CodeGrantOff             = "grant_off"
 	CodePublicPagesInactive  = "public_pages_inactive"
 	CodeImageStorageInactive = "image_storage_inactive"
 	CodeGroupKVDisabled      = "group_kv_disabled"
@@ -71,6 +76,11 @@ type ValidateOptions struct {
 	Checker    nodes.Checker
 	Grants     *grants.Set
 	KVDisabled bool
+	// SubLimit is the sub blueprint limit; 0 skips step ⑨'s count. Only sub
+	// blueprints not in BaseKeys (the base commit's keys) count as new, so a
+	// lowered limit does not block editing the ones that already exist.
+	SubLimit int
+	BaseKeys []string
 }
 
 type BlueprintResult struct {
@@ -102,12 +112,29 @@ func (r Result) HasErrors() bool {
 // the main blueprint; unchanged sub blueprints only take part in the name check.
 func ValidateSet(ctx context.Context, s Set, opts ValidateOptions) Result {
 	res := Result{Blueprints: map[string]BlueprintResult{}}
+	// Every sub blueprint, changed or not, only lends its signature to the
+	// main blueprint's check; one whose signature cannot be read is broken and
+	// is kept out of Callees, so only the nodes calling it hear about it.
+	callees, broken := map[string]nodes.Signature{}, map[string]bool{}
+	for k, b := range s.Blueprints {
+		if k == MainKey {
+			continue
+		}
+		if sig, ok := signatureOf(b.Graph); ok {
+			callees[k] = sig
+		} else {
+			broken[k] = true
+		}
+	}
 	for _, k := range s.Keys() {
 		b := s.Blueprints[k]
 		if k != MainKey && b.VersionID != nil {
 			continue
 		}
 		c := &graphCheck{main: k == MainKey, g: b.Graph, opts: opts}
+		if c.main {
+			c.callees, c.broken = callees, broken
+		}
 		if err := c.run(ctx); err != nil && res.Err == nil {
 			res.Err = err
 		}
@@ -137,7 +164,60 @@ func ValidateSet(ctx context.Context, s Set, opts ValidateOptions) Result {
 		}
 		names[b.Name] = true
 	}
+	subLimit(s, opts, res)
+	uncalled(s, res)
 	return res
+}
+
+// subLimit is step ⑨'s count: past the limit, every new sub blueprint is
+// reported and the existing ones never are.
+func subLimit(s Set, opts ValidateOptions, res Result) {
+	if opts.SubLimit <= 0 {
+		return
+	}
+	var added []string
+	total := 0
+	for _, k := range s.Keys() {
+		if k == MainKey {
+			continue
+		}
+		total++
+		if !slices.Contains(opts.BaseKeys, k) {
+			added = append(added, k)
+		}
+	}
+	if total <= opts.SubLimit {
+		return
+	}
+	for _, k := range added {
+		if r, ok := res.Blueprints[k]; ok {
+			r.Errors = append(r.Errors, FieldError{Field: "graph", Code: CodeLimit})
+			res.Blueprints[k] = r
+		}
+	}
+}
+
+// uncalled is a hint on each checked sub blueprint no call node of the main
+// blueprint names.
+func uncalled(s Set, res Result) {
+	called := map[string]bool{}
+	for _, n := range s.Blueprints[MainKey].Graph.Nodes {
+		if n.Kind != nodes.KindCallBlueprint {
+			continue
+		}
+		var cfg struct {
+			Blueprint string `json:"blueprint"`
+		}
+		if json.Unmarshal(n.Config, &cfg) == nil {
+			called[cfg.Blueprint] = true
+		}
+	}
+	for k, r := range res.Blueprints {
+		if k != MainKey && !called[k] {
+			r.Warnings = append(r.Warnings, Warning{Location: "graph", Code: CodeUncalled})
+			res.Blueprints[k] = r
+		}
+	}
 }
 
 type graphCheck struct {
@@ -158,8 +238,16 @@ type graphCheck struct {
 	events  []string
 	adj     [][]int
 	lines   []Edge
-	checks  []*llmupstreams.NodeCheck
-	vars    condexpr.Scope
+	inputs  []nodes.PlainInput
+	// callees and broken are only set for the main blueprint; noCallee marks
+	// call nodes whose callee issue is already reported, so Bind leaves their
+	// inputs alone instead of adding one issue per input.
+	callees   map[string]nodes.Signature
+	broken    map[string]bool
+	noCallee  []bool
+	misplaced []bool
+	checks    []*llmupstreams.NodeCheck
+	vars      condexpr.Scope
 }
 
 func (c *graphCheck) add(field, code string) {
@@ -213,8 +301,9 @@ func (c *graphCheck) run(ctx context.Context) error {
 	c.checkEdges()
 	c.reach()
 	c.eventMixed()
+	c.checkCalls()
 	for i, n := range c.g.Nodes {
-		if c.events[i] == "" && !slices.Contains(c.entries, i) && n.Kind != nodes.KindEventSource && n.Kind != nodes.KindStart {
+		if c.events[i] == "" && !slices.Contains(c.entries, i) && !c.misplaced[i] && n.Kind != nodes.KindEventSource && n.Kind != nodes.KindStart {
 			c.warn(nodeLoc(n.ID), CodeUnreachable)
 		}
 	}
@@ -235,6 +324,7 @@ func (c *graphCheck) checkNodes() bool {
 	c.byID = map[string]int{}
 	c.kinds = make([]nodes.Kind, n)
 	c.refOK = make([]bool, n)
+	c.misplaced = make([]bool, n)
 	ok := true
 	names := map[string]bool{}
 	refs := map[string]bool{}
@@ -288,7 +378,11 @@ func (c *graphCheck) checkNodes() bool {
 			continue
 		}
 		if !info.Allowed(!c.main) {
+			// A misplaced node is not parsed or bound: whatever else it would
+			// report follows from being in the wrong blueprint.
 			c.add(loc, CodeKindPlacement)
+			c.misplaced[i] = true
+			continue
 		}
 		c.kinds[i], _ = nodes.Get(n.Kind)
 	}
@@ -322,14 +416,16 @@ func (c *graphCheck) checkEntries() {
 			c.add(nodeLoc(n.ID), CodeEntryDuplicate)
 			continue
 		}
+		// Like an event source, the start node is never read by ref name.
+		if n.Ref != "" {
+			c.add(nodeLoc(n.ID)+"/ref", CodeRefInvalid)
+		}
 		c.entries = append(c.entries, i)
 	}
 	if len(c.entries) == 0 {
 		c.add("graph", CodeEntryMissing)
 	}
 }
-
-var startPorts = []nodes.Port{{Name: nodes.PortOut, Kind: nodes.PortExecOut}}
 
 // parseConfigs is step ③. Kinds without an implementation yet (other than the
 // start node, whose only port is known) count as failed, so edges touching
@@ -343,11 +439,7 @@ func (c *graphCheck) parseConfigs() {
 	for i, nd := range c.g.Nodes {
 		k := c.kinds[i]
 		if k == nil {
-			if nd.Kind == nodes.KindStart {
-				c.ports[i] = startPorts
-			} else {
-				c.failed[i] = true
-			}
+			c.failed[i] = true
 			continue
 		}
 		cfg, fes := k.ParseConfig(nd.Config)
@@ -358,6 +450,9 @@ func (c *graphCheck) parseConfigs() {
 		c.ports[i] = k.Ports(cfg)
 		if dc, ok := cfg.(*nodes.DecisionConfig); ok {
 			c.tightenIdents(nd, dc)
+		}
+		if sc, ok := cfg.(*nodes.StartConfig); ok && !c.main {
+			c.inputs = sc.Inputs
 		}
 	}
 }
@@ -470,7 +565,36 @@ func (c *graphCheck) entryEvent(i int) string {
 }
 
 func (c *graphCheck) parseContext(i int) nodes.ParseContext {
-	return nodes.ParseContext{Event: c.events[i], InSub: !c.main}
+	pctx := nodes.ParseContext{Event: c.events[i], InSub: !c.main, Inputs: c.inputs}
+	if c.main && !c.noCallee[i] {
+		pctx.Callees = c.callees
+	}
+	return pctx
+}
+
+// checkCalls is step ⑧ apart from the inputs, which Bind checks against the
+// callee's signature. Two levels at most needs nothing here: a call node in a
+// sub blueprint is already kind_placement.
+func (c *graphCheck) checkCalls() {
+	c.noCallee = make([]bool, len(c.g.Nodes))
+	for i, n := range c.g.Nodes {
+		cc, ok := c.configs[i].(*nodes.CallConfig)
+		if !ok || !c.main {
+			continue
+		}
+		sig, found := c.callees[cc.Blueprint]
+		switch {
+		case c.broken[cc.Blueprint]:
+			c.add(nodeLoc(n.ID), CodeCalleeBroken)
+		case !found:
+			c.add(nodeLoc(n.ID)+"/config/blueprint", CodeCalleeMissing)
+		case c.events[i] != "" && sig.Event != c.events[i]:
+			c.add(nodeLoc(n.ID), CodeCalleeEvent)
+		default:
+			continue
+		}
+		c.noCallee[i] = true
+	}
 }
 
 func (c *graphCheck) checkUpstreams(ctx context.Context) error {
@@ -564,17 +688,17 @@ func (c *graphCheck) checkRefText(loc string, rt nodes.RefText, scope condexpr.S
 func (c *graphCheck) configWarnings() {
 	c.messageEmpty()
 	if c.opts.Grants != nil {
-		c.notGranted(*c.opts.Grants)
+		c.grantOff(*c.opts.Grants)
 	}
 	c.publicPagesInactive()
 	if c.main {
 		c.imageStorageInactive()
-		c.labelsNotKept()
+		c.labelsUnrecorded()
 	}
 	c.kvWarnings()
 }
 
-func (c *graphCheck) labelsNotKept() {
+func (c *graphCheck) labelsUnrecorded() {
 	for _, cfg := range c.configs {
 		if _, ok := cfg.(*nodes.RecordSinkConfig); ok {
 			return
@@ -582,7 +706,7 @@ func (c *graphCheck) labelsNotKept() {
 	}
 	for _, n := range c.g.Nodes {
 		if n.Kind == nodes.KindAddLabels {
-			c.warn(nodeLoc(n.ID), CodeLabelsNotKept)
+			c.warn(nodeLoc(n.ID), CodeLabelsUnrecorded)
 		}
 	}
 }
@@ -590,7 +714,7 @@ func (c *graphCheck) labelsNotKept() {
 func (c *graphCheck) nodeWarnings(ctx context.Context) {
 	imagesOn := false
 	for _, cfg := range c.configs {
-		if sc, ok := cfg.(*nodes.EventSourceConfig); ok && sc.Enrich.Images {
+		if en := entryEnrich(cfg); en != nil && en.Images {
 			imagesOn = true
 		}
 	}
@@ -658,19 +782,19 @@ func (c *graphCheck) messageEmpty() {
 	}
 }
 
-func (c *graphCheck) notGranted(gs grants.Set) {
+func (c *graphCheck) grantOff(gs grants.Set) {
 	var records []Warning
 	for i, n := range c.g.Nodes {
 		if rc, ok := c.configs[i].(*nodes.RecordSinkConfig); ok && rc.ImageStorage == nodes.ImageStorageStored && !gs.ImageStorage {
-			records = append(records, Warning{Location: nodeLoc(n.ID) + "/config/image_storage", Code: CodeNotGranted, Param: string(grants.ImageStorage)})
+			records = append(records, Warning{Location: nodeLoc(n.ID) + "/config/image_storage", Code: CodeGrantOff, Param: string(grants.ImageStorage)})
 		}
-		sc, ok := c.configs[i].(*nodes.EventSourceConfig)
-		if !ok {
+		en := entryEnrich(c.configs[i])
+		if en == nil {
 			continue
 		}
 		for _, sw := range sourceSwitches {
-			if *sw.on(sc) && !granted(gs, sw.item) {
-				c.warns = append(c.warns, Warning{Location: nodeLoc(n.ID) + "/config/enrich/" + string(sw.item), Code: CodeNotGranted, Param: string(sw.item)})
+			if *sw.on(en) && !granted(gs, sw.item) {
+				c.warns = append(c.warns, Warning{Location: nodeLoc(n.ID) + "/config/enrich/" + string(sw.item), Code: CodeGrantOff, Param: string(sw.item)})
 			}
 		}
 	}
@@ -692,7 +816,7 @@ func (c *graphCheck) imageStorageInactive() {
 
 func (c *graphCheck) publicPagesInactive() {
 	for i, n := range c.g.Nodes {
-		if sc, ok := c.configs[i].(*nodes.EventSourceConfig); ok && sc.Enrich.PublicPages && !sc.Enrich.References {
+		if en := entryEnrich(c.configs[i]); en != nil && en.PublicPages && !en.References {
 			c.warn(nodeLoc(n.ID)+"/config/enrich/public_pages", CodePublicPagesInactive)
 		}
 	}
@@ -766,4 +890,14 @@ func markCycles(adj [][]int, onCycle []bool) {
 
 func validCoord(f float64) bool {
 	return !math.IsNaN(f) && !math.IsInf(f, 0) && math.Abs(f) <= maxPosition
+}
+
+func entryEnrich(cfg nodes.Config) *nodes.Enrich {
+	switch c := cfg.(type) {
+	case *nodes.EventSourceConfig:
+		return &c.Enrich
+	case *nodes.StartConfig:
+		return &c.Enrich
+	}
+	return nil
 }

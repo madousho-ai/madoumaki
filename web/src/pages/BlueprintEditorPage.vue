@@ -46,7 +46,7 @@ import { useWorkspaceCheck } from '../blueprint/check'
 import { changeKey, GraphHistory } from '../blueprint/history'
 import { applySwitch } from '../composables/switchRevert'
 import { useConfirm } from '../composables/useConfirm'
-import { countIssues, issuesUnder, locate, UNCONNECTED, type GraphIssues, type Issue } from '../blueprint/issues'
+import { countIssues, issuesUnder, locate, type GraphIssues, type Issue } from '../blueprint/issues'
 import { useIssueText, usePortText } from '../blueprint/text'
 import { useUnsavedGuard } from '../blueprint/unsaved'
 import { MAIN_KEY, useWorkspaceStore, type WorkspaceBlueprint } from '../blueprint/workspace'
@@ -59,6 +59,9 @@ import FieldIssues from '../blueprint/inspector/FieldIssues.vue'
 import AddLabelsInspector from '../blueprint/inspector/AddLabelsInspector.vue'
 import RecordSinkInspector from '../blueprint/inspector/RecordSinkInspector.vue'
 import StopInspector from '../blueprint/inspector/StopInspector.vue'
+import StartInspector from '../blueprint/inspector/StartInspector.vue'
+import CallInspector from '../blueprint/inspector/CallInspector.vue'
+import { nextName, subList, type CallConfig, type StartConfig } from '../blueprint/sub'
 import '../blueprint/editor.css'
 
 type Notice = { tone: 'tone-red' | 'tone-warning' | 'tone-good'; text: string; issues?: string }
@@ -72,6 +75,8 @@ const CATEGORIES: Category[] = ['trigger', 'condition', 'action', 'data']
 const SHORTCUTS = ['marquee', 'multi', 'delete', 'arrows', 'undo', 'redo', 'save', 'help', 'esc'] as const
 // 消息源每种事件固定一个，开始节点每张子蓝图固定一个，都不从节点面板加
 const FIXED_KINDS: readonly string[] = ['event_source', 'start']
+// 调用节点不按种类列，主蓝图面板里每张子蓝图各是一项，放下时就填好要调哪张
+const CALL_KIND = 'call_blueprint'
 
 const { t } = useI18n()
 const { confirm } = useConfirm()
@@ -192,10 +197,10 @@ const selectedWarnings = computed(() => (selectedNode.value ? warningMap.value.n
 const listedWarnings = computed(() =>
   selectedWarnings.value.filter(
     (w) => w.path !== 'config/expr' && w.path !== 'config/text' && !((selectedNode.value?.type === 'kv_read' || selectedNode.value?.type === 'kv_write') && (w.path === 'config' || w.path.startsWith('config/'))) &&
-      !(selectedNode.value?.type === 'event_source' && w.code === 'not_granted') &&
+      !((selectedNode.value?.type === 'event_source' || selectedNode.value?.type === 'start') && w.code === 'grant_off') &&
       !(selectedNode.value?.type === 'decision' && w.code === 'images_not_allowed') &&
-      !(selectedNode.value?.type === 'add_labels' && w.code === 'labels_not_kept') &&
-      !(selectedNode.value?.type === 'record_sink' && w.path === 'config/image_storage' && (w.code === 'not_granted' || w.code === 'image_storage_inactive')),
+      !(selectedNode.value?.type === 'add_labels' && w.code === 'labels_unrecorded') &&
+      !(selectedNode.value?.type === 'record_sink' && w.path === 'config/image_storage' && (w.code === 'grant_off' || w.code === 'image_storage_inactive')),
   ),
 )
 const nodeLevelIssues = computed(() => selectedIssues.value.filter((i) => i.path === '' || i.path === 'kind').map((i) => i.code))
@@ -229,7 +234,7 @@ const placement = computed(() => new Map((options.value?.node_kinds ?? []).map((
 const palette = computed(() => {
   const q = paletteQuery.value.trim().toLowerCase()
   const here = isMain.value ? 'main' : 'sub'
-  const kinds = KIND_ORDER.filter((k) => table.value.kinds.has(k) && !FIXED_KINDS.includes(k) && [here, 'both'].includes(placement.value.get(k) ?? 'both'))
+  const kinds = KIND_ORDER.filter((k) => table.value.kinds.has(k) && !FIXED_KINDS.includes(k) && k !== CALL_KIND && [here, 'both'].includes(placement.value.get(k) ?? 'both'))
   return CATEGORIES.map((cat) => ({
     cat,
     kinds: kinds
@@ -237,6 +242,15 @@ const palette = computed(() => {
       .filter((k) => !q || `${t(`blueprintTerms.kind.${k}`)} ${k}`.toLowerCase().includes(q)),
   })).filter((g) => g.kinds.length)
 })
+
+const subEntries = computed(() => subList(ws.view, MAIN_KEY))
+// null：这张画布上放不了调用节点
+const paletteSubs = computed(() => {
+  if (!table.value.kinds.has(CALL_KIND) || ![isMain.value ? 'main' : 'sub', 'both'].includes(placement.value.get(CALL_KIND) ?? 'both')) return null
+  const q = paletteQuery.value.trim().toLowerCase()
+  return subEntries.value.filter((b) => !q || `${b.name} ${b.key}`.toLowerCase().includes(q))
+})
+const subFull = computed(() => !!ws.list && subEntries.value.length >= ws.list.blueprint_limit)
 
 const newPorts = (kind: NodeKind) => kindPorts(table.value, kind)
 
@@ -253,6 +267,7 @@ provide(canvasHostKey, {
   nodeWarnings: (id: string) => warningMap.value.nodes.get(id) ?? [],
   portIssues: (id: string, port: string) => (errorMap.value.nodes.get(id) ?? []).filter((i: Issue) => i.path === `ports/${port}`),
   upstreamName: (r: { kind?: string; id?: number } | undefined) => (r?.kind ? upstreamNames.value.get(`${r.kind}:${r.id}`) ?? null : null),
+  inSub: () => !isMain.value,
 })
 
 const pendingInputs = ref(new Map<string, string>())
@@ -534,18 +549,19 @@ function paletteTitle(kind: NodeKind) {
   return t(`blueprintTerms.kindDesc.${kind}`)
 }
 
-function addNode(kind: NodeKind, position?: { x: number; y: number }) {
+function addNode(kind: NodeKind, position?: { x: number; y: number }, callee?: string) {
   if (!canAdd()) return
   const at = position ?? spread(canvas.value?.centerPosition?.(kind) ?? { x: 0, y: 0 })
   const first = (options.value?.events?.[0]?.event ?? 'message')
+  const calleeName = callee === undefined ? undefined : ws.view[callee]?.name
   const node: CanvasNode = {
     id: newId(nodes.value.map((n) => n.id)),
     type: kind,
     position: { x: Math.round(at.x / 4) * 4, y: Math.round(at.y / 4) * 4 },
     data: {
-      name: uniqueName(t(`blueprintTerms.kind.${kind}`), nodes.value.map((n) => n.data.name)),
+      name: uniqueName(calleeName || t(`blueprintTerms.kind.${kind}`), nodes.value.map((n) => n.data.name)),
       ref: newRef(table.value, kind, nodes.value.map((n) => n.data.ref)),
-      config: defaultConfig(kind, first, options.value?.events),
+      config: callee === undefined ? defaultConfig(kind, first, options.value?.events) : ({ blueprint: callee } satisfies CallConfig),
     },
     deletable: !FIXED_KINDS.includes(kind),
   }
@@ -572,13 +588,27 @@ function spread(p: { x: number; y: number }) {
   return q
 }
 
-function onPaletteDrag(e: DragEvent, kind: NodeKind) {
+// 画布放下时只带回种类；拖的是哪张子蓝图记在这里，拖放都在这一页里
+let dragCallee: string | undefined
+
+function onPaletteDrag(e: DragEvent, kind: NodeKind, callee?: string) {
+  dragCallee = callee
   if (!canAdd() || !e.dataTransfer) {
     e.preventDefault()
     return
   }
   e.dataTransfer.setData(DROP_TYPE, kind)
   e.dataTransfer.effectAllowed = 'copy'
+}
+
+function onDropKind(kind: NodeKind, p: { x: number; y: number }) {
+  addNode(kind, p, kind === CALL_KIND ? dragCallee : undefined)
+  dragCallee = undefined
+}
+
+function newSubFromPalette() {
+  if (readonly.value || subFull.value) return
+  openBlueprint(ws.createSub(nextName(Object.values(ws.view).map((b) => b.name), (n) => t('blueprintTree.newName', { n }))))
 }
 
 function onConnect(c: Connection) {
@@ -657,7 +687,7 @@ function selectEdge(id: string) {
 
 function nodeIssueLine(id: string) {
   const errs = errorMap.value.nodes.get(id) ?? []
-  if (errs.length) return errs.map((i) => (i.code === UNCONNECTED ? t('blueprintNode.unconnected') : issueText.error(i))).join(' · ')
+  if (errs.length) return errs.map((i) => issueText.error(i)).join(' · ')
   return (warningMap.value.nodes.get(id) ?? []).map((w) => issueText.warning(w)).join(' · ')
 }
 
@@ -772,9 +802,13 @@ async function revealFirst(errors: readonly BlueprintProblem[]): Promise<boolean
   return true
 }
 
+function openBlueprint(k: string) {
+  void router.push(k === MAIN_KEY ? `/groups/${groupId.value}/blueprints` : `/groups/${groupId.value}/blueprints/${k}`)
+}
+
 async function onCommitOpen(k: string) {
   if (k !== key.value) {
-    void router.push(k === MAIN_KEY ? `/groups/${groupId.value}/blueprints` : `/groups/${groupId.value}/blueprints/${k}`)
+    openBlueprint(k)
     return
   }
   // 拒绝提交时服务器给的错误最准；检查重跑回来前先用它
@@ -1494,6 +1528,47 @@ watch([groupId, userId], () => void load(), { immediate: true })
             </p>
             <div class="bp-palette-groups">
               <section
+                v-if="paletteSubs && (paletteSubs.length || !paletteQuery.trim())"
+                class="bp-palette-group"
+                data-testid="palette-subs"
+              >
+                <h3>{{ t('blueprintEditor.paletteSubs') }}</h3>
+                <button
+                  v-for="b in paletteSubs"
+                  :key="b.key"
+                  type="button"
+                  class="bp-palette-item cat-action bp-palette-sub"
+                  :draggable="canAdd()"
+                  :disabled="!canAdd()"
+                  :title="nodes.length >= nodeLimit ? paletteTitle(CALL_KIND as NodeKind) : t('blueprintEditor.paletteSubTitle', { name: b.name })"
+                  :aria-label="t('blueprintEditor.paletteSubAdd', { name: b.name })"
+                  :data-testid="`palette-sub-${b.key}`"
+                  @click="addNode(CALL_KIND as NodeKind, undefined, b.key)"
+                  @dragstart="onPaletteDrag($event, CALL_KIND as NodeKind, b.key)"
+                  @dragend="dragCallee = undefined"
+                >
+                  <AppIcon
+                    :name="ICON.call_blueprint"
+                    :size="13"
+                  />
+                  <span class="bp-palette-name">{{ b.name }}</span>
+                </button>
+                <button
+                  v-if="!paletteSubs.length"
+                  type="button"
+                  class="bp-palette-new"
+                  :disabled="subFull"
+                  :title="subFull ? t('blueprintTree.full', { n: ws.list?.blueprint_limit ?? 0 }) : undefined"
+                  data-testid="palette-new-sub"
+                  @click="newSubFromPalette"
+                >
+                  <AppIcon
+                    name="plus"
+                    :size="13"
+                  />{{ t('blueprintTree.new') }}
+                </button>
+              </section>
+              <section
                 v-for="g in palette"
                 :key="g.cat"
                 class="bp-palette-group"
@@ -1522,7 +1597,7 @@ watch([groupId, userId], () => void load(), { immediate: true })
                 </button>
               </section>
               <p
-                v-if="!palette.length"
+                v-if="!palette.length && !paletteSubs?.length"
                 class="bp-hint"
               >
                 {{ t('blueprintEditor.paletteNoMatch') }}
@@ -1554,7 +1629,7 @@ watch([groupId, userId], () => void load(), { immediate: true })
             @connect="onConnect"
             @drag-end="history.seal()"
             @select="(s) => (selection = s)"
-            @drop-kind="(k, p) => addNode(k, p)"
+            @drop-kind="onDropKind"
           />
           <div
             v-if="picked.length > 1 && !readonly"
@@ -1855,6 +1930,30 @@ watch([groupId, userId], () => void load(), { immediate: true })
                   :event="selectedEvent"
                   @update="(c) => updateNode(selectedNode!.id, { config: c })"
                 />
+                <StartInspector
+                  v-else-if="selectedNode.type === 'start'"
+                  :config="selectedNode.data.config as StartConfig"
+                  :options="options"
+                  :issues="selectedIssues"
+                  :warnings="selectedWarnings"
+                  :readonly="readonly"
+                  @update="(c) => updateNode(selectedNode!.id, { config: c })"
+                />
+                <CallInspector
+                  v-else-if="selectedNode.type === 'call_blueprint'"
+                  :node-id="selectedNode.id"
+                  :config="selectedNode.data.config as CallConfig"
+                  :inputs="selectedNode.data.inputs"
+                  :options="options"
+                  :event="selectedEvent"
+                  :scope="scope"
+                  :issues="selectedIssues"
+                  :warnings="selectedWarnings"
+                  :readonly="readonly"
+                  @update="(c) => updateNode(selectedNode!.id, { config: c })"
+                  @update-inputs="(v) => updateNode(selectedNode!.id, { inputs: v })"
+                  @open="openBlueprint"
+                />
                 <StopInspector
                   v-else
                   :issues="selectedIssues"
@@ -1901,7 +2000,7 @@ watch([groupId, userId], () => void load(), { immediate: true })
                     :data-issue-path="i.path"
                   >
                     <PortLabel :name="i.path.slice('ports/'.length)" />
-                    <span>{{ i.code === UNCONNECTED ? t('blueprintNode.unconnected') : issueText.error(i) }}</span>
+                    <span>{{ issueText.error(i) }}</span>
                   </li>
                 </ul>
                 <label

@@ -8,7 +8,7 @@ import (
 const (
 	ReasonInvalidInput = "invalid_input"
 	ReasonGraphInvalid = "graph_invalid"
-	ReasonLimitReached = "limit_reached"
+	ReasonLimit        = "limit"
 	ReasonBaseGone     = "base_gone"
 	ReasonConflict     = "conflict"
 	ReasonHeadMoved    = "head_moved"

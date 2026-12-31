@@ -37,6 +37,9 @@ const (
 var errPanic = errors.New("runner: node panicked")
 
 func classify(taskCtx context.Context, err error) records.StepError {
+	if ae, ok := errors.AsType[*abortError](err); ok {
+		return ae.cause
+	}
 	// Must come before the task timeout check: waiting for a concurrency slot, or for a turn at the group KV
 	// store, returns only when the task is about to time out, so by here the task context has usually expired
 	// and would be read as task_timeout.

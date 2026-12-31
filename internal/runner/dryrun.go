@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"fmt"
 	"slices"
 
 	"github.com/madousho-ai/madoumaki/internal/blueprint"
@@ -44,7 +45,8 @@ func (r *Runner) DryRun(ctx context.Context, in DryRunInput) records.Trace {
 	g := main.Graph
 	tr.Main.Blueprint = records.FrameBlueprint{ID: in.MainID, Key: blueprint.MainKey, Name: main.Name}
 
-	s := newExecState(r, taskID, in.Group, &tr)
+	s := newExecState(r, taskID, in.Group, &tr, log)
+	s.loadSub = workspaceSubs(in.Set)
 	s.botID, s.dry = in.BotID, true
 	if in.RunAt != 0 {
 		s.runAt = in.RunAt
@@ -68,5 +70,18 @@ func dryStep(tr *records.Trace, node *blueprint.GraphNode, step *records.Step) {
 			rec.ImageStorage, rec.Downgraded = is.Actual, is.Downgraded
 		}
 		step.Record = rec
+	}
+}
+
+// workspaceSubs reads sub blueprints from the workspace. Their frames carry ID 0 and version 0: an uncommitted
+// sub blueprint has neither, and a dry run writes nothing that would need them.
+func workspaceSubs(set blueprint.Set) subLoader {
+	return func(_ context.Context, key string) (*subGraph, error) {
+		b, ok := set.Blueprints[key]
+		if !ok || key == blueprint.MainKey {
+			return nil, fmt.Errorf("sub blueprint %q is not in the workspace", key)
+		}
+		g := b.Graph
+		return newSubGraph(records.FrameBlueprint{Key: key, Name: b.Name}, &g)
 	}
 }

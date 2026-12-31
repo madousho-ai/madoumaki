@@ -382,6 +382,32 @@ describe('CommitDialog', () => {
       expect(w.findAll('[data-testid^="commit-problem-"]').map((li) => li.attributes('data-testid'))).toEqual(['commit-problem-spam'])
       expect(w.get('[data-testid="commit-problems"] .cd-warn').text()).toBe(t('blueprintCommit.checkErrors', { n: 1 }))
     })
+
+    async function overLimit() {
+      const ws = await workspace()
+      const key = ws.createSub('新子蓝图')
+      const over = { status: 422, issues: { [key]: issues([{ location: 'graph', code: 'limit' }]) } }
+      api.commitBlueprints.mockResolvedValue(fail(422, 'graph_invalid', over))
+      const w = mountDialog()
+      await submit(w)
+      return { ws, w, key, over }
+    }
+
+    it('lists the sub blueprint over the limit under its own name, like any other structural error', async () => {
+      const { ws, w, key, over } = await overLimit()
+      expect(w.emitted('invalid')).toEqual([[over.issues]])
+      expect(w.get('[data-testid="commit-error"]').text()).toBe(t('blueprintCommit.invalid', { n: 1 }))
+      expect(w.findAll('[data-testid^="commit-problem-"]').map((li) => li.attributes('data-testid'))).toEqual([`commit-problem-${key}`])
+      expect(w.get(`[data-testid="commit-problem-${key}"] .cd-name`).text()).toBe(t('blueprintCommit.invalidIn', { name: '新子蓝图', n: 1 }))
+      expect(w.findAll(`[data-testid="commit-problem-${key}"] .cd-lines li`)).toHaveLength(1)
+      expect(ws.changedKeys).toEqual(['spam', 'main', key, 'hello'])
+      expect(w.emitted('update:show')).toBeUndefined()
+    })
+
+    it('words the limit problem with its own text', async () => {
+      const { w, key } = await overLimit()
+      expect(w.findAll(`[data-testid="commit-problem-${key}"] .cd-lines li`).map((li) => li.text())).toEqual([t('graphError.limit')])
+    })
   })
 
   describe('other failures', () => {
@@ -392,7 +418,6 @@ describe('CommitDialog', () => {
       ['403', 403, null, 'blueprintCommit.forbidden'],
       ['404', 404, null, 'blueprintCommit.failed'],
       ['422 invalid_input', 422, 'invalid_input', 'blueprintCommit.invalidInput'],
-      ['422 limit_reached', 422, 'limit_reached', 'blueprintCommit.limit'],
       ['413', 413, null, 'blueprintCommit.tooLarge'],
       ['503', 503, null, 'common.unavailable'],
       ['500', 500, null, 'blueprintCommit.failed'],

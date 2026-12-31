@@ -86,7 +86,7 @@ describe('RecordSinkInspector', () => {
   it('warns when images are stored without permission, and still lets it go back to metadata only', async () => {
     const w = mountInspector(
       { image_storage: 'stored' },
-      { grants: DENIED, warnings: [{ code: 'not_granted', path: 'config/image_storage', param: 'image_storage' }] },
+      { grants: DENIED, warnings: [{ code: 'grant_off', path: 'config/image_storage', param: 'image_storage' }] },
     )
     expect(w.get('[data-testid="record-storage-stored"]').attributes('aria-checked')).toBe('true')
     expect(w.get('[data-testid="record-not-granted"]').text()).toContain('switched to metadata only on save')
@@ -107,7 +107,7 @@ describe('RecordSinkInspector', () => {
       {
         grants: DENIED,
         warnings: [
-          { code: 'not_granted', path: 'config/image_storage', param: 'image_storage' },
+          { code: 'grant_off', path: 'config/image_storage', param: 'image_storage' },
           { code: 'image_storage_inactive', path: 'config/image_storage' },
         ],
       },

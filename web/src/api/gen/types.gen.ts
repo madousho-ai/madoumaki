@@ -248,6 +248,13 @@ export type BanNode = {
     ref?: string;
 };
 
+export type BlueprintBypassBody = {
+    /**
+     * While true, the call node takes its out output without running the sub blueprint
+     */
+    bypass: boolean;
+};
+
 export type BlueprintCheck = {
     /**
      * Issues of each checked blueprint, by key
@@ -410,12 +417,28 @@ export type BlueprintLimits = {
     node_description: number;
     nodes: number;
     options: number;
+    /**
+     * Max runes in a plain input's help
+     */
+    plain_input_help: number;
+    /**
+     * Max runes in a plain input's name
+     */
+    plain_input_name: number;
+    /**
+     * Max plain inputs on a start node
+     */
+    plain_inputs: number;
     questions: number;
     ref: number;
     /**
      * Max code points in a message template
      */
     template: number;
+    /**
+     * Max runes in a text constant: a text plain input's default or a value filled in on a call node
+     */
+    text_const: number;
 };
 
 export type BlueprintList = {
@@ -477,6 +500,10 @@ export type BlueprintOptions = {
     llm_upstreams: BlueprintLlmUpstreamOptions;
     node_kinds: Array<BlueprintNodeKind> | null;
     /**
+     * Blueprint types a plain input may declare, in display order
+     */
+    plain_types: Array<string> | null;
+    /**
      * Root names a blueprint ref name may not take
      */
     reserved_roots: Array<string> | null;
@@ -511,7 +538,7 @@ export type BlueprintPlainInput = {
     id: string;
     name: string;
     required: boolean;
-    type: string;
+    type: 'message' | 'participant' | 'text' | 'number' | 'bool';
 };
 
 export type BlueprintPlatformLlmUpstream = {
@@ -694,8 +721,29 @@ export type Button = {
 };
 
 export type Call = {
-    end: 'returned' | 'stopped' | 'failed' | 'bypassed';
+    end: 'returned' | 'stopped' | 'failed' | 'bypassed' | 'aborted';
     frame?: Frame;
+};
+
+export type CallBlueprintNode = {
+    config?: {
+        blueprint: string;
+    };
+    description?: string;
+    id?: string;
+    inputs?: {
+        [key: string]: {
+            const?: unknown;
+            ref?: string;
+        };
+    };
+    kind: 'call_blueprint';
+    name?: string;
+    pos?: [
+        number,
+        number
+    ];
+    ref?: string;
 };
 
 export type Chat = {
@@ -1355,7 +1403,7 @@ export type GrantSet = {
 
 export type Graph = {
     edges: Array<Edge> | null;
-    nodes: Array<EventSourceNode | ConditionNode | DecisionNode | RecordSinkNode | AddLabelsNode | DeleteMessageNode | KickNode | BanNode | MuteNode | ApproveJoinRequestNode | DeclineJoinRequestNode | SendMessageNode | DmAdminsNode | KvReadNode | KvWriteNode> | null;
+    nodes: Array<EventSourceNode | StartNode | CallBlueprintNode | StopNode | ConditionNode | DecisionNode | RecordSinkNode | AddLabelsNode | DeleteMessageNode | KickNode | BanNode | MuteNode | ApproveJoinRequestNode | DeclineJoinRequestNode | SendMessageNode | DmAdminsNode | KvReadNode | KvWriteNode> | null;
     schema: number;
 };
 
@@ -3037,6 +3085,41 @@ export type Snapshot = {
     v: number;
 };
 
+export type StartNode = {
+    config?: {
+        enrich?: {
+            images?: boolean;
+            personal_channel?: boolean;
+            public_pages?: boolean;
+            references?: boolean;
+        };
+        event: 'message' | 'member_join' | 'join_request';
+        inputs?: Array<{
+            default?: unknown;
+            help?: string;
+            id?: string;
+            name?: string;
+            required?: boolean;
+            type?: 'message' | 'participant' | 'text' | 'number' | 'bool';
+        }>;
+    };
+    description?: string;
+    id?: string;
+    inputs?: {
+        [key: string]: {
+            const?: unknown;
+            ref?: string;
+        };
+    };
+    kind: 'start';
+    name?: string;
+    pos?: [
+        number,
+        number
+    ];
+    ref?: string;
+};
+
 export type Step = {
     action?: ActionStep;
     call?: Call;
@@ -3080,6 +3163,27 @@ export type StepRecord = {
     image_storage: 'metadata' | 'stored';
     labels: Array<string> | null;
     would_record: boolean;
+};
+
+export type StopNode = {
+    config?: {
+        [key: string]: never;
+    };
+    description?: string;
+    id?: string;
+    inputs?: {
+        [key: string]: {
+            const?: unknown;
+            ref?: string;
+        };
+    };
+    kind: 'stop';
+    name?: string;
+    pos?: [
+        number,
+        number
+    ];
+    ref?: string;
 };
 
 export type Subject = {
@@ -5310,6 +5414,65 @@ export type SetMainBlueprintDisabledResponses = {
 };
 
 export type SetMainBlueprintDisabledResponse = SetMainBlueprintDisabledResponses[keyof SetMainBlueprintDisabledResponses];
+
+export type SetBlueprintBypassData = {
+    body: BlueprintBypassBody;
+    path: {
+        /**
+         * Internal group ID; stays the same when a group is upgraded to a supergroup
+         */
+        group_id: number;
+        node_id: string;
+    };
+    query?: never;
+    url: '/api/groups/{group_id}/main-blueprint/nodes/{node_id}/bypass';
+};
+
+export type SetBlueprintBypassErrors = {
+    /**
+     * Bad Request
+     */
+    400: ErrorModel;
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type SetBlueprintBypassError = SetBlueprintBypassErrors[keyof SetBlueprintBypassErrors];
+
+export type SetBlueprintBypassResponses = {
+    /**
+     * OK
+     */
+    200: BlueprintBypassBody;
+};
+
+export type SetBlueprintBypassResponse = SetBlueprintBypassResponses[keyof SetBlueprintBypassResponses];
 
 export type ListQuotaFailuresData = {
     body?: never;

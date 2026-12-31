@@ -17,6 +17,6 @@ const { t } = useI18n()
     :description="data.description"
     :selected="selected"
   >
-    {{ t('blueprintNode.stop') }}
+    <span :data-testid="`stop-summary-${id}`">{{ t('blueprintNode.stop') }}</span>
   </NodeShell>
 </template>

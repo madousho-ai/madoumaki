@@ -364,6 +364,32 @@
   color: var(--muted);
   font-size: 10px;
 }
+.bp-palette-sub {
+  border-left-width: 3px;
+}
+.bp-palette-new {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px dashed var(--edge-strong);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 0.16s, color 0.16s;
+}
+.bp-palette-new:hover:not(:disabled) {
+  border-color: var(--coral);
+  color: var(--ink);
+}
+.bp-palette-new:disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
+}
 
 .bp-section {
   display: grid;

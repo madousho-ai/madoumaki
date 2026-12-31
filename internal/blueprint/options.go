@@ -74,6 +74,10 @@ type Limits struct {
 	NodeDescription int
 	KVMaxWaitMin    int
 	KVMaxWaitMax    int
+	PlainInputs     int
+	PlainInputName  int
+	PlainInputHelp  int
+	TextConst       int
 }
 
 type EditorOptions struct {
@@ -87,6 +91,7 @@ type EditorOptions struct {
 	Limits            Limits
 	ServiceKinds      []string
 	ReservedRoots     []string
+	PlainTypes        []string
 	Grants            grants.Set
 }
 
@@ -124,6 +129,10 @@ func limits() Limits {
 		Template:    condexpr.MaxTemplateLen, DeleteAfter: nodes.MaxDeleteAfter, Mentions: nodes.MaxMentions,
 		DMRecipients: nodes.MaxDMRecipients, NodeDescription: nodes.MaxNodeDescription,
 		KVMaxWaitMin: nodes.KVMaxWaitMin, KVMaxWaitMax: nodes.KVMaxWaitMax,
+		// The start node checks a plain input's name with IdentProblem (MaxName) and its help with
+		// ValidNodeDescription (MaxNodeDescription).
+		PlainInputs: nodes.MaxPlainInputs, PlainInputName: nodes.MaxName, PlainInputHelp: nodes.MaxNodeDescription,
+		TextConst: nodes.MaxTextConst,
 	}
 }
 
@@ -159,6 +168,7 @@ func StaticOptions() *EditorOptions {
 		TypeGroups:        typeGroups(),
 		ServiceKinds:      append([]string(nil), groups.ServiceKinds...),
 		ReservedRoots:     reservedRoots(),
+		PlainTypes:        append([]string(nil), nodes.PlainTypes...),
 		Limits:            limits(),
 	}
 }

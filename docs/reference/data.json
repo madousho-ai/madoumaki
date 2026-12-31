@@ -14,20 +14,45 @@
     {
       "kind": "start",
       "placement": "sub",
-      "ref_prefix": "",
-      "ports": []
+      "ref_prefix": "start",
+      "ports": [
+        {
+          "name": "out",
+          "kind": "exec_out"
+        }
+      ]
     },
     {
       "kind": "call_blueprint",
       "placement": "main",
-      "ref_prefix": "",
-      "ports": []
+      "ref_prefix": "call",
+      "ports": [
+        {
+          "name": "in",
+          "kind": "exec_in",
+          "required": true
+        },
+        {
+          "name": "out",
+          "kind": "exec_out"
+        },
+        {
+          "name": "failed",
+          "kind": "exec_out"
+        }
+      ]
     },
     {
       "kind": "stop",
       "placement": "sub",
-      "ref_prefix": "",
-      "ports": []
+      "ref_prefix": "s",
+      "ports": [
+        {
+          "name": "in",
+          "kind": "exec_in",
+          "required": true
+        }
+      ]
     },
     {
       "kind": "switch",

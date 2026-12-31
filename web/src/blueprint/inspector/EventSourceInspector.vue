@@ -44,7 +44,7 @@ function flag(key: Flag): Switch {
     value: !!props.config.enrich?.[key],
     granted: !props.grants || props.grants[key],
     idle: key === 'public_pages' && !props.config.enrich?.references,
-    warnings: fieldIssues(props.warnings, path(key)).filter((w) => w.code === 'not_granted'),
+    warnings: fieldIssues(props.warnings, path(key)).filter((w) => w.code === 'grant_off'),
     set: (v) => { emit('update', { ...props.config, enrich: { ...props.config.enrich, [key]: v } }); },
   }
 }

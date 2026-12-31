@@ -35,7 +35,7 @@ type BlueprintFolderItem struct {
 type BlueprintPlainInput struct {
 	ID       string          `json:"id"`
 	Name     string          `json:"name"`
-	Type     string          `json:"type"`
+	Type     string          `json:"type" enum:"message,participant,text,number,bool"`
 	Required bool            `json:"required"`
 	Default  json.RawMessage `json:"default,omitempty" required:"false"`
 	Help     string          `json:"help"`
@@ -56,6 +56,20 @@ type BlueprintItem struct {
 	Description string             `json:"description"`
 	DebugUntil  *time.Time         `json:"debug_until" nullable:"true" doc:"Debug mode is on while this is in the future"`
 	Version     int                `json:"version" doc:"Version in the head commit; 0 for the main blueprint of a group that never committed"`
+}
+
+type BlueprintBypassBody struct {
+	Bypass bool `json:"bypass" doc:"While true, the call node takes its out output without running the sub blueprint"`
+}
+
+type SetBlueprintBypassInput struct {
+	GroupPathInput
+	NodeID string `path:"node_id" maxLength:"16"`
+	Body   BlueprintBypassBody
+}
+
+type BlueprintBypassOutput struct {
+	Body BlueprintBypassBody
 }
 
 type MainBlueprintDisabledBody struct {
@@ -299,6 +313,10 @@ type BlueprintLimits struct {
 	NodeDescription int `json:"node_description" doc:"Max runes in a node description"`
 	KVMaxWaitMin    int `json:"kv_max_wait_min" doc:"Min seconds a KV node may wait for its group KV store"`
 	KVMaxWaitMax    int `json:"kv_max_wait_max" doc:"Max seconds a KV node may wait for its group KV store"`
+	PlainInputs     int `json:"plain_inputs" doc:"Max plain inputs on a start node"`
+	PlainInputName  int `json:"plain_input_name" doc:"Max runes in a plain input's name"`
+	PlainInputHelp  int `json:"plain_input_help" doc:"Max runes in a plain input's help"`
+	TextConst       int `json:"text_const" doc:"Max runes in a text constant: a text plain input's default or a value filled in on a call node"`
 }
 
 type BlueprintOptions struct {
@@ -311,6 +329,7 @@ type BlueprintOptions struct {
 	Limits        BlueprintLimits             `json:"limits"`
 	ServiceKinds  []string                    `json:"service_kinds" doc:"Service message kinds, in display order"`
 	ReservedRoots []string                    `json:"reserved_roots" doc:"Root names a blueprint ref name may not take"`
+	PlainTypes    []string                    `json:"plain_types" doc:"Blueprint types a plain input may declare, in display order"`
 	Grants        GrantSet                    `json:"grants" doc:"What this group is granted"`
 }
 
@@ -439,10 +458,13 @@ func blueprintOptions(v *blueprint.EditorOptions) BlueprintOptions {
 			Template: v.Limits.Template, DeleteAfter: v.Limits.DeleteAfter, Mentions: v.Limits.Mentions, DMRecipients: v.Limits.DMRecipients,
 			NodeDescription: v.Limits.NodeDescription,
 			KVMaxWaitMin:    v.Limits.KVMaxWaitMin, KVMaxWaitMax: v.Limits.KVMaxWaitMax,
+			PlainInputs: v.Limits.PlainInputs, PlainInputName: v.Limits.PlainInputName, PlainInputHelp: v.Limits.PlainInputHelp,
+			TextConst: v.Limits.TextConst,
 		},
 		TypeGroups:    v.TypeGroups,
 		ServiceKinds:  v.ServiceKinds,
 		ReservedRoots: v.ReservedRoots,
+		PlainTypes:    v.PlainTypes,
 	}
 	for i, k := range v.NodeKinds {
 		ps := make([]BlueprintPort, len(k.Ports))
@@ -559,6 +581,14 @@ func RegisterBlueprints(api huma.API, svc *blueprint.Service, recs *records.Serv
 				return nil, mapErr(err)
 			}
 			return &MainBlueprintDisabledOutput{Body: MainBlueprintDisabledBody{Disabled: in.Body.Disabled}}, nil
+		})
+
+	huma.Register(api, op("setBlueprintBypass", http.MethodPut, "/api/groups/{group_id}/main-blueprint/nodes/{node_id}/bypass", "Bypass or stop bypassing a call node of the head commit's main blueprint, without a commit", 0, authz.ActionGroupBlueprintsManage),
+		func(ctx context.Context, in *SetBlueprintBypassInput) (*BlueprintBypassOutput, error) {
+			if err := svc.SetBypass(ctx, grantedGroupID(ctx, in.GroupID), in.NodeID, in.Body.Bypass, callerID(ctx)); err != nil {
+				return nil, mapErr(err)
+			}
+			return &BlueprintBypassOutput{Body: BlueprintBypassBody{Bypass: in.Body.Bypass}}, nil
 		})
 
 	huma.Register(api, op("listQuotaFailures", http.MethodGet, "/api/groups/{group_id}/quota-failures", "List the blueprints whose decision node last failed because a platform LLM upstream's quota ran out, newest first", 0, authz.ActionGroupBlueprintsView),

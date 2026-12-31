@@ -1,7 +1,8 @@
 // Package bp builds blueprints for E2E tests and commits them. It is the only test code that changes
 // with the graph format: scenarios describe the main blueprint as lines of nodes running from the
-// event sources, and how that becomes graph JSON (IDs, refs, edges, ports, prefilled inputs, schema
-// version) and how it reaches the group (a commit) lives only here.
+// event sources and sub blueprints as lines from their start node, and how that becomes graph JSON
+// (IDs, refs, edges, ports, prefilled inputs, schema version) and how it reaches the group (a commit)
+// lives only here.
 package bp
 
 import (
@@ -10,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -25,6 +27,15 @@ const (
 	JoinRequest = nodes.EventJoinRequest
 )
 
+// The blueprint types a plain input may have.
+const (
+	TypeMessage     = nodes.TypeMessage
+	TypeParticipant = nodes.TypeParticipant
+	TypeText        = nodes.TypeText
+	TypeNumber      = nodes.TypeNumber
+	TypeBool        = nodes.TypeBool
+)
+
 // Node is one node of a line. Build it with the constructors and adjust it with the methods; every
 // method returns a modified copy.
 type Node struct {
@@ -36,6 +47,7 @@ type Node struct {
 	// inputs override the prefilled ones; a nil entry removes the prefill.
 	inputs map[string]*nodes.Input
 	no     []Node
+	failed []Node
 	join   string
 }
 
@@ -90,9 +102,18 @@ func (n Node) setInput(port string, in *nodes.Input) Node {
 // Else runs chain when a condition is false; the line itself continues on true.
 func (n Node) Else(chain ...Node) Node { n.no = chain; return n }
 
-// Enrich turns on material enrichment fields (nodes.EnrichImages...) of an event source.
+// Failed runs chain when the sub blueprint a call node calls fails; the line itself continues on out.
+func (n Node) Failed(chain ...Node) Node {
+	if n.kind != nodes.KindCallBlueprint {
+		panic("bp: Failed on a " + n.kind + " node")
+	}
+	n.failed = chain
+	return n
+}
+
+// Enrich turns on material enrichment fields (nodes.EnrichImages...) of an event source or start node.
 func (n Node) Enrich(fields ...string) Node {
-	if n.kind != nodes.KindEventSource {
+	if n.kind != nodes.KindEventSource && n.kind != nodes.KindStart {
 		panic("bp: Enrich on a " + n.kind + " node")
 	}
 	e := maps.Clone(n.config["enrich"].(map[string]any))
@@ -219,6 +240,64 @@ func KVWrite(op, key string) Node {
 func Approve() Node { return node(nodes.KindApproveJoinRequest, map[string]any{}) }
 func Decline() Node { return node(nodes.KindDeclineJoinRequest, map[string]any{}) }
 
+// Call calls the sub blueprint with key. Fill its inputs by plain input ID: Input for message and
+// participant inputs, Const for text, number and bool ones.
+func Call(key string) Node {
+	return node(nodes.KindCallBlueprint, map[string]any{"blueprint": key})
+}
+
+// Stop ends the whole run; it must end its chain.
+func Stop() Node { return node(nodes.KindStop, map[string]any{}) }
+
+// StartNode is a start node as an ordinary node of a line, for tests of where one may be placed; Sub
+// gives a sub blueprint its own.
+func StartNode(event string, inputs ...Plain) Node {
+	return node(nodes.KindStart, startConfig(event, inputs))
+}
+
+// Plain is a plain input a sub blueprint's start node declares.
+type Plain struct {
+	id, name, typ string
+	required      bool
+	def           json.RawMessage
+	help          string
+}
+
+// PlainInput declares a plain input; its ID defaults to "i_" + name.
+func PlainInput(name, typ string) Plain { return Plain{name: name, typ: typ} }
+
+func (p Plain) ID(id string) Plain     { p.id = id; return p }
+func (p Plain) Required() Plain        { p.required = true; return p }
+func (p Plain) Help(help string) Plain { p.help = help; return p }
+func (p Plain) Default(v any) Plain    { p.def = marshal(v); return p }
+
+// Mirrors the plain input ID rule in nodes, to catch a default ID that the check would reject: names
+// may be any identifier (目标), IDs only ASCII.
+var plainIDRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,32}$`)
+
+func (p Plain) config() map[string]any {
+	id := p.id
+	if id == "" {
+		id = "i_" + p.name
+		if !plainIDRe.MatchString(id) {
+			panic(fmt.Sprintf("bp: plain input %q has no valid default ID %s; set one with .ID", p.name, id))
+		}
+	}
+	c := map[string]any{"id": id, "name": p.name, "type": p.typ, "required": p.required, "help": p.help}
+	if p.def != nil {
+		c["default"] = p.def
+	}
+	return c
+}
+
+func startConfig(event string, inputs []Plain) map[string]any {
+	ins := make([]any, len(inputs))
+	for i, p := range inputs {
+		ins[i] = p.config()
+	}
+	return map[string]any{"event": event, "inputs": ins, "enrich": Source(event).config["enrich"]}
+}
+
 const (
 	evtMessage     = nodes.RootEvt + "." + nodes.VarMessage
 	evtSender      = nodes.RootEvt + "." + nodes.VarSender
@@ -259,9 +338,11 @@ func prefilled(kind, event string) map[string]nodes.Input {
 	return out
 }
 
-// Line is a chain of nodes run one after another, from an event source or from nowhere.
+// Line is a chain of nodes run one after another, from an event source, a sub blueprint's start
+// node or from nowhere.
 type Line struct {
 	src   *Node
+	start bool
 	chain []Node
 }
 
@@ -274,19 +355,30 @@ func On(event string, chain ...Node) Line {
 // From is On with a configured event source, e.g. MessageSource().Enrich(nodes.EnrichImages).
 func From(src Node, chain ...Node) Line { return Line{src: &src, chain: chain} }
 
-// Loose is a line no event source reaches; its nodes never run.
+// FromStart is a line of a sub blueprint from its start node.
+func FromStart(chain ...Node) Line { return Line{start: true, chain: chain} }
+
+// Loose is a line no event source or start node reaches; its nodes never run.
 func Loose(chain ...Node) Line { return Line{chain: chain} }
+
+func newBuilder(g blueprint.Graph, lines []Line) *builder {
+	b := &builder{g: g, counts: map[string]int{}, refs: map[string]bool{}, wired: map[string]bool{}}
+	for _, l := range lines {
+		collectRefs(l.chain, b.refs)
+	}
+	return b
+}
 
 // Main builds a main blueprint: its three event sources, with lines run from some of them.
 func Main(lines ...Line) blueprint.Graph {
-	b := &builder{g: blueprint.NewMainGraph(), counts: map[string]int{}, refs: map[string]bool{}, wired: map[string]bool{}}
+	b := newBuilder(blueprint.NewMainGraph(), lines)
 	for _, ev := range nodes.EventOrder {
 		b.setSource(Source(ev))
 	}
 	for _, l := range lines {
-		collectRefs(l.chain, b.refs)
-	}
-	for _, l := range lines {
+		if l.start {
+			panic("bp: FromStart outside a sub blueprint")
+		}
 		prev, event := "", ""
 		if l.src != nil {
 			event = l.src.event
@@ -299,12 +391,73 @@ func Main(lines ...Line) blueprint.Graph {
 		}
 		b.walk(prev, nodes.PortOut, l.chain, 1, b.nextRow(), event)
 	}
-	for _, ref := range b.joins {
-		if !slices.ContainsFunc(b.g.Nodes, func(n blueprint.GraphNode) bool { return n.Ref == ref && ref != "" }) {
-			panic(fmt.Sprintf("bp: Join(%q) names no node", ref))
-		}
-	}
+	b.checkJoins()
 	return b.g
+}
+
+// StartID is the node ID of a sub blueprint's start node; like an event source it has no ref.
+const StartID = "start"
+
+// Blueprint is a sub blueprint, as Sub builds it.
+type Blueprint struct {
+	Key  string
+	Name string
+	// Folder is the folder key; empty when not in a folder.
+	Folder string
+	// Description only takes effect when the commit creates the blueprint.
+	Description string
+	Graph       blueprint.Graph
+}
+
+// SubBuilder sets up a sub blueprint; Chain or Lines builds it. The methods return modified copies.
+type SubBuilder struct {
+	key, name, folder, description string
+	start                          Node
+}
+
+// Sub starts a sub blueprint with key whose start node takes event and declares inputs, in order.
+func Sub(key, event string, inputs ...Plain) SubBuilder {
+	n := StartNode(event, inputs...)
+	n.event = event
+	return SubBuilder{key: key, name: key, start: n}
+}
+
+// Name sets the blueprint's name; it defaults to the key.
+func (s SubBuilder) Name(name string) SubBuilder     { s.name = name; return s }
+func (s SubBuilder) Folder(key string) SubBuilder    { s.folder = key; return s }
+func (s SubBuilder) Describe(text string) SubBuilder { s.description = text; return s }
+func (s SubBuilder) Enrich(fields ...string) SubBuilder {
+	s.start = s.start.Enrich(fields...)
+	return s
+}
+
+// Chain builds the sub blueprint with one line, from its start node.
+func (s SubBuilder) Chain(chain ...Node) Blueprint { return s.Lines(FromStart(chain...)) }
+
+// Lines builds the sub blueprint from lines made with FromStart and Loose. Refs are numbered apart
+// from the main blueprint's.
+func (s SubBuilder) Lines(lines ...Line) Blueprint {
+	g := blueprint.Graph{Schema: blueprint.GraphSchemaVersion, Edges: []blueprint.Edge{}, Nodes: []blueprint.GraphNode{
+		{ID: StartID, Kind: nodes.KindStart, Config: marshal(s.start.config)},
+	}}
+	b := newBuilder(g, lines)
+	b.sub = true
+	for _, l := range lines {
+		if l.src != nil {
+			panic("bp: a sub blueprint's lines start at its start node")
+		}
+		prev := ""
+		if l.start {
+			if b.wired[StartID] {
+				panic("bp: two lines from the start node")
+			}
+			b.wired[StartID] = true
+			prev = StartID
+		}
+		b.walk(prev, nodes.PortOut, l.chain, 1, b.nextRow(), s.start.event)
+	}
+	b.checkJoins()
+	return Blueprint{Key: s.key, Name: s.name, Folder: s.folder, Description: s.description, Graph: b.g}
 }
 
 // Chain builds a main blueprint with one line, from the event source of event.
@@ -328,6 +481,7 @@ func collectRefs(chain []Node, refs map[string]bool) {
 			refs[n.ref] = true
 		}
 		collectRefs(n.no, refs)
+		collectRefs(n.failed, refs)
 	}
 }
 
@@ -338,6 +492,16 @@ type builder struct {
 	wired  map[string]bool
 	joins  []string
 	rows   int
+	// sub builds a sub blueprint, where an event source in a chain is an ordinary (misplaced) node.
+	sub bool
+}
+
+func (b *builder) checkJoins() {
+	for _, ref := range b.joins {
+		if !slices.ContainsFunc(b.g.Nodes, func(n blueprint.GraphNode) bool { return n.Ref == ref && ref != "" }) {
+			panic(fmt.Sprintf("bp: Join(%q) names no node", ref))
+		}
+	}
 }
 
 func (b *builder) nextRow() int {
@@ -367,12 +531,18 @@ func (b *builder) walk(prev, port string, chain []Node, col, row int, event stri
 			b.joins = append(b.joins, n.join)
 			return
 		}
-		if n.kind == nodes.KindEventSource {
+		if n.kind == nodes.KindEventSource && !b.sub {
 			panic("bp: event source inside a chain")
+		}
+		if n.kind == nodes.KindStop && i != len(chain)-1 {
+			panic("bp: Stop must end its chain")
 		}
 		id := b.add(n, event, col+i, row)
 		b.edge(prev, port, id)
 		prev, port = id, nodes.PortOut
+		if len(n.failed) > 0 {
+			b.walk(id, nodes.PortFailed, n.failed, col+i+1, b.nextRow(), event)
+		}
 		switch {
 		case n.kind == nodes.KindCondition:
 			port = nodes.PortYes
@@ -526,6 +696,27 @@ func (w Workspace) WithMain(g blueprint.Graph) Workspace {
 	return w.WithBlueprint(blueprint.MainKey, WorkspaceBlueprint{Name: blueprint.DefaultMainName, Graph: g})
 }
 
+// WithSub adds or changes the sub blueprint b.
+func (w Workspace) WithSub(b Blueprint) Workspace {
+	wb := WorkspaceBlueprint{Name: b.Name, Graph: b.Graph}
+	if b.Folder != "" {
+		f := b.Folder
+		wb.Folder = &f
+	}
+	if b.Description != "" {
+		d := b.Description
+		wb.Description = &d
+	}
+	return w.WithBlueprint(b.Key, wb)
+}
+
+// WithDeleted deletes the sub blueprints with keys.
+func (w Workspace) WithDeleted(keys ...string) Workspace {
+	out := w.clone()
+	out.Deleted = append(out.Deleted, keys...)
+	return out
+}
+
 // WithFolder adds a folder to the folder table.
 func (w Workspace) WithFolder(key, name string) Workspace {
 	out := w.clone()
@@ -578,20 +769,33 @@ type Set struct {
 	// Name is the main blueprint's name; empty means blueprint.DefaultMainName.
 	Name string
 	// Main replaces the main blueprint's graph; the zero Graph keeps the head's (and its name).
-	Main    blueprint.Graph
+	Main blueprint.Graph
+	// Subs adds or changes sub blueprints; the head's other ones stay.
+	Subs    []Blueprint
+	Deleted []string
+	// Folders are added to the head's folders.
+	Folders map[string]string
 	Message string
 }
 
 // workspace is s on top of head: blueprints and folders s does not mention stay as head has them.
 func (s Set) workspace(head Workspace) Workspace {
-	if s.Main.Schema == 0 && s.Main.Nodes == nil {
-		return head.clone()
+	out := head.clone()
+	if s.Main.Schema != 0 || s.Main.Nodes != nil {
+		name := s.Name
+		if name == "" {
+			name = blueprint.DefaultMainName
+		}
+		out = out.WithBlueprint(blueprint.MainKey, WorkspaceBlueprint{Name: name, Graph: s.Main})
 	}
-	name := s.Name
-	if name == "" {
-		name = blueprint.DefaultMainName
+	for _, b := range s.Subs {
+		out = out.WithSub(b)
 	}
-	return head.WithBlueprint(blueprint.MainKey, WorkspaceBlueprint{Name: name, Graph: s.Main})
+	out = out.WithDeleted(s.Deleted...)
+	for _, k := range slices.Sorted(maps.Keys(s.Folders)) {
+		out = out.WithFolder(k, s.Folders[k])
+	}
+	return out
 }
 
 // TryCommit commits s on top of the group's head commit through the blueprint service, the way
@@ -605,11 +809,14 @@ func TryCommit(ctx context.Context, env Env, s Set) (*blueprint.CommitResult, er
 	return env.BlueprintService().Commit(ctx, s.Group, s.By, s.workspace(head).service(), s.Message)
 }
 
-// Committed is what Commit wrote: the new commit and the group's main blueprint row, which the
+// Committed is what Commit wrote: the new commit and the group's blueprint rows, which the
 // temporary execution logs, debug mode and quota failure marks are addressed by.
 type Committed struct {
 	Commit int64
-	Main   int64
+	// Main is Blueprints[blueprint.MainKey].
+	Main int64
+	// Blueprints maps the key of every blueprint in the group after the commit to its row ID.
+	Blueprints map[string]int64
 }
 
 // Commit commits s. It fails the test when the check rejects s, printing every structural error,
@@ -623,7 +830,27 @@ func Commit(t testing.TB, env Env, s Set) Committed {
 	if res.Commit == nil {
 		t.Fatalf("bp.Commit to group %d wrote nothing: the head already is this workspace", s.Group)
 	}
-	return Committed{Commit: res.Commit.ID, Main: MainID(t, env, s.Group)}
+	ids, err := rowIDs(t.Context(), env, s.Group)
+	if err != nil {
+		t.Fatalf("blueprints of group %d: %v", s.Group, err)
+	}
+	return Committed{Commit: res.Commit.ID, Main: ids[blueprint.MainKey], Blueprints: ids}
+}
+
+func rowIDs(ctx context.Context, env Env, groupID int64) (map[string]int64, error) {
+	list, err := env.BlueprintService().List(ctx, groupID)
+	if err != nil {
+		return nil, err
+	}
+	ids := make(map[string]int64, len(list.Blueprints))
+	for _, b := range list.Blueprints {
+		key := b.Key
+		if b.IsMain {
+			key = blueprint.MainKey
+		}
+		ids[key] = b.ID
+	}
+	return ids, nil
 }
 
 // CommitMain is Commit of g as group groupID's main blueprint, by the Telegram user by.
@@ -636,20 +863,51 @@ func CommitMain(t testing.TB, env Env, groupID, by int64, g blueprint.Graph) Com
 // committed, as the row only exists from the first commit on.
 func MainID(t testing.TB, env Env, groupID int64) int64 {
 	t.Helper()
-	list, err := env.BlueprintService().List(t.Context(), groupID)
+	return BlueprintID(t, env, groupID, blueprint.MainKey)
+}
+
+// BlueprintID is the row ID of the group's blueprint with key in the head commit; the test fails
+// when there is none.
+func BlueprintID(t testing.TB, env Env, groupID int64, key string) int64 {
+	t.Helper()
+	ids, err := rowIDs(t.Context(), env, groupID)
 	if err != nil {
 		t.Fatalf("blueprints of group %d: %v", groupID, err)
 	}
-	for _, b := range list.Blueprints {
-		if b.IsMain {
-			if b.ID == 0 {
-				t.Fatalf("group %d's main blueprint has no row: the group never committed", groupID)
-			}
-			return b.ID
-		}
+	id, ok := ids[key]
+	switch {
+	case !ok:
+		t.Fatalf("group %d has no blueprint %q; it has %v", groupID, key, ids)
+	case id == 0:
+		t.Fatalf("group %d's blueprint %q has no row: the group never committed", groupID, key)
 	}
-	t.Fatalf("group %d lists no main blueprint: %+v", groupID, list.Blueprints)
-	return 0
+	return id
+}
+
+// bypasser is blueprint.Service once it can turn bypass on and off (T078); asserted at run time so
+// bp builds before that.
+type bypasser interface {
+	SetBypass(ctx context.Context, groupID int64, nodeID string, on bool, by int64) error
+}
+
+var errNoBypass = errors.New("SetBypass not implemented: blueprint.Service has no SetBypass(ctx, groupID, nodeID, on, by) error")
+
+// TryBypass turns bypass on or off for the call node nodeID of the group's main blueprint, as the
+// Telegram user by. For a call that should fail; Bypass is for everything else.
+func TryBypass(ctx context.Context, env Env, groupID int64, nodeID string, on bool, by int64) error {
+	s, ok := any(env.BlueprintService()).(bypasser)
+	if !ok {
+		return errNoBypass
+	}
+	return s.SetBypass(ctx, groupID, nodeID, on, by)
+}
+
+// Bypass is TryBypass that fails the test on an error.
+func Bypass(t testing.TB, env Env, groupID int64, nodeID string, on bool, by int64) {
+	t.Helper()
+	if err := TryBypass(t.Context(), env, groupID, nodeID, on, by); err != nil {
+		t.Fatalf("bp.Bypass(%s, %v) in group %d: %v", nodeID, on, groupID, err)
+	}
 }
 
 func issues(err error) string {

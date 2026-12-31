@@ -8,6 +8,7 @@ import type {
   BlueprintList,
   BlueprintOptions,
   EventSourceNode,
+  StartNode,
   Graph,
   Shape,
   WorkspaceBody,
@@ -56,6 +57,35 @@ export function newMainGraph(options: { events: readonly BlueprintEvent[] | null
     config: { enrich: Object.fromEntries((ev.config_fields ?? []).map((f) => [f, false])) },
   }))
   return { schema: options.schema_version, nodes, edges: [] }
+}
+
+function enrichOff(options: { events: readonly BlueprintEvent[] | null }, event: string): Record<string, boolean> {
+  const ev = (options.events ?? []).find((e) => e.event === event)
+  return Object.fromEntries((ev?.config_fields ?? []).map((f) => [f, false]))
+}
+
+// 开始节点的引用名必须为空，后端否则报 ref_invalid
+export function newSubGraph(options: { events: readonly BlueprintEvent[] | null; schema_version: number }): Graph {
+  const start: StartNode = { id: 'start', kind: 'start', ref: '', pos: [0, 0], config: { event: 'message', inputs: [], enrich: enrichOff(options, 'message') } }
+  return { schema: options.schema_version, nodes: [start], edges: [] }
+}
+
+const KEY_CHARS = 'abcdefghijklmnopqrstuvwxyz0123456789'
+
+export function newBlueprintKey(taken: Iterable<string>, random: () => number = Math.random): string {
+  const used = new Set(taken)
+  for (;;) {
+    let k = 'k'
+    for (let i = 0; i < 7; i++) k += KEY_CHARS[Math.floor(random() * KEY_CHARS.length) % KEY_CHARS.length]
+    if (!used.has(k)) return k
+  }
+}
+
+type StartInputs = NonNullable<NonNullable<StartNode['config']>['inputs']>
+
+export function startInputs(graph: Graph | undefined): StartInputs | null {
+  const start = (graph?.nodes ?? []).find((n): n is StartNode => n.kind === 'start')
+  return start ? (start.config?.inputs ?? []) : null
 }
 
 function clone<T>(v: T): T {
@@ -112,7 +142,7 @@ function storedKeys(prefix: string): string[] {
 
 function fromCommit(detail: BlueprintCommitDetail) {
   const blueprints: Record<string, WorkspaceBlueprint> = {}
-  for (const b of detail.blueprints ?? []) blueprints[b.key] = { name: b.name, folder: b.folder, graph: b.graph }
+  for (const b of detail.blueprints ?? []) blueprints[b.key] = { name: b.name, folder: b.folder, graph: clone(b.graph) }
   const folders = Object.fromEntries((detail.folders ?? []).map((f) => [f.key, f.name]))
   return { blueprints, folders }
 }
@@ -232,6 +262,43 @@ export const useWorkspaceStore = defineStore('blueprint-workspace', {
         delete this.blueprints[key]
       } else this.blueprints[key] = next
       this.deleted = this.deleted.filter((k) => k !== key)
+      if (key !== MAIN_KEY && patch.graph) this.dropCallerInputs(key, patch.graph)
+      this.persist()
+    },
+
+    // 子蓝图删掉的普通输入，清掉主蓝图上调用它的节点里已填的值。在副本上改：节点对象可能和 committed 共用
+    dropCallerInputs(key: string, graph: Graph) {
+      const declared = startInputs(graph)
+      const main = this.view[MAIN_KEY] as WorkspaceBlueprint | undefined
+      if (!declared || !main) return
+      const ids = new Set(declared.map((i) => i.id))
+      const next = clone(main.graph)
+      let changed = false
+      for (const n of next.nodes ?? []) {
+        if (n.kind !== 'call_blueprint' || n.config?.blueprint !== key || !n.inputs) continue
+        for (const id of Object.keys(n.inputs)) {
+          if (ids.has(id)) continue
+          // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
+          delete n.inputs[id]
+          changed = true
+        }
+      }
+      if (changed) this.setBlueprint(MAIN_KEY, { graph: next })
+    },
+
+    createSub(name: string, folder: string | null = null): string {
+      if (!this.options) throw new Error('blueprint options not loaded')
+      const key = newBlueprintKey([...Object.keys(this.committed), ...Object.keys(this.blueprints), ...this.deleted, MAIN_KEY])
+      this.blueprints[key] = { name, folder, graph: newSubGraph(this.options) }
+      this.persist()
+      return key
+    },
+
+    remove(key: string) {
+      if (key === MAIN_KEY) return
+      // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
+      delete this.blueprints[key]
+      if (key in this.committed && !this.deleted.includes(key)) this.deleted = [...this.deleted, key]
       this.persist()
     },
 
@@ -289,6 +356,13 @@ export const useWorkspaceStore = defineStore('blueprint-workspace', {
     // 停用不生成提交、不算改动，只跟着服务器改列表里的这一项，不写 localStorage
     setMainDisabled(disabled: boolean) {
       if (this.list) this.list.main_disabled = disabled
+    },
+
+    // 直通同理：只跟着服务器改列表里的 bypasses
+    setBypass(nodeId: string, on: boolean) {
+      if (!this.list) return
+      const rest = (this.list.bypasses ?? []).filter((id) => id !== nodeId)
+      this.list.bypasses = on ? [...rest, nodeId] : rest
     },
 
     toBody(): WorkspaceBody {

@@ -177,7 +177,7 @@ func opErr(e *llmupstreams.OpError) error {
 func blueprintOpErr(e *blueprint.OpError) error {
 	status := http.StatusConflict
 	switch e.Reason {
-	case blueprint.ReasonInvalidInput, blueprint.ReasonGraphInvalid, blueprint.ReasonLimitReached:
+	case blueprint.ReasonInvalidInput, blueprint.ReasonGraphInvalid, blueprint.ReasonLimit:
 		status = http.StatusUnprocessableEntity
 	case blueprint.ReasonBaseGone:
 		status = http.StatusGone

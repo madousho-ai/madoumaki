@@ -27,7 +27,7 @@ const { t } = useI18n()
 const current = computed<ImageStorage>(() => (props.config.image_storage === 'stored' ? 'stored' : 'metadata'))
 const granted = computed(() => !props.grants || props.grants.image_storage)
 const storageWarnings = computed(() => fieldIssues(props.warnings, 'config/image_storage'))
-const notGranted = computed(() => storageWarnings.value.some((w) => w.code === 'not_granted'))
+const notGranted = computed(() => storageWarnings.value.some((w) => w.code === 'grant_off'))
 const inactive = computed(() => storageWarnings.value.some((w) => w.code === 'image_storage_inactive'))
 const locked = (v: ImageStorage) => v === 'stored' && !granted.value
 const otherIssues = computed(() => issuesUnder(props.issues, 'config').filter((i) => i.path !== 'config/image_storage'))

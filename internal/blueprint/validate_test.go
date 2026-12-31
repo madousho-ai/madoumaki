@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/madousho-ai/madoumaki/internal/grants"
 	"github.com/madousho-ai/madoumaki/internal/nodes"
 )
 
@@ -620,5 +622,689 @@ func TestValidateSetBindsWhatFollowsAMeetingByTheEarlierEvent(t *testing.T) {
 
 			assertIssues(t, "main issues", issuesOf(res, "main"), c.want)
 		})
+	}
+}
+
+const subKey = "k3f9a2"
+
+// uncalledW is the warning every changed sub blueprint carries while no call
+// node in the main blueprint names it.
+var uncalledW = issue{sevWarning, "graph", "uncalled"}
+
+func startNode(id, event, inputs string) GraphNode {
+	return GraphNode{ID: id, Kind: nodes.KindStart, Config: json.RawMessage(`{"event":"` + event + `","inputs":` + inputs + `}`)}
+}
+
+// subGraphOf is a sub blueprint graph whose start node st listens to event
+// and declares inputs (a JSON array of plain inputs).
+func subGraphOf(event, inputs string, extra []GraphNode, edges ...Edge) Graph {
+	return Graph{
+		Schema: GraphSchemaVersion,
+		Nodes:  append([]GraphNode{startNode("st", event, inputs)}, extra...),
+		Edges:  append([]Edge{}, edges...),
+	}
+}
+
+func callNode(id, key string, inputs map[string]nodes.Input) GraphNode {
+	return GraphNode{ID: id, Kind: nodes.KindCallBlueprint, Name: id, Ref: id, Config: json.RawMessage(`{"blueprint":"` + key + `"}`), Inputs: inputs}
+}
+
+func stopNode(id string) GraphNode {
+	return GraphNode{ID: id, Kind: nodes.KindStop, Name: id, Ref: id, Config: json.RawMessage(`{}`)}
+}
+
+func refIn(path string) nodes.Input { return nodes.Input{Ref: path} }
+
+func constIn(raw string) nodes.Input { return nodes.Input{Const: json.RawMessage(raw)} }
+
+func withSub(s Set, key string, g Graph) Set {
+	s.Blueprints[key] = SetBlueprint{Name: "子蓝图" + key, Graph: g}
+	return s
+}
+
+func asUnchanged(s Set, key string, version int64) Set {
+	b := s.Blueprints[key]
+	b.VersionID = &version
+	s.Blueprints[key] = b
+	return s
+}
+
+// callSet is a main blueprint whose source of event runs c1, a call of subKey
+// with inputs, plus the sub blueprint g under subKey.
+func callSet(event string, inputs map[string]nodes.Input, g Graph) Set {
+	main := mainGraph([]GraphNode{callNode("c1", subKey, inputs)}, edge(event, "out", "c1"))
+	return withSub(mainSet(main), subKey, g)
+}
+
+// assertChecked asserts which blueprints the check returned a result for and
+// the complete issue list of each.
+func assertChecked(t *testing.T, res Result, want map[string][]issue) {
+	t.Helper()
+	got := slices.Sorted(maps.Keys(res.Blueprints))
+	if keys := slices.Sorted(maps.Keys(want)); !slices.Equal(got, keys) {
+		t.Fatalf("checked blueprints = %v, want %v", got, keys)
+	}
+	for _, k := range got {
+		assertIssues(t, k+" issues", issuesOf(res, k), want[k])
+	}
+}
+
+const adInputs = `[{"id":"i_target","name":"目标","type":"message","required":true},{"id":"i_kw","name":"关键词","type":"text","required":false}]`
+
+// G11.
+func TestValidateSetRejectsACallOnALineOfAnotherEvent(t *testing.T) {
+	cases := []struct {
+		name     string
+		subEvent string
+		line     string
+		want     []issue
+	}{
+		{"message sub on the member_join line", "message", "member_join", []issue{{sevError, "nodes/c1", "callee_event"}}},
+		{"message sub on the join_request line", "message", "join_request", []issue{{sevError, "nodes/c1", "callee_event"}}},
+		{"message sub on the message line", "message", "message", []issue{}},
+		{"member_join sub on the member_join line", "member_join", "member_join", []issue{}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			res := validateSet(callSet(c.line, nil, subGraphOf(c.subEvent, `[]`, nil)))
+
+			assertChecked(t, res, map[string][]issue{"main": c.want, subKey: {}})
+		})
+	}
+}
+
+// G12, G13. Inputs of a call node are stored by plain input ID, so filling one
+// by its name is an unknown input and leaves the required one empty.
+func TestValidateSetMatchesTheInputsOfACallToThePlainInputs(t *testing.T) {
+	cases := []struct {
+		name   string
+		inputs map[string]nodes.Input
+		want   []issue
+	}{
+		{"G12 required input left empty", map[string]nodes.Input{"i_kw": constIn(`"价格"`)},
+			[]issue{{sevError, "nodes/c1/inputs/i_target", "input_required"}}},
+		{"required filled, optional left empty", map[string]nodes.Input{"i_target": refIn("evt.message")}, []issue{}},
+		{"required and optional filled", map[string]nodes.Input{"i_target": refIn("evt.message"), "i_kw": constIn(`"价格"`)}, []issue{}},
+		{"G13 an input the sub blueprint no longer declares",
+			map[string]nodes.Input{"i_target": refIn("evt.message"), "i_old": constIn(`"x"`)},
+			[]issue{{sevError, "nodes/c1/inputs/i_old", "input_unknown"}}},
+		{"an input filled by name instead of ID", map[string]nodes.Input{"目标": refIn("evt.message")}, []issue{
+			{sevError, "nodes/c1/inputs/i_target", "input_required"},
+			{sevError, "nodes/c1/inputs/目标", "input_unknown"},
+		}},
+		{"a participant where the message input goes", map[string]nodes.Input{"i_target": refIn("evt.sender")},
+			[]issue{{sevError, "nodes/c1/inputs/i_target", "ref_type"}}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			res := validateSet(callSet("message", c.inputs, subGraphOf("message", adInputs, nil)))
+
+			assertChecked(t, res, map[string][]issue{"main": c.want, subKey: {}})
+		})
+	}
+}
+
+// An unchanged sub blueprint is not checked itself (its own reserved ref goes
+// unreported) but its signature still holds its callers to the inputs.
+func TestValidateSetTakesOnlyTheSignatureOfAnUnchangedSubBlueprint(t *testing.T) {
+	sp := stopNode("sp")
+	sp.Ref = "evt"
+	g := subGraphOf("message", adInputs, []GraphNode{sp}, edge("st", "out", "sp"))
+	s := asUnchanged(callSet("message", nil, g), subKey, 7)
+
+	res := validateSet(s)
+
+	assertChecked(t, res, map[string][]issue{"main": {{sevError, "nodes/c1/inputs/i_target", "input_required"}}})
+}
+
+func TestValidateSetRejectsACallOfASubBlueprintThatIsNotInTheSet(t *testing.T) {
+	for _, key := range []string{"k404", "main"} {
+		t.Run(key, func(t *testing.T) {
+			g := mainGraph([]GraphNode{callNode("c1", key, map[string]nodes.Input{"i_x": constIn(`"x"`)}), del("d1", "a1")},
+				edge("message", "out", "c1"), edge("c1", "out", "d1"))
+
+			res := validateSet(mainSet(g))
+
+			assertChecked(t, res, map[string][]issue{"main": {{sevError, "nodes/c1/config/blueprint", "callee_missing"}}})
+		})
+	}
+}
+
+func TestValidateSetGivesACallNodeTheOutAndFailedExecutionOutputs(t *testing.T) {
+	cases := []struct {
+		name string
+		port string
+		want []issue
+	}{
+		{"out", "out", []issue{}},
+		{"failed", "failed", []issue{}},
+		{"a port a call node does not have", "yes", []issue{
+			{sevError, "edges/c1/yes", "edge_endpoint_invalid"},
+			{sevWarning, "nodes/d1", "unreachable"},
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			main := mainGraph([]GraphNode{callNode("c1", subKey, nil), del("d1", "a1")},
+				edge("message", "out", "c1"), edge("c1", c.port, "d1"))
+			s := withSub(mainSet(main), subKey, subGraphOf("message", `[]`, nil))
+
+			res := validateSet(s)
+
+			assertChecked(t, res, map[string][]issue{"main": c.want, subKey: {}})
+		})
+	}
+}
+
+// G14. A misplaced node reports only kind_placement: a call node inside a sub
+// blueprint is not also judged as a call.
+func TestValidateSetRejectsKindsPlacedInTheWrongBlueprint(t *testing.T) {
+	t.Run("call node in a sub blueprint", func(t *testing.T) {
+		g := subGraphOf("message", `[]`, []GraphNode{callNode("c9", subKey, nil)}, edge("st", "out", "c9"))
+
+		res := validateSet(callSet("message", nil, g))
+
+		assertChecked(t, res, map[string][]issue{"main": {}, subKey: {{sevError, "nodes/c9", "kind_placement"}}})
+	})
+	t.Run("call node with a malformed key, unconnected, in a sub blueprint", func(t *testing.T) {
+		g := subGraphOf("message", `[]`, []GraphNode{callNode("c9", "不是键", map[string]nodes.Input{"i_x": constIn(`"x"`)})})
+
+		res := validateSet(callSet("message", nil, g))
+
+		assertChecked(t, res, map[string][]issue{"main": {}, subKey: {{sevError, "nodes/c9", "kind_placement"}}})
+	})
+	t.Run("start node in the main blueprint", func(t *testing.T) {
+		res := validateSet(mainSet(mainGraph([]GraphNode{startNode("st", "message", `[]`)})))
+
+		assertChecked(t, res, map[string][]issue{"main": {{sevError, "nodes/st", "kind_placement"}}})
+	})
+	t.Run("start node of an unknown event in the main blueprint", func(t *testing.T) {
+		res := validateSet(mainSet(mainGraph([]GraphNode{startNode("st", "nope", `[]`)})))
+
+		assertChecked(t, res, map[string][]issue{"main": {{sevError, "nodes/st", "kind_placement"}}})
+	})
+	t.Run("stop node in the main blueprint", func(t *testing.T) {
+		res := validateSet(mainSet(mainGraph([]GraphNode{stopNode("sp")}, edge("message", "out", "sp"))))
+
+		assertChecked(t, res, map[string][]issue{"main": {{sevError, "nodes/sp", "kind_placement"}}})
+	})
+	t.Run("stop node in a sub blueprint", func(t *testing.T) {
+		g := subGraphOf("message", `[]`, []GraphNode{stopNode("sp")}, edge("st", "out", "sp"))
+
+		res := validateSet(callSet("message", nil, g))
+
+		assertChecked(t, res, map[string][]issue{"main": {}, subKey: {}})
+	})
+}
+
+func TestValidateSetRequiresExactlyOneStartNodeInASubBlueprint(t *testing.T) {
+	t.Run("none", func(t *testing.T) {
+		s := withSub(mainSet(mainGraph(nil)), subKey, Graph{Schema: GraphSchemaVersion, Nodes: []GraphNode{}, Edges: []Edge{}})
+
+		res := validateSet(s)
+
+		assertChecked(t, res, map[string][]issue{"main": {}, subKey: {{sevError, "graph", "entry_missing"}, uncalledW}})
+	})
+	t.Run("two", func(t *testing.T) {
+		g := subGraphOf("message", `[]`, []GraphNode{startNode("st2", "message", `[]`)})
+
+		res := validateSet(callSet("message", nil, g))
+
+		assertChecked(t, res, map[string][]issue{
+			"main": {{sevError, "nodes/c1", "callee_broken"}},
+			subKey: {{sevError, "nodes/st2", "entry_dup"}},
+		})
+	})
+	t.Run("one", func(t *testing.T) {
+		res := validateSet(callSet("message", nil, subGraphOf("message", `[]`, nil)))
+
+		assertChecked(t, res, map[string][]issue{"main": {}, subKey: {}})
+	})
+}
+
+// The sub blueprints here are not called, so each also carries uncalled; that
+// keeps the start node's own issues apart from what a caller would report.
+func TestValidateSetChecksThePlainInputsOfTheStartNode(t *testing.T) {
+	cases := []struct {
+		name   string
+		inputs string
+		want   []issue
+	}{
+		{"duplicate ID",
+			`[{"id":"i_a","name":"甲","type":"text"},{"id":"i_a","name":"乙","type":"text"}]`,
+			[]issue{{sevError, "nodes/st/config/inputs/1/id", "duplicate"}, uncalledW}},
+		{"duplicate name",
+			`[{"id":"i_a","name":"甲","type":"text"},{"id":"i_b","name":"甲","type":"text"}]`,
+			[]issue{{sevError, "nodes/st/config/inputs/1/name", "duplicate"}, uncalledW}},
+		{"a message input with a default",
+			`[{"id":"i_a","name":"甲","type":"message","default":"x"}]`,
+			[]issue{{sevError, "nodes/st/config/inputs/0/default", "not_applicable"}, uncalledW}},
+		{"a participant input with a default",
+			`[{"id":"i_a","name":"甲","type":"participant","default":1}]`,
+			[]issue{{sevError, "nodes/st/config/inputs/0/default", "not_applicable"}, uncalledW}},
+		{"defaults on text, number and bool, none on message",
+			`[{"id":"i_t","name":"文字","type":"text","default":"价格"},{"id":"i_n","name":"数字","type":"number","default":3},` +
+				`{"id":"i_b","name":"真假","type":"bool","default":true},{"id":"i_m","name":"消息","type":"message"}]`,
+			[]issue{uncalledW}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			s := withSub(mainSet(mainGraph(nil)), subKey, subGraphOf("message", c.inputs, nil))
+
+			res := validateSet(s)
+
+			assertChecked(t, res, map[string][]issue{"main": {}, subKey: c.want})
+		})
+	}
+}
+
+// G17.
+func TestValidateSetWarnsAboutASubBlueprintTheMainBlueprintDoesNotCall(t *testing.T) {
+	t.Run("not called", func(t *testing.T) {
+		res := validateSet(withSub(mainSet(mainGraph(nil)), subKey, subGraphOf("message", `[]`, nil)))
+
+		assertChecked(t, res, map[string][]issue{"main": {}, subKey: {uncalledW}})
+	})
+	t.Run("called", func(t *testing.T) {
+		res := validateSet(callSet("message", nil, subGraphOf("message", `[]`, nil)))
+
+		assertChecked(t, res, map[string][]issue{"main": {}, subKey: {}})
+	})
+}
+
+// G23 and ruling 4: a sub blueprint is broken when its signature cannot be
+// worked out, and then each node calling it gets one callee_broken; that
+// node's filled inputs, its outputs and the rest of the main blueprint are not
+// judged against it. The broken one reports its own issues only when changed.
+func TestValidateSetReportsABrokenSubBlueprintOnlyOnItsCallers(t *testing.T) {
+	const xInput = `[{"id":"i_x","name":"x","type":"text"}]`
+	twoStarts := subGraphOf("message", xInput, []GraphNode{startNode("st2", "message", xInput)})
+	wrongSchema := subGraphOf("message", xInput, nil)
+	wrongSchema.Schema = 3
+	cases := []struct {
+		name string
+		bad  Graph
+		own  []issue
+	}{
+		{"wrong schema", wrongSchema, []issue{{sevError, "graph", "schema"}}},
+		{"no start node", Graph{Schema: GraphSchemaVersion, Nodes: []GraphNode{}, Edges: []Edge{}}, []issue{{sevError, "graph", "entry_missing"}}},
+		{"two start nodes", twoStarts, []issue{{sevError, "nodes/st2", "entry_dup"}}},
+		{"start node config with an error",
+			subGraphOf("message", `[{"id":"i_x","name":"x","type":"text"},{"id":"i_x","name":"y","type":"text"}]`, nil),
+			[]issue{{sevError, "nodes/st/config/inputs/1/id", "duplicate"}}},
+	}
+	build := func(bad Graph) Set {
+		main := mainGraph([]GraphNode{
+			callNode("c1", "kbad", map[string]nodes.Input{"i_x": constIn(`"x"`), "i_gone": constIn(`1`)}),
+			callNode("c2", "kok", map[string]nodes.Input{"i_target": refIn("evt.message")}),
+			callNode("c3", "kbad", nil),
+			del("d1", "a1"),
+		}, edge("message", "out", "c1"), edge("c1", "out", "c2"), edge("c2", "out", "c3"), edge("c3", "failed", "d1"))
+		s := withSub(mainSet(main), "kok", subGraphOf("message", `[{"id":"i_target","name":"目标","type":"message","required":true}]`, nil))
+		return withSub(s, "kbad", bad)
+	}
+	broken := []issue{{sevError, "nodes/c1", "callee_broken"}, {sevError, "nodes/c3", "callee_broken"}}
+	for _, c := range cases {
+		t.Run(c.name+", unchanged", func(t *testing.T) {
+			res := validateSet(asUnchanged(build(c.bad), "kbad", 7))
+
+			assertChecked(t, res, map[string][]issue{"main": broken, "kok": {}})
+		})
+		t.Run(c.name+", changed", func(t *testing.T) {
+			res := validateSet(build(c.bad))
+
+			assertChecked(t, res, map[string][]issue{"main": broken, "kok": {}, "kbad": c.own})
+		})
+	}
+	t.Run("readable", func(t *testing.T) {
+		res := validateSet(build(subGraphOf("message", `[{"id":"i_x","name":"x","type":"text"},{"id":"i_gone","name":"gone","type":"number"}]`, nil)))
+
+		assertChecked(t, res, map[string][]issue{"main": {}, "kok": {}, "kbad": {}})
+	})
+}
+
+// An error further down a sub blueprint leaves its signature readable, so the
+// caller is checked by the signature as usual and is not callee_broken.
+func TestValidateSetChecksCallsOfASubBlueprintWithAnErrorPastTheStartNode(t *testing.T) {
+	cond := GraphNode{ID: "cd", Kind: nodes.KindCondition, Name: "cd", Ref: "cd", Config: json.RawMessage(`{"expr":""}`)}
+	g := subGraphOf("message", `[{"id":"i_target","name":"目标","type":"message","required":true}]`, []GraphNode{cond}, edge("st", "out", "cd"))
+	required := []issue{{sevError, "nodes/c1/inputs/i_target", "input_required"}}
+
+	t.Run("changed", func(t *testing.T) {
+		res := validateSet(callSet("message", nil, g))
+
+		assertChecked(t, res, map[string][]issue{"main": required, subKey: {{sevError, "nodes/cd/config/expr", "required"}}})
+	})
+	t.Run("unchanged", func(t *testing.T) {
+		res := validateSet(asUnchanged(callSet("message", nil, g), subKey, 7))
+
+		assertChecked(t, res, map[string][]issue{"main": required})
+	})
+}
+
+// G16. Only a sub blueprint that is not in the base commit (BaseKeys) is held
+// to the limit, and only while the set has more sub blueprints than the limit;
+// the main blueprint does not count.
+func TestValidateSetHoldsOnlyNewSubBlueprintsToTheLimit(t *testing.T) {
+	cases := []struct {
+		name      string
+		limit     int
+		base      []string
+		unchanged []string
+		subs      []string
+		want      map[string][]issue
+	}{
+		{"one new over the limit, an existing one changed", 2, []string{"ka", "kb"}, []string{"ka"}, []string{"ka", "kb", "kc"},
+			map[string][]issue{"main": {}, "kb": {}, "kc": {{sevError, "graph", "limit"}}}},
+		{"one new reaching the limit", 2, []string{"ka"}, []string{"ka"}, []string{"ka", "kb"},
+			map[string][]issue{"main": {}, "kb": {}}},
+		{"the main blueprint does not count", 1, nil, nil, []string{"ka"},
+			map[string][]issue{"main": {}, "ka": {}}},
+		{"one deleted and one new at the limit", 2, []string{"ka", "kb"}, []string{"ka"}, []string{"ka", "kc"},
+			map[string][]issue{"main": {}, "kc": {}}},
+		{"existing ones over a lowered limit", 1, []string{"ka", "kb"}, []string{"ka"}, []string{"ka", "kb"},
+			map[string][]issue{"main": {}, "kb": {}}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var ns []GraphNode
+			var es []Edge
+			prev := "message"
+			for i, k := range c.subs {
+				id := fmt.Sprintf("c%d", i+1)
+				ns = append(ns, callNode(id, k, nil))
+				es = append(es, edge(prev, "out", id))
+				prev = id
+			}
+			s := mainSet(mainGraph(ns, es...))
+			for _, k := range c.subs {
+				s = withSub(s, k, subGraphOf("message", `[]`, nil))
+			}
+			for i, k := range c.unchanged {
+				s = asUnchanged(s, k, int64(i+1))
+			}
+			res := ValidateSet(context.Background(), s, ValidateOptions{SubLimit: c.limit, BaseKeys: c.base})
+
+			assertChecked(t, res, c.want)
+		})
+	}
+}
+
+// A sub blueprint binds input.<name> by the type its start node declares.
+func TestValidateSetBindsPlainInputsInsideASubBlueprint(t *testing.T) {
+	cases := []struct {
+		name  string
+		typ   string
+		path  string
+		want  []issue
+		value nodes.Input
+	}{
+		{"a declared message input", "message", "input.目标", []issue{}, refIn("evt.message")},
+		{"a declared participant where a message goes", "participant", "input.目标",
+			[]issue{{sevError, "nodes/d1/inputs/message", "ref_type"}}, refIn("evt.sender")},
+		{"a name the start node does not declare", "message", "input.别的",
+			[]issue{{sevError, "nodes/d1/inputs/message", "ref_unknown"}}, refIn("evt.message")},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			d := del("d1", "a1")
+			d.Inputs = evtInput(c.path)
+			inputs := `[{"id":"i_target","name":"目标","type":"` + c.typ + `","required":true}]`
+			g := subGraphOf("message", inputs, []GraphNode{d}, edge("st", "out", "d1"))
+
+			res := validateSet(callSet("message", map[string]nodes.Input{"i_target": c.value}, g))
+
+			assertChecked(t, res, map[string][]issue{"main": {}, subKey: c.want})
+		})
+	}
+}
+
+// impl-notes「检查作用域」: inside a sub blueprint a KV key reads the type of
+// input.<name> from the start node.
+func TestValidateSetKVKeyFreeTextFollowsThePlainInputType(t *testing.T) {
+	const inputs = `[{"id":"i_uid","name":"uid","type":"number","required":true},{"id":"i_word","name":"word","type":"text","required":true}]`
+	cases := []struct {
+		name string
+		key  string
+		want []issue
+	}{
+		{"a number input", "warn:{{ input.uid }}", []issue{}},
+		{"a text input", "warn:{{ input.word }}", []issue{{sevWarning, "nodes/k1/config/key", "kv_key_free_text"}}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			cfg, err := json.Marshal(map[string]any{"op": "incr", "key": c.key, "max_wait": nodes.KVMaxWaitMin})
+			if err != nil {
+				t.Fatal(err)
+			}
+			kv := GraphNode{ID: "k1", Kind: nodes.KindKVWrite, Name: "计数", Ref: "kvdb1", Config: cfg}
+			g := subGraphOf("message", inputs, []GraphNode{kv}, edge("st", "out", "k1"))
+
+			res := validateSet(callSet("message", map[string]nodes.Input{"i_uid": constIn(`1`), "i_word": constIn(`"a"`)}, g))
+
+			assertChecked(t, res, map[string][]issue{"main": {}, subKey: c.want})
+		})
+	}
+}
+
+// The start node's ID is free; like an event source it has no ref name.
+func TestValidateSetRejectsARefNameOnTheStartNode(t *testing.T) {
+	cases := []struct {
+		name string
+		ref  string
+		want []issue
+	}{
+		{"no ref name", "", []issue{}},
+		{"a ref name", "s1", []issue{{sevError, "nodes/entry1/ref", "ref_invalid"}}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			st := startNode("entry1", "message", `[]`)
+			st.Ref = c.ref
+			g := Graph{Schema: GraphSchemaVersion, Nodes: []GraphNode{st, del("d1", "a1")}, Edges: []Edge{edge("entry1", "out", "d1")}}
+
+			res := validateSet(callSet("message", nil, g))
+
+			assertChecked(t, res, map[string][]issue{"main": {}, subKey: c.want})
+		})
+	}
+}
+
+// enrichSub is a sub blueprint called from the message line whose start node
+// st turns on the references enrichment.
+func enrichSub() Set {
+	st := GraphNode{ID: "st", Kind: nodes.KindStart,
+		Config: json.RawMessage(`{"event":"message","inputs":[{"id":"i_kw","name":"关键词","type":"text"}],"enrich":{"references":true}}`)}
+	return callSet("message", nil, Graph{Schema: GraphSchemaVersion, Nodes: []GraphNode{st}, Edges: []Edge{}})
+}
+
+func TestValidateSetWarnsAboutAnUngrantedEnrichmentOnTheStartNode(t *testing.T) {
+	cases := []struct {
+		name   string
+		grants grants.Set
+		want   []issue
+	}{
+		{"not granted", grants.Set{}, []issue{{sevWarning, "nodes/st/config/enrich/references", "grant_off"}}},
+		{"granted", grants.Set{References: true}, []issue{}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			gs := c.grants
+
+			res := ValidateSet(context.Background(), enrichSub(), ValidateOptions{Grants: &gs})
+
+			assertChecked(t, res, map[string][]issue{"main": {}, subKey: c.want})
+		})
+	}
+}
+
+func TestTurnOffSwitchesOffAnUngrantedEnrichmentOnTheStartNode(t *testing.T) {
+	s, off := TurnOff(enrichSub(), grants.Set{})
+
+	want := map[string][]TurnedOff{subKey: {{NodeID: "st", Field: "references"}}}
+	if !maps.EqualFunc(off, want, slices.Equal) {
+		t.Fatalf("turned off = %v, want %v", off, want)
+	}
+	g := s.Blueprints[subKey].Graph
+	k, _ := nodes.Get(nodes.KindStart)
+	cfg, errs := k.ParseConfig(g.Nodes[0].Config)
+	if len(errs) != 0 {
+		t.Fatalf("start config after turning off: %v", errs)
+	}
+	if got := cfg.(*nodes.StartConfig).Enrich; got != (nodes.Enrich{}) {
+		t.Errorf("enrich after turning off = %+v, want all off", got)
+	}
+	wantSig := nodes.Signature{Event: "message", Inputs: []nodes.PlainInput{{ID: "i_kw", Name: "关键词", Type: "text"}}}
+	if got := Signature(g); !reflect.DeepEqual(got, wantSig) {
+		t.Errorf("signature after turning off = %+v, want %+v", got, wantSig)
+	}
+}
+
+func TestTurnOffLeavesAGrantedEnrichmentOnTheStartNode(t *testing.T) {
+	in := enrichSub()
+	before := string(in.Blueprints[subKey].Graph.Nodes[0].Config)
+
+	s, off := TurnOff(in, grants.Set{References: true})
+
+	if len(off) != 0 {
+		t.Fatalf("turned off = %v, want nothing", off)
+	}
+	if got := string(s.Blueprints[subKey].Graph.Nodes[0].Config); got != before {
+		t.Errorf("start config = %s, want it unchanged: %s", got, before)
+	}
+}
+
+// impl-notes「US2 裁定」: a call on a line of another event reports callee_event alone; its inputs are
+// not also checked against a signature that does not apply there.
+func TestValidateSetDoesNotCheckTheInputsOfACallOnTheWrongEvent(t *testing.T) {
+	inputs := map[string]nodes.Input{"i_old": constIn(`"x"`)}
+
+	res := validateSet(callSet("member_join", inputs, subGraphOf("message", adInputs, nil)))
+
+	assertChecked(t, res, map[string][]issue{"main": {{sevError, "nodes/c1", "callee_event"}}, subKey: {}})
+}
+
+// impl-notes「检查作用域」: conditions and KV keys in a sub blueprint read input.<name> with the type
+// the start node declares.
+func TestValidateSetTypesPlainInputsInSubBlueprintExpressions(t *testing.T) {
+	const inputs = `[{"id":"i_n","name":"n","type":"number","required":true},{"id":"i_t","name":"t","type":"text","required":true}]`
+	filled := map[string]nodes.Input{"i_n": constIn(`1`), "i_t": constIn(`"a"`)}
+	cond := func(expr string) GraphNode {
+		cfg, err := json.Marshal(map[string]string{"expr": expr})
+		if err != nil {
+			panic(err)
+		}
+		return GraphNode{ID: "cd", Kind: nodes.KindCondition, Name: "cd", Ref: "cd", Config: cfg}
+	}
+	kv := func(key string) GraphNode {
+		cfg, err := json.Marshal(map[string]any{"op": "incr", "key": key, "max_wait": nodes.KVMaxWaitMin})
+		if err != nil {
+			panic(err)
+		}
+		return GraphNode{ID: "cd", Kind: nodes.KindKVWrite, Name: "cd", Ref: "kvdb1", Config: cfg}
+	}
+	cases := []struct {
+		name string
+		node GraphNode
+		want []issue
+	}{
+		{"condition on a number input", cond(`input.n > 3`), []issue{}},
+		{"condition on a text input", cond(`input.t == "a"`), []issue{}},
+		// An undeclared input is reported twice at one location, by the reference check (ref_unknown) and the
+		// expression check (expr_unknown_field); impl-notes「检查作用域」leaves deduplicating them open.
+		{"condition on an undeclared input", cond(`input.x == 1`), []issue{
+			{sevError, "nodes/cd/config/expr", "expr_unknown_field"},
+			{sevError, "nodes/cd/config/expr", "ref_unknown"},
+		}},
+		{"KV key from a number input", kv(`warn:{{ input.n }}`), []issue{}},
+		{"KV key from an undeclared input", kv(`warn:{{ input.x }}`), []issue{
+			{sevError, "nodes/cd/config/key", "expr_unknown_field"},
+			{sevError, "nodes/cd/config/key", "ref_unknown"},
+			{sevWarning, "nodes/cd/config/key", "kv_key_free_text"},
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			g := subGraphOf("message", inputs, []GraphNode{c.node}, edge("st", "out", "cd"))
+
+			res := validateSet(callSet("message", filled, g))
+
+			assertChecked(t, res, map[string][]issue{"main": {}, subKey: c.want})
+		})
+	}
+}
+
+// The four plain input limits blueprint-options reports are the limits the check enforces: each case at
+// the limit passes and one past it is rejected. The sub blueprints are not called, hence uncalled.
+func TestValidateSetEnforcesThePlainInputLimits(t *testing.T) {
+	plain := func(i int) string { return fmt.Sprintf(`{"id":"i_%d","name":"n%d","type":"text"}`, i, i) }
+	many := func(n int) string {
+		parts := make([]string, n)
+		for i := range parts {
+			parts[i] = plain(i)
+		}
+		return "[" + strings.Join(parts, ",") + "]"
+	}
+	one := func(field, value string) string {
+		return `[{"id":"i_a","name":"a","type":"text",` + field + `:` + value + `}]`
+	}
+	quoted := func(s string) string { b, _ := json.Marshal(s); return string(b) }
+	cases := []struct {
+		name   string
+		inputs string
+		want   []issue
+	}{
+		{"20 inputs", many(20), []issue{uncalledW}},
+		{"21 inputs", many(21), []issue{{sevError, "nodes/st/config/inputs", "too_many"}, uncalledW}},
+		{"a 32 character name", `[{"id":"i_a","name":` + quoted(strings.Repeat("名", 32)) + `,"type":"text"}]`, []issue{uncalledW}},
+		{"a 33 character name", `[{"id":"i_a","name":` + quoted(strings.Repeat("名", 33)) + `,"type":"text"}]`,
+			[]issue{{sevError, "nodes/st/config/inputs/0/name", "too_long"}, uncalledW}},
+		{"a 120 character help", one(`"help"`, quoted(strings.Repeat("说", 120))), []issue{uncalledW}},
+		{"a 121 character help", one(`"help"`, quoted(strings.Repeat("说", 121))),
+			[]issue{{sevError, "nodes/st/config/inputs/0/help", "too_long"}, uncalledW}},
+		{"a 2000 character text default", one(`"default"`, quoted(strings.Repeat("字", 2000))), []issue{uncalledW}},
+		{"a 2001 character text default", one(`"default"`, quoted(strings.Repeat("字", 2001))),
+			[]issue{{sevError, "nodes/st/config/inputs/0/default", "too_long"}, uncalledW}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			res := validateSet(withSub(mainSet(mainGraph(nil)), subKey, subGraphOf("message", c.inputs, nil)))
+
+			assertChecked(t, res, map[string][]issue{"main": {}, subKey: c.want})
+		})
+	}
+}
+
+func TestValidateSetLimitsATextConstantOnACallNodeTo2000Characters(t *testing.T) {
+	const inputs = `[{"id":"i_t","name":"t","type":"text","required":true}]`
+	quoted := func(s string) string { b, _ := json.Marshal(s); return string(b) }
+	cases := []struct {
+		name string
+		n    int
+		want []issue
+	}{
+		{"2000 characters", 2000, []issue{}},
+		{"2001 characters", 2001, []issue{{sevError, "nodes/c1/inputs/i_t", "too_long"}}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			filled := map[string]nodes.Input{"i_t": constIn(quoted(strings.Repeat("字", c.n)))}
+
+			res := validateSet(callSet("message", filled, subGraphOf("message", inputs, nil)))
+
+			assertChecked(t, res, map[string][]issue{"main": c.want, subKey: {}})
+		})
+	}
+}
+
+func TestStaticOptionsReportThePlainInputLimitsAndTypes(t *testing.T) {
+	o := StaticOptions()
+
+	got := [4]int{o.Limits.PlainInputs, o.Limits.PlainInputName, o.Limits.PlainInputHelp, o.Limits.TextConst}
+	if want := [4]int{20, 32, 120, 2000}; got != want {
+		t.Errorf("plain_inputs, plain_input_name, plain_input_help, text_const = %v, want %v", got, want)
+	}
+	if want := []string{"message", "participant", "text", "number", "bool"}; !slices.Equal(o.PlainTypes, want) {
+		t.Errorf("plain_types = %v, want %v", o.PlainTypes, want)
 	}
 }

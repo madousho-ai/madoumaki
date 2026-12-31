@@ -174,8 +174,15 @@ func (s *Service) List(ctx context.Context, groupID int64) (*ListView, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Only rows that take effect: a row left from when the node called another sub blueprint is ignored by
+	// the runner, so listing it would show a bypass that is not there.
 	for _, b := range bps {
-		out.Bypasses = append(out.Bypasses, b.NodeID)
+		if lc == nil {
+			break
+		}
+		if id, ok := calleeOf(lc, b.NodeID); ok && id == b.CalleeBlueprintID {
+			out.Bypasses = append(out.Bypasses, b.NodeID)
+		}
 	}
 	return out, nil
 }

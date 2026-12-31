@@ -5,7 +5,6 @@ import { Handle, Position } from '@xyflow/vue'
 import AppIcon from '../../components/AppIcon.vue'
 import { CATEGORY, ICON, useCanvas, type CanvasPort, type KnownKind } from '../context'
 import { NODE_DESCRIPTION, PORT_ROW } from '../flow'
-import { UNCONNECTED } from '../issues'
 import { isExec } from '../ports'
 import { useIssueText } from '../text'
 
@@ -38,11 +37,6 @@ const translated = (p: string) => te(portKey(p))
 const portName = (p: string) => (translated(p) ? t(portKey(p)) : p)
 const shownName = (p: CanvasPort) => portName(p.name)
 const literal = (p: CanvasPort) => !!p.stray || !translated(p.name)
-const typeName = (type: string | undefined) => (type && te(`blueprintTerms.type.${type}`) ? t(`blueprintTerms.type.${type}`) : (type ?? ''))
-
-function optional(p: CanvasPort): boolean {
-  return p.kind === 'data_in' && !p.required && !p.stray && !canvas.link(props.id, p.name, true)
-}
 
 function label(p: CanvasPort): string | null {
   if (p.stray) return p.name
@@ -56,28 +50,30 @@ function issueOf(p: CanvasPort) {
 function issueLine(p: CanvasPort): string | null {
   const i = issueOf(p)
   if (!i) return null
-  return i.code === UNCONNECTED ? t('blueprintNode.unconnected') : issueText.error(i)
+  return issueText.error(i)
 }
 
 function describe(p: CanvasPort): string {
   const base = describePort(p)
-  const line = issueLine(p)
+  const line = issueLine(p) ?? openEnd(p)
   return line ? t('blueprintNode.portIssue', { name: base, issue: line }) : base
+}
+
+// 调用节点的「失败」输出没接，子蓝图失败就按失败结束；其余执行输出没接是正常走到头
+function openEnd(p: CanvasPort): string | null {
+  if (p.kind !== 'exec_out' || p.stray || canvas.link(props.id, p.name, false)) return null
+  if (props.kind === 'call_blueprint' && p.name === 'failed') return t('blueprintNode.openFailed')
+  return canvas.inSub?.() ? t('blueprintNode.openEndSub') : t('blueprintNode.openEndMain')
 }
 
 function describePort(p: CanvasPort): string {
   if (p.stray) return t('blueprintNode.strayPort', { name: p.name })
-  if (!isExec(p)) return t('blueprintNode.dataPort', { name: shownName(p), type: typeName(p.type) })
   const name = p.name === 'in' ? t('blueprintNode.execIn') : p.name === 'out' ? t('blueprintNode.execOut') : portName(p.name)
   return t('blueprintNode.execPort', { name })
 }
 
 function portClass(p: CanvasPort, input: boolean) {
-  const link = canvas.link(props.id, p.name, input)
-  const state = { linked: !!link, stray: !!p.stray, 'has-issue': !!issueOf(p), optional: input && optional(p) }
-  if (isExec(p)) return ['exec', state]
-   
-  return ['data', `bp-type-${(input && link?.type) || p.type}`, state]
+  return ['exec', { linked: !!canvas.link(props.id, p.name, input), stray: !!p.stray, 'has-issue': !!issueOf(p) }]
 }
 
 function dragClass(p: CanvasPort, input: boolean) {
@@ -196,16 +192,7 @@ function connectable(p: CanvasPort, input: boolean) {
           class="bp-port-label"
           :class="{ mono: literal(p), stray: p.stray, 'has-issue': !!issueOf(p) }"
           :title="label(p) ?? undefined"
-        >{{ label(p) }}<span
-          v-if="optional(p)"
-          class="bp-port-optional"
-          :data-testid="`port-optional-${id}-${p.name}`"
-        >{{ t('blueprintNode.optional') }}</span></span>
-        <span
-          v-if="issueOf(p)?.code === UNCONNECTED && !optional(p)"
-          class="bp-port-flag"
-          :data-testid="`port-unconnected-${id}-${p.name}`"
-        >{{ t('blueprintNode.unconnected') }}</span>
+        >{{ label(p) }}</span>
       </div>
       <div
         v-for="(p, i) in ports.outputs"
@@ -450,40 +437,6 @@ function connectable(p: CanvasPort, input: boolean) {
     inset: -9px;
   }
 }
-.bp-port.data {
-  width: 8px;
-  height: 8px;
-  min-width: 8px;
-  min-height: 8px;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-}
-/* Handle 靠 transform: translate 贴在节点边上，本体一旋转端口和连线端点就会跑位，所以菱形只画在 ::after 上；::before 是窄屏的扩大命中区 */
-.bp-port.data::after {
-  content: '';
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 8px;
-  height: 8px;
-  border: 1.5px solid var(--type, var(--edge-strong));
-  border-radius: 1px;
-  background: var(--surface);
-  transform: translate(-50%, -50%) rotate(45deg);
-  pointer-events: none;
-}
-.bp-port.data.optional::after {
-  border-style: dashed;
-}
-.bp-port-optional {
-  color: var(--muted);
-  font-family: var(--sans);
-}
-.bp-port.data.linked::after {
-  background: var(--type, var(--edge-strong));
-  box-shadow: 0 0 6px color-mix(in srgb, var(--type) 55%, transparent);
-}
 .bp-port.exec {
   width: 10px;
   height: 12px;
@@ -508,11 +461,6 @@ function connectable(p: CanvasPort, input: boolean) {
 .bp-port.exec.linked path {
   fill: var(--accent);
 }
-.bp-port.data.stray::after {
-  border-color: var(--red);
-  border-style: dashed;
-  background: var(--surface);
-}
 .bp-port.exec.stray path {
   fill: var(--surface);
   stroke: var(--red);
@@ -524,9 +472,6 @@ function connectable(p: CanvasPort, input: boolean) {
 .bp-port-cell.drag-ok .bp-port,
 .bp-port-cell.drag-from .bp-port {
   filter: drop-shadow(0 0 3px color-mix(in srgb, var(--accent) 80%, transparent));
-}
-.bp-port-cell.drag-ok .bp-port.data::after {
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--type, var(--accent)) 32%, transparent);
 }
 .bp-port-cell.drag-ok .bp-port.exec path {
   fill: color-mix(in srgb, var(--accent) 45%, var(--surface));
@@ -540,28 +485,12 @@ function connectable(p: CanvasPort, input: boolean) {
     transition: none;
   }
 }
-.bp-port.data.has-issue::after {
-  border-color: var(--red);
-  border-style: dashed;
-}
 .bp-port.exec.has-issue path {
   stroke: var(--red);
   stroke-dasharray: 2 1.5;
 }
 .bp-port-label.has-issue {
   color: var(--red);
-}
-.bp-port-flag {
-  margin-left: 5px;
-  padding: 0 4px;
-  border-radius: 3px;
-  background: color-mix(in srgb, var(--red) 12%, var(--surface));
-  color: var(--red);
-  font-size: 9px;
-  font-weight: 600;
-  line-height: 13px;
-  white-space: nowrap;
-  pointer-events: none;
 }
 .bp-port-label.stray {
   color: var(--red);

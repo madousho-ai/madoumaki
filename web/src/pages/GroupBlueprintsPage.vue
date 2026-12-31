@@ -9,6 +9,7 @@ import { useGroup } from '../composables/useGroup'
 import { dateTime, dayTime, relativeTime } from '../format'
 import AppIcon from '../components/AppIcon.vue'
 import { MAIN_KEY, useWorkspaceStore } from '../blueprint/workspace'
+import FolderTree from '../blueprint/FolderTree.vue'
 import BlueprintEditorPage from './BlueprintEditorPage.vue'
 
 const i18n = useI18n()
@@ -22,6 +23,7 @@ const now = ref(Date.now())
 const groupId = computed(() => group.value.id)
 const actions = computed(() => group.value.allowed_actions ?? [])
 const key = computed(() => (typeof route.params.blueprintId === 'string' ? route.params.blueprintId : MAIN_KEY))
+const treeReady = computed(() => ws.status === 'ready' && ws.groupId === groupId.value)
 
 const failures = ref<ActionFailureItem[]>([])
 const quotaFailures = ref<QuotaFailureItem[]>([])
@@ -248,7 +250,20 @@ watch(
       </div>
     </div>
 
-    <BlueprintEditorPage :blueprint-key="key" />
+    <div class="gb-layout">
+      <aside class="gb-tree">
+        <FolderTree
+          v-if="treeReady"
+          :group-id="groupId"
+          :current="key"
+          :readonly="!actions.includes('group.blueprints.manage')"
+        />
+      </aside>
+      <BlueprintEditorPage
+        class="gb-editor"
+        :blueprint-key="key"
+      />
+    </div>
   </div>
 </template>
 
@@ -264,5 +279,39 @@ watch(
 .gb-link {
   flex: none;
   margin-left: auto;
+}
+.gb-layout {
+  display: grid;
+  grid-template-columns: 208px minmax(0, 1fr);
+  align-items: start;
+  gap: 14px;
+}
+.gb-tree {
+  position: sticky;
+  top: 12px;
+  display: grid;
+  min-width: 0;
+  max-height: calc(100svh - 24px);
+}
+.gb-editor {
+  min-width: 0;
+}
+@media (max-width: 1150px) {
+  .gb-layout {
+    grid-template-columns: 184px minmax(0, 1fr);
+    gap: 10px;
+  }
+}
+@media (max-width: 900px) {
+  .gb-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .gb-tree {
+    position: static;
+    max-height: none;
+  }
+  .gb-tree:empty {
+    display: none;
+  }
 }
 </style>

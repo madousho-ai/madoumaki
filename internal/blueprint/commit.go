@@ -119,7 +119,7 @@ func (s *Service) candidate(ctx context.Context, groupID int64, req WorkspaceBod
 		}
 		set.Blueprints[k] = b
 	}
-	opts, err := s.validateOptions(ctx, groupID)
+	opts, err := s.validateOptions(ctx, groupID, req.Base)
 	if err != nil {
 		return nil, err
 	}
@@ -220,9 +220,6 @@ func (s *Service) writeCommit(ctx context.Context, tx *gorm.DB, groupID, by int6
 	if !ok {
 		return 0, errHeadChanged
 	}
-	if err := s.checkSubLimit(ctx, tx, groupID, c); err != nil {
-		return 0, err
-	}
 	now := s.now()
 	items := make([]store.BlueprintCommitItem, 0, len(c.set.Blueprints))
 	for _, k := range c.set.Keys() {
@@ -278,31 +275,6 @@ func (s *Service) writeCommit(ctx context.Context, tx *gorm.DB, groupID, by int6
 		return 0, err
 	}
 	return commit.ID, nil
-}
-
-// checkSubLimit re-reads the limit inside the transaction; only a commit that
-// adds sub blueprints is held to it, so lowering the limit never blocks edits.
-func (s *Service) checkSubLimit(ctx context.Context, tx *gorm.DB, groupID int64, c *candidate) error {
-	n := subCount(c.set)
-	before := 0
-	if c.base != nil {
-		before = subCount(c.base.set)
-	}
-	if n <= before {
-		return nil
-	}
-	grp, err := store.GetGroup(ctx, tx, groupID)
-	if err != nil {
-		return err
-	}
-	limit, _, err := effectiveLimit(ctx, tx, grp)
-	if err != nil {
-		return err
-	}
-	if n > limit {
-		return &OpError{Reason: ReasonLimitReached, Msg: fmt.Sprintf("sub blueprint limit is %d", limit)}
-	}
-	return nil
 }
 
 func (s *Service) ensureRow(ctx context.Context, tx *gorm.DB, groupID, by int64, key, description string, now time.Time) (*store.Blueprint, error) {

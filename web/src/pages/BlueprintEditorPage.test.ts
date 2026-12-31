@@ -620,7 +620,7 @@ describe('BlueprintEditorPage', () => {
     it('puts structural errors from a refused commit on the nodes and fields they belong to', async () => {
       refuse([
         { location: 'nodes/k1/config/questions/0/instructions', code: 'required' },
-        { location: 'nodes/r1', code: 'input_unconnected' },
+        { location: 'nodes/k1/inputs/material', code: 'required' },
         { location: 'graph', code: 'too_many_nodes' },
       ])
       const wrapper = await mountPage(MANAGE)
@@ -638,9 +638,7 @@ describe('BlueprintEditorPage', () => {
       const k1 = wrapper.get('[data-testid="inspector-k1"]')
       expect(k1.get('[data-testid="question-0"]').text()).toContain('Required')
       expect(k1.get('[data-testid="question-0-instructions"]').attributes('aria-invalid')).toBe('true')
-
-      await wrapper.get('[data-testid="pick-r1"]').trigger('click')
-      expect(wrapper.get('[data-testid="inspector-r1"]').text()).toContain('Required, not connected')
+      expect(k1.get('[data-testid="node-input-material"] [data-issue-path="inputs/material"]').text()).toBe(t('graphError.required'))
 
       wrapper.getComponent(CanvasStub).vm.$emit('select', { node: null, edge: null })
       await flushPromises()
@@ -648,7 +646,7 @@ describe('BlueprintEditorPage', () => {
       await wrapper.get('[data-testid="open-issues"]').trigger('click')
       const all = wrapper.get('[data-testid="graph-issues"]')
       expect(all.text()).toContain('Too many nodes')
-      expect(all.find('[data-testid="flagged-r1"]').exists()).toBe(true)
+      expect(all.find('[data-testid="flagged-r1"]').exists()).toBe(false)
       await all.get('[data-testid="flagged-k1"]').trigger('click')
       expect(wrapper.find('[data-testid="graph-issues"]').exists()).toBe(false)
       expect(wrapper.find('[data-testid="inspector-k1"]').exists()).toBe(true)
@@ -682,7 +680,6 @@ describe('BlueprintEditorPage', () => {
       for (const [status, reason, text] of [
         [409, 'head_moved', t('blueprintCommit.headMoved')],
         [409, 'conflict', t('blueprintCommit.conflict')],
-        [422, 'limit_reached', t('blueprintCommit.limit')],
         [413, '', t('blueprintCommit.tooLarge')],
         [503, 'unavailable', t('common.unavailable')],
         [500, '', t('blueprintCommit.failed')],
@@ -695,6 +692,22 @@ describe('BlueprintEditorPage', () => {
       }
       expect(state(wrapper)).toBe(t('blueprintEditor.uncommitted'))
       expect(names(wrapper)).toContain('ads')
+    })
+
+    it('lists a sub blueprint over the limit under its own name when the commit is refused', async () => {
+      const wrapper = await mountPage(MANAGE)
+      const key = useWorkspaceStore().createSub('新子蓝图')
+      await flushPromises()
+      api.commitBlueprints.mockResolvedValue({
+        data: undefined,
+        error: { status: 422, issues: { [key]: { errors: [{ location: 'graph', code: 'limit' }], warnings: [], node_events: {}, scope: {} } } },
+        response: new Response(null, { status: 422, headers: { 'X-Madoumaki-Reason': 'graph_invalid' } }),
+      })
+      await commit(wrapper)
+      expect(wrapper.get('[data-testid="commit-error"]').text()).toBe(t('blueprintCommit.invalid', { n: 1 }))
+      expect(wrapper.findAll('[data-testid^="commit-problem-"]').map((li) => li.attributes('data-testid'))).toEqual([`commit-problem-${key}`])
+      expect(wrapper.get(`[data-testid="commit-problem-${key}"] .cd-name`).text()).toBe(t('blueprintCommit.invalidIn', { name: '新子蓝图', n: 1 }))
+      expect(useWorkspaceStore().changedKeys).toEqual([key])
     })
 
     it('does not commit while a typed label is not valid yet', async () => {
@@ -819,17 +832,17 @@ describe('BlueprintEditorPage', () => {
       expect(document.activeElement).toBe(document.querySelector('[data-testid="question-0-name"]'))
     })
 
-    it('focuses the port in the list for a port error, and selects the edge for an edge error', async () => {
-      refuse([{ location: 'nodes/k1/ports/material', code: 'input_unconnected' }])
+    it('focuses the data input of a required input error, and selects the edge for an edge error', async () => {
+      refuse([{ location: 'nodes/k1/inputs/material', code: 'required' }])
       const wrapper = await mountPage(MANAGE, { realDrawer: true })
       await rename(wrapper, 'r1', 'ads')
       await commit(wrapper)
       await wrapper.get('[data-testid="commit-open-main"]').trigger('click')
       await flushPromises()
-      expect((document.activeElement as HTMLElement).dataset.issuePath).toBe('ports/material')
-      expect(document.activeElement!.closest('[data-testid="port-issues"]')).not.toBeNull()
+      expect(document.activeElement!.closest('[data-testid="node-input-material"]')).not.toBeNull()
+      expect(document.activeElement!.closest('[data-testid="ref-material"]')).not.toBeNull()
 
-      refuse([{ location: 'edges/message/out', code: 'type_mismatch' }])
+      refuse([{ location: 'edges/message/out', code: 'event_mixed' }])
       await wrapper.get('[data-testid="pick-r1"]').trigger('click')
       await wrapper.get('[data-testid="node-name"]').setValue('ads2')
       await commit(wrapper)
@@ -1280,9 +1293,9 @@ describe('BlueprintEditorPage', () => {
       api.checkBlueprintSet.mockResolvedValue(
         checkResult({
           errors: [
-            { location: 'nodes/k1/ports/material', code: 'input_unconnected' },
+            { location: 'nodes/k1/inputs/material', code: 'required' },
             { location: 'nodes/c1/ref', code: 'ref_reserved' },
-            { location: 'edges/k1/out', code: 'edge_type_mismatch', param: 'event,decision' },
+            { location: 'edges/k1/out', code: 'event_mixed' },
           ],
           warnings: [{ location: 'edges/message/out', code: 'maybe_nil' }],
         }),
@@ -1290,7 +1303,8 @@ describe('BlueprintEditorPage', () => {
       const wrapper = await mountPage(MANAGE)
       await checked()
       await wrapper.get('[data-testid="pick-k1"]').trigger('click')
-      expect(wrapper.get('[data-testid="port-issues"]').text()).toContain('Required, not connected')
+      expect(wrapper.get('[data-testid="node-input-material"] [data-issue-path="inputs/material"]').text()).toBe(t('graphError.required'))
+      expect(wrapper.find('[data-testid="port-issues"]').exists()).toBe(false)
       await wrapper.get('[data-testid="pick-c1"]').trigger('click')
       expect((wrapper.get('[data-testid="node-ref"]').element as HTMLInputElement).value).toBe('c1')
       expect(wrapper.get('[data-testid="node-ref"]').attributes('aria-invalid')).toBe('true')
@@ -2313,6 +2327,152 @@ describe('BlueprintEditorPage', () => {
         await wrapper.get('[data-testid="pick-w1"]').trigger('click')
         expect(wrapper.getComponent(KVInspector).props('event')).toBe('join_request')
       })
+    })
+  })
+
+  describe('sub blueprints', () => {
+    const WITH_CALL: Graph = {
+      ...GRAPH,
+      nodes: [...GRAPH.nodes!, { id: 'c9', kind: 'call_blueprint', name: 'Ad check', ref: 'call1', pos: [480, 160], config: { blueprint: 'k3f9a2' } }],
+    }
+    const START_SUB: Graph = {
+      schema: 4,
+      nodes: [{ id: 'start', kind: 'start', name: 'Start', pos: [0, 0], config: { event: 'message', inputs: [], enrich: { references: false, public_pages: false, images: true, personal_channel: false } } }],
+      edges: [],
+    }
+    const canvasNodes = (w: Wrapper) => w.getComponent(CanvasStub).props('nodes')
+    const paletteSubs = (w: Wrapper) => w.findAll('[data-testid^="palette-sub-"]').map((b) => [b.attributes('data-testid'), b.text()])
+    const search = (w: Wrapper) => w.get(`.bp-palette-search input`)
+
+    function withSubs(main: Graph, subs: { key: string; name: string; graph: Graph }[]) {
+      commits.set(31, {
+        commit: HEAD,
+        folders: [],
+        blueprints: [
+          { id: 5, key: 'main', name: 'main', folder: null, graph: main, is_main: true, version: 3 },
+          ...subs.map((b, i) => ({ id: 9 + i, key: b.key, name: b.name, folder: null, graph: b.graph, is_main: false, version: 1 })),
+        ],
+      })
+    }
+
+    it('mounts the start node inspector on a start node and the call node inspector on a call node', async () => {
+      withSubs(WITH_CALL, [{ key: 'k3f9a2', name: 'Ad check', graph: START_SUB }])
+      const main = await mountPage(MANAGE)
+      await main.get('[data-testid="pick-c9"]').trigger('click')
+      expect((main.get('[data-testid="call-blueprint"]').element as HTMLSelectElement).value).toBe('k3f9a2')
+      expect(main.find('[data-testid="start-inputs"]').exists()).toBe(false)
+      main.unmount()
+      const sub = await mountPage(MANAGE, { path: '/groups/12/blueprints/k3f9a2' })
+      await sub.get('[data-testid="pick-start"]').trigger('click')
+      expect(sub.find('[data-testid="start-inputs"]').exists()).toBe(true)
+      expect(sub.find('[data-testid="call-blueprint"]').exists()).toBe(false)
+    })
+
+    it('opens the sub blueprint a call node calls', async () => {
+      withSubs(WITH_CALL, [{ key: 'k3f9a2', name: 'Ad check', graph: START_SUB }])
+      const wrapper = await mountPage(MANAGE)
+      await wrapper.get('[data-testid="pick-c9"]').trigger('click')
+      await wrapper.get('[data-testid="call-open"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.vm.$router.currentRoute.value.fullPath).toBe('/groups/12/blueprints/k3f9a2')
+    })
+
+    it('lists every sub blueprint in the main blueprint palette by name, following a rename', async () => {
+      withSubs(GRAPH, [
+        { key: 'k3f9a2', name: 'Ad check', graph: START_SUB },
+        { key: 'k77xq1', name: 'Welcome', graph: START_SUB },
+      ])
+      const wrapper = await mountPage(MANAGE)
+      expect(paletteSubs(wrapper)).toEqual([
+        ['palette-sub-k3f9a2', 'Ad check'],
+        ['palette-sub-k77xq1', 'Welcome'],
+      ])
+      useWorkspaceStore().setBlueprint('k77xq1', { name: 'Greeting' })
+      await flushPromises()
+      expect(paletteSubs(wrapper)).toEqual([
+        ['palette-sub-k3f9a2', 'Ad check'],
+        ['palette-sub-k77xq1', 'Greeting'],
+      ])
+      for (const k of ['call_blueprint', 'start', 'event_source', 'stop']) expect(wrapper.find(`[data-testid="palette-${k}"]`).exists()).toBe(false)
+      expect(wrapper.find('[data-testid="palette-new-sub"]').exists()).toBe(false)
+    })
+
+    it('drops a call node with its sub blueprint filled in', async () => {
+      withSubs(GRAPH, [{ key: 'k3f9a2', name: 'Ad check', graph: START_SUB }])
+      const wrapper = await mountPage(MANAGE)
+      await wrapper.get('[data-testid="palette-sub-k3f9a2"]').trigger('click')
+      await flushPromises()
+      const added = canvasNodes(wrapper).filter((n) => n.type === 'call_blueprint')
+      expect(added.map((n) => [n.data.name, n.data.ref, n.data.config])).toEqual([['Ad check', 'call1', { blueprint: 'k3f9a2' }]])
+    })
+
+    it('finds a sub blueprint by name in the palette search', async () => {
+      withSubs(GRAPH, [
+        { key: 'k3f9a2', name: 'Ad check', graph: START_SUB },
+        { key: 'k77xq1', name: 'Welcome', graph: START_SUB },
+      ])
+      const wrapper = await mountPage(MANAGE)
+      await search(wrapper).setValue('welc')
+      expect(paletteSubs(wrapper)).toEqual([['palette-sub-k77xq1', 'Welcome']])
+      expect(wrapper.find('[data-testid="palette-decision"]').exists()).toBe(false)
+      await search(wrapper).setValue('decision')
+      expect(wrapper.find('[data-testid="palette-subs"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="palette-decision"]').exists()).toBe(true)
+    })
+
+    it('lists no sub blueprints on a sub blueprint canvas', async () => {
+      withSubs(GRAPH, [{ key: 'k3f9a2', name: 'Ad check', graph: START_SUB }])
+      const wrapper = await mountPage(MANAGE, { path: '/groups/12/blueprints/k3f9a2' })
+      expect(wrapper.find('[data-testid="palette-subs"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid^="palette-sub-"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="palette-stop"]').exists()).toBe(true)
+    })
+
+    it('offers a new sub blueprint in the palette when there is none, opening it', async () => {
+      withSubs(GRAPH, [])
+      const wrapper = await mountPage(MANAGE)
+      const button = wrapper.get('[data-testid="palette-new-sub"]')
+      expect(button.attributes('disabled')).toBeUndefined()
+      await button.trigger('click')
+      await flushPromises()
+      const ws = useWorkspaceStore()
+      const key = Object.keys(ws.blueprints).find((k) => k !== 'main')!
+      expect(ws.view[key].name).toBe(t('blueprintTree.newName', { n: 1 }))
+      expect(wrapper.vm.$router.currentRoute.value.fullPath).toBe(`/groups/12/blueprints/${key}`)
+    })
+
+    it('cannot make a new sub blueprint from the palette once the limit is reached', async () => {
+      withSubs(GRAPH, [])
+      api.listBlueprints.mockImplementation(() => Promise.resolve(res(list({ blueprint_limit: 0 }))))
+      const wrapper = await mountPage(MANAGE)
+      expect(wrapper.get('[data-testid="palette-new-sub"]').attributes('disabled')).toBe('')
+    })
+
+    it('shows a start node grant_off warning once, on its switch and not again in the notice list', async () => {
+      fakeCheckTimers()
+      withSubs(GRAPH, [{ key: 'k3f9a2', name: 'Ad check', graph: START_SUB }])
+      api.checkBlueprintSet.mockResolvedValue(
+        res({
+          blueprints: {
+            main: { errors: [], warnings: [], node_events: {}, scope: {} },
+            k3f9a2: {
+              errors: [],
+              warnings: [
+                { location: 'nodes/start/config/enrich/images', code: 'grant_off', param: 'images' },
+                { location: 'nodes/start', code: 'no_key' },
+              ],
+              node_events: { start: 'message' },
+              scope: {},
+            },
+          },
+          head: HEAD,
+        }),
+      )
+      const wrapper = await mountPage(MANAGE, { path: '/groups/12/blueprints/k3f9a2' })
+      await checked()
+      await wrapper.get('[data-testid="pick-start"]').trigger('click')
+      expect(wrapper.findAll('[data-testid="not-granted-images"]')).toHaveLength(1)
+      expect(wrapper.get('[data-testid="inspector-warnings"]').findAll('li').map((li) => li.text())).toEqual([t('graphWarning.no_key')])
     })
   })
 })

@@ -11,14 +11,14 @@ type TurnedOff struct{ NodeID, Field string }
 
 type sourceSwitch struct {
 	item grants.Item
-	on   func(*nodes.EventSourceConfig) *bool
+	on   func(*nodes.Enrich) *bool
 }
 
 var sourceSwitches = []sourceSwitch{
-	{grants.References, func(c *nodes.EventSourceConfig) *bool { return &c.Enrich.References }},
-	{grants.PublicPages, func(c *nodes.EventSourceConfig) *bool { return &c.Enrich.PublicPages }},
-	{grants.Images, func(c *nodes.EventSourceConfig) *bool { return &c.Enrich.Images }},
-	{grants.PersonalChannel, func(c *nodes.EventSourceConfig) *bool { return &c.Enrich.PersonalChannel }},
+	{grants.References, func(e *nodes.Enrich) *bool { return &e.References }},
+	{grants.PublicPages, func(e *nodes.Enrich) *bool { return &e.PublicPages }},
+	{grants.Images, func(e *nodes.Enrich) *bool { return &e.Images }},
+	{grants.PersonalChannel, func(e *nodes.Enrich) *bool { return &e.PersonalChannel }},
 }
 
 func granted(s grants.Set, it grants.Item) bool {
@@ -37,22 +37,31 @@ func granted(s grants.Set, it grants.Item) bool {
 	return false
 }
 
-func parsedSource(n GraphNode) (*nodes.EventSourceConfig, bool) {
-	if n.Kind != nodes.KindEventSource {
-		return nil, false
+// parsedEntry parses an entry node, the event source of the main blueprint or
+// the start node of a sub blueprint, which both carry a material enrichment.
+// cfg is what to encode back after changing enrich.
+func parsedEntry(n GraphNode) (enrich *nodes.Enrich, cfg any, ok bool) {
+	switch n.Kind {
+	case nodes.KindEventSource:
+		k, _ := nodes.Get(nodes.KindEventSource)
+		c, errs := k.ParseConfig(n.Config)
+		sc, ok := c.(*nodes.EventSourceConfig)
+		if len(errs) > 0 || !ok {
+			return nil, nil, false
+		}
+		// The event decides which enrich fields MarshalJSON writes; a source's ID is its event.
+		sc.Event = n.ID
+		return &sc.Enrich, sc, true
+	case nodes.KindStart:
+		k, _ := nodes.Get(nodes.KindStart)
+		c, errs := k.ParseConfig(n.Config)
+		sc, ok := c.(*nodes.StartConfig)
+		if len(errs) > 0 || !ok {
+			return nil, nil, false
+		}
+		return &sc.Enrich, sc, true
 	}
-	k, _ := nodes.Get(nodes.KindEventSource)
-	c, errs := k.ParseConfig(n.Config)
-	if len(errs) > 0 {
-		return nil, false
-	}
-	sc, ok := c.(*nodes.EventSourceConfig)
-	if !ok {
-		return nil, false
-	}
-	// The event decides which enrich fields MarshalJSON writes; a source's ID is its event.
-	sc.Event = n.ID
-	return sc, true
+	return nil, nil, false
 }
 
 func parsedRecord(n GraphNode) (*nodes.RecordSinkConfig, bool) {
@@ -100,13 +109,13 @@ func turnOffGraph(g Graph, s grants.Set) (Graph, []TurnedOff) {
 			}
 			continue
 		}
-		sc, ok := parsedSource(n)
+		en, cfg, ok := parsedEntry(n)
 		if !ok {
 			continue
 		}
 		changed := false
 		for _, sw := range sourceSwitches {
-			if p := sw.on(sc); *p && !granted(s, sw.item) {
+			if p := sw.on(en); *p && !granted(s, sw.item) {
 				*p = false
 				changed = true
 				off = append(off, TurnedOff{NodeID: n.ID, Field: string(sw.item)})
@@ -115,7 +124,7 @@ func turnOffGraph(g Graph, s grants.Set) (Graph, []TurnedOff) {
 		if !changed {
 			continue
 		}
-		b, err := json.Marshal(sc)
+		b, err := json.Marshal(cfg)
 		if err != nil {
 			continue
 		}

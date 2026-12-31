@@ -1,4 +1,5 @@
-import type { BlueprintNodeKind, BlueprintPort } from '../api/gen/types.gen'
+import type { BlueprintNodeKind, BlueprintPort, CallBlueprintNode } from '../api/gen/types.gen'
+import { startInputs, type WorkspaceBlueprint } from './workspace'
 
 export type PortSpec = BlueprintPort & { stray?: boolean }
 
@@ -89,10 +90,33 @@ export function portNames(p: NodePorts): { inputs: string[]; outputs: string[] }
   return { inputs: p.inputs.map((x) => x.name), outputs: p.outputs.map((x) => x.name) }
 }
 
-// 前缀为空的种类（消息源、开始节点等）不起蓝图引用名
+// 消息源和开始节点不起蓝图引用名：后端要求它们为空
 export function newRef(table: PortTable, kind: string, taken: Iterable<string | undefined>): string {
   const prefix = table.prefixes.get(kind) ?? kind
-  if (kind === 'event_source' || prefix === '') return ''
+  if (kind === 'event_source' || kind === 'start' || prefix === '') return ''
   const used = new Set(taken)
   for (let i = 1; ; i++) if (!used.has(`${prefix}${i}`)) return `${prefix}${i}`
+}
+
+export type CallPort = PortSpec & { mismatch?: boolean }
+
+const CONST_TYPES: Record<string, string> = { text: 'string', number: 'number', bool: 'boolean' }
+
+// 只标填法和类型对不上的；引用之间的类型不符等检查返回 ref_type
+function mismatched(type: string | undefined, v: { const?: unknown; ref?: string } | undefined): boolean {
+  if (!v || !type) return false
+  const want = CONST_TYPES[type] as string | undefined
+  if (want) return v.ref !== undefined || (v.const !== undefined && typeof v.const !== want)
+  return v.const !== undefined
+}
+
+// 每次从工作区里那张子蓝图的开始节点算，不存签名副本：服务器列表里的签名是 head 的
+export function callInputs(blueprints: Record<string, WorkspaceBlueprint>, node: Pick<CallBlueprintNode, 'config' | 'inputs'>): CallPort[] {
+  const key = node.config?.blueprint
+  const declared = key === undefined ? null : startInputs((blueprints[key] as WorkspaceBlueprint | undefined)?.graph)
+  return (declared ?? []).map((i) => {
+    const p: CallPort = { kind: 'data_in', name: i.id ?? '', type: i.type, required: !!i.required }
+    if (mismatched(i.type, node.inputs?.[i.id ?? ''])) p.mismatch = true
+    return p
+  })
 }

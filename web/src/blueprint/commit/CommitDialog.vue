@@ -71,7 +71,6 @@ function failureText(status: number, reason: string | null): string {
   if (status === 409 && reason === 'head_moved') return t('blueprintCommit.headMoved')
   if (status === 409) return t('blueprintCommit.conflict')
   if (status === 410 || reason === 'base_gone') return t('blueprintCommit.baseGone')
-  if (reason === 'limit_reached') return t('blueprintCommit.limit')
   if (status === 413) return t('blueprintCommit.tooLarge')
   if (status === 422 && reason === 'invalid_input') return t('blueprintCommit.invalidInput')
   if (status === 403) return t('blueprintCommit.forbidden')

@@ -25,10 +25,10 @@ describe('FieldIssues', () => {
     expect(w.get('[data-testid="issue-slice"]').text()).toBe('ad')
   })
 
-  it('names both blueprint types of a type mismatch', () => {
-    expect(show([{ path: '', code: 'edge_type_mismatch', param: 'message,decision' }]).text()).toBe('Needs Message, this is Decision result')
+  it('names the reference whose blueprint type does not fit', () => {
+    expect(show([{ path: 'inputs/participant', code: 'ref_type', param: 'evt.message' }]).text()).toBe('The blueprint type of evt.message does not fit this input')
     i18n.global.locale.value = 'zh-CN'
-    expect(show([{ path: '', code: 'edge_type_mismatch', param: 'message,decision' }]).text()).toBe('需要消息，这里是决策结果')
+    expect(show([{ path: 'inputs/participant', code: 'ref_type', param: 'evt.message' }]).text()).toBe('evt.message 的蓝图类型对不上这个输入')
     expect(show([{ path: 'config/expr', code: 'expr_value_not_allowed', from: 16, to: 21, param: 'yse' }], 'd1.ad.answer == "yse"').text()).toContain('「yse」不是这个字段可能的值')
   })
 

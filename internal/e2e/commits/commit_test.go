@@ -442,3 +442,46 @@ func TestC4_OnlyMovingANodeTakesANewVersion(t *testing.T) {
 		{Commit: c2, Blueprint: mainID, Version: vs[1].ID, Name: "主蓝图"},
 	})
 }
+
+// C4, sub blueprint: renaming a sub blueprint is a change of the commit, not of its graph, so the
+// new commit points at the version it already had.
+func TestC4_RenamingASubBlueprintReusesItsVersion(t *testing.T) {
+	t.Parallel()
+	f := start(t, nil)
+	gid := f.Group.ID
+	sub := bp.Sub("adchk", bp.Message).Name("广告检测").Chain(bp.AddLabels("spam").Ref("x1"))
+	main := bp.Chain(bp.Message, bp.Call("adchk"), bp.Record().Ref("r1"))
+	c1 := f.mustCommit(t, f.Owner, bp.Body(nil).WithMain(main).WithSub(sub), "").Commit.ID
+	mainID := bp.MainID(t, f, gid)
+	subID := bp.BlueprintID(t, f, gid, "adchk")
+	vMain, vSub := versionOf(t, f, gid, mainID), versionOf(t, f, gid, subID)
+	versions := f.VersionRows(t, gid)
+	testutil.Eq(t, "version rows after the first commit", len(versions), 2)
+
+	renamed := sub
+	renamed.Name = "广告识别"
+	f.Clock.Set(t0.Add(time.Minute))
+	resp := f.commit(t, f.Owner, bp.Body(&c1).WithSub(renamed), "").MustStatus(t, http.StatusCreated)
+	var r commitResult
+	resp.JSON(t, &r)
+	c2 := f.HeadCommitID(t, gid)
+	testutil.Eq(t, "response commit", *r.Commit, commitRef{
+		ID: c2, CommittedBy: actorRef{TelegramID: ownerID, DisplayName: ptr("User 10")}, CreatedAt: "2026-12-30T08:01:00Z", Changed: []string{"adchk"},
+	})
+	testutil.Eq(t, "version rows after the rename", f.VersionRows(t, gid), versions)
+	// The order of the two blueprint rows is the commit's insert order, which nothing promises.
+	testutil.Eq(t, "item rows", byCommitAndName(f.ItemRows(t, gid)), []testutil.ItemRow{
+		{Commit: c1, Blueprint: mainID, Version: vMain, Name: "主蓝图"},
+		{Commit: c1, Blueprint: subID, Version: vSub, Name: "广告检测"},
+		{Commit: c2, Blueprint: mainID, Version: vMain, Name: "主蓝图"},
+		{Commit: c2, Blueprint: subID, Version: vSub, Name: "广告识别"},
+	})
+	testutil.Eq(t, "blueprint rows", byKey(f.BlueprintRows(t, gid)), []testutil.BlueprintRow{
+		{ID: subID, Key: "adchk", IsMain: "null", NextVersion: 2, Description: "", CreatedBy: ownerID},
+		{ID: mainID, Key: "main", IsMain: "true", NextVersion: 2, Description: "", CreatedBy: ownerID},
+	})
+	testutil.Eq(t, "listed blueprints, by key", f.list(t).Blueprints, []listItem{
+		{ID: subID, Key: "adchk", IsMain: false, Name: "广告识别", Folder: nil, Version: 1},
+		{ID: mainID, Key: "main", IsMain: true, Name: "主蓝图", Folder: nil, Version: 1},
+	})
+}

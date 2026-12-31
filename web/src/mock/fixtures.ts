@@ -20,6 +20,8 @@ import type {
   BlueprintList,
   CommittedBlueprint,
   BlueprintOptions,
+  BlueprintPlainInput,
+  StartNode,
   BlueprintTraceList,
   BotStatus,
   GroupKvBusyFailure,
@@ -165,6 +167,66 @@ const KV_NODES = [
   { id: 'n6', kind: 'kv_write', name: '今日计数', ref: 'kvdb5', pos: [1820, 160], config: { op: 'incr', key: 'daily:{{ evt.sender.id }}', amount: '1', max_wait: 30 } },
 ] satisfies (KvReadNode | KvWriteNode)[]
 
+// 示例群提交过的子蓝图：广告检测被主蓝图调用；入群欢迎没人调用；旧的举报处理缺了必填的数据输入，检查时报 required
+export const AD_SUB_KEY = 'kad0001'
+export const UNCALLED_SUB_KEY = 'kwel001'
+export const BROKEN_SUB_KEY = 'kbrk001'
+export const CALL_NODE_ID = 'cl1'
+export const SUB_FOLDER = { key: 'f1', name: '反垃圾' }
+
+function start(event: string, inputs: BlueprintPlainInput[]): GraphNode {
+  const fields = STATIC.blueprint_options.events?.find((e) => e.event === event)?.config_fields ?? []
+  const node: StartNode = { id: 'start', kind: 'start', ref: '', pos: [0, 0], config: { event: event as 'message', inputs, enrich: Object.fromEntries(fields.map((f) => [f, false])) } }
+  return node
+}
+
+const AD_INPUTS: BlueprintPlainInput[] = [
+  { id: 'i_msg', name: '消息', type: 'message', required: true, help: '要检测的消息' },
+  { id: 'i_who', name: '发送者', type: 'participant', required: true, help: '' },
+  { id: 'i_thr', name: '阈值', type: 'number', required: false, default: 0.8, help: '广告概率到这个值就停下' },
+  { id: 'i_note', name: '备注', type: 'text', required: false, help: '' },
+]
+
+export const AD_SUB_GRAPH: Graph = {
+  schema: STATIC.blueprint_options.schema_version,
+  nodes: [
+    start('message', AD_INPUTS),
+    {
+      id: 'k1',
+      kind: 'decision',
+      name: '像广告吗',
+      ref: 'd1',
+      pos: [260, 0],
+      inputs: { material: ref('input.i_msg') },
+      config: { llm_upstream: { kind: 'platform', id: 3 }, model: { preset_id: 11 }, blocks: ['message'], questions: [{ name: 'ad', type: 'yes_no', instructions: '这条消息是不是广告？', options: [] }] },
+    },
+    { id: 'c1', kind: 'condition', name: '够格了吗', ref: 'c1', pos: [520, 0], config: { expr: 'd1.ad.prob >= input.i_thr' } },
+    { id: 'a1', kind: 'delete_message', name: '删掉', ref: 'a1', pos: [780, -60], inputs: { message: ref('input.i_msg') }, config: {} },
+    { id: 's1', kind: 'stop', name: '到此为止', ref: 's1', pos: [1040, -60], config: {} },
+  ],
+  edges: [
+    { from: 'start', port: 'out', to: 'k1' },
+    { from: 'k1', port: 'out', to: 'c1' },
+    { from: 'c1', port: 'yes', to: 'a1' },
+    { from: 'a1', port: 'out', to: 's1' },
+  ],
+}
+
+export const UNCALLED_SUB_GRAPH: Graph = {
+  schema: STATIC.blueprint_options.schema_version,
+  nodes: [
+    start('member_join', [{ id: 'i_who', name: '新人', type: 'participant', required: true, help: '' }]),
+    { id: 'w1', kind: 'send_message', name: '欢迎', ref: 'w1', pos: [260, 0], inputs: { '@mention': ref('input.i_who') }, config: { text: '欢迎！', mentions: [], mention_admins: false, delete_after: 60 } },
+  ],
+  edges: [{ from: 'start', port: 'out', to: 'w1' }],
+}
+
+export const BROKEN_SUB_GRAPH: Graph = {
+  schema: STATIC.blueprint_options.schema_version,
+  nodes: [start('message', []), { id: 'a1', kind: 'delete_message', name: '删掉被举报的', ref: 'a1', pos: [260, 0], config: {} }],
+  edges: [{ from: 'start', port: 'out', to: 'a1' }],
+}
+
 // 示例群提交过的主蓝图：消息事件判广告、删封，不是广告的记警告次数；入群事件发欢迎；入群申请先看一眼再批准
 export const MAIN_GRAPH: Graph = {
   schema: STATIC.blueprint_options.schema_version,
@@ -238,9 +300,21 @@ export const MAIN_GRAPH: Graph = {
     { id: 'a2', kind: 'approve_join_request', name: '批准入群', ref: 'a2', pos: [780, 740], inputs: { join_request: ref('evt.join_request') }, config: {} },
     { id: 'r3', kind: 'record_sink', name: '记录申请', ref: 'r3', pos: [1040, 740], inputs: { subject: ref('evt') }, config: { image_storage: 'metadata' } },
     { id: 'l1', kind: 'add_labels', name: '添加标签', ref: 'l1', pos: [1300, 420], config: { labels: ['新人'] } },
+    {
+      id: CALL_NODE_ID,
+      kind: 'call_blueprint',
+      name: '先过一遍广告检测',
+      ref: 'call1',
+      pos: [260, -260],
+      inputs: { i_msg: ref('evt.message'), i_who: ref('evt.sender'), i_thr: { const: 0.9 } },
+      config: { blueprint: AD_SUB_KEY },
+    },
+    { id: 'r4', kind: 'record_sink', name: '记录检测失败', ref: 'r4', pos: [520, -260], inputs: { subject: ref('evt') }, config: { image_storage: 'metadata' } },
   ],
   edges: [
-    { from: 'message', port: 'out', to: 'k1' },
+    { from: 'message', port: 'out', to: CALL_NODE_ID },
+    { from: CALL_NODE_ID, port: 'out', to: 'k1' },
+    { from: CALL_NODE_ID, port: 'failed', to: 'r4' },
     { from: 'k1', port: 'out', to: 'c0' },
     { from: 'c0', port: 'yes', to: 'a3' },
     { from: 'a3', port: 'out', to: 'a6' },
@@ -286,15 +360,32 @@ export interface MockCommit {
 export function firstCommit(): MockCommit {
   return {
     ref: { id: HEAD_COMMIT_ID, changed: ['main'], committed_by: ALICE, created_at: ago(60) },
-    blueprints: [{ id: BLUEPRINT_ID, key: 'main', is_main: true, name: MAIN_KEY_NAME, folder: null, version: 3, graph: MAIN_GRAPH }],
-    folders: [],
+    blueprints: [
+      { id: BLUEPRINT_ID, key: 'main', is_main: true, name: MAIN_KEY_NAME, folder: null, version: 3, graph: MAIN_GRAPH },
+      { id: 6, key: AD_SUB_KEY, is_main: false, name: '广告检测', folder: SUB_FOLDER.key, version: 2, graph: AD_SUB_GRAPH },
+      { id: 7, key: UNCALLED_SUB_KEY, is_main: false, name: '入群欢迎词', folder: null, version: 1, graph: UNCALLED_SUB_GRAPH },
+      { id: 8, key: BROKEN_SUB_KEY, is_main: false, name: '旧的举报处理', folder: null, version: 1, graph: BROKEN_SUB_GRAPH },
+    ],
+    folders: [SUB_FOLDER],
   }
 }
 
 // 演示「主蓝图停用」的群；主演示群保持启用
 export const MAIN_DISABLED_GROUP_ID = 13
 
-export function blueprintList(head: MockCommit | null, mainDisabled = false): BlueprintList {
+export const SUB_LIMIT = 5
+
+// 开关直通时演示 503
+export const BYPASS_UNAVAILABLE_GROUP_ID = 14
+
+export function signature(graph: Graph): BlueprintItem['signature'] {
+  const s = (graph.nodes ?? []).find((n) => n.kind === 'start')
+  if (!s) return { event: '', inputs: [] }
+  const cfg = s.config as { event: string; inputs?: BlueprintPlainInput[] }
+  return { event: cfg.event, inputs: cfg.inputs ?? [] }
+}
+
+export function blueprintList(head: MockCommit | null, mainDisabled = false, bypasses: string[] = []): BlueprintList {
   const items: BlueprintItem[] = head
     ? head.blueprints.map((b) => ({
         id: b.id,
@@ -305,18 +396,18 @@ export function blueprintList(head: MockCommit | null, mainDisabled = false): Bl
         version: b.version,
         description: b.is_main ? '本群唯一的主蓝图' : '',
         debug_until: null,
-        signature: { event: '', inputs: [] },
+        signature: signature(b.graph),
       }))
     : [{ id: 0, key: 'main', is_main: true, name: MAIN_KEY_NAME, folder: null, version: 0, description: '', debug_until: null, signature: { event: '', inputs: [] } }]
   return {
     ...(head ? { head: head.ref } : {}),
     blueprints: items,
     blueprint_count: items.filter((b) => !b.is_main).length,
-    blueprint_limit: 10,
+    blueprint_limit: SUB_LIMIT,
     blueprint_limit_custom: false,
     folders: head?.folders ?? [],
     folder_limit: 10,
-    bypasses: [],
+    bypasses: [...bypasses].sort(),
     main_disabled: mainDisabled,
   }
 }

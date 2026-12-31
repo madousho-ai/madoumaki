@@ -16,6 +16,8 @@ const api = vi.hoisted(() => ({
   listGroupKvBusyFailures: vi.fn(),
 }))
 vi.mock('../api/gen/sdk.gen', () => api)
+// 文件夹树删除时要确认，用到 useDialog；这里只看页面挂不挂它
+vi.mock('naive-ui', async (orig) => ({ ...(await orig<typeof import('naive-ui')>()), useDialog: () => ({ warning: vi.fn(), error: vi.fn() }) }))
 
 const EditorStub = defineComponent({
   name: 'BlueprintEditorPage',
@@ -286,4 +288,39 @@ describe('GroupBlueprintsPage', () => {
     expect(wrapper.find('[data-testid="kv-busy-failure-0"]').exists()).toBe(false)
   })
 
+  describe('folder tree', () => {
+    function ready() {
+      const ws = useWorkspaceStore()
+      ws.committed = { main: { name: 'main', folder: null, graph: { schema: 4, nodes: [], edges: [] } }, k3f9a2: { name: 'Ad check', folder: null, graph: { schema: 4, nodes: [], edges: [] } } }
+      ws.status = 'ready'
+      return ws
+    }
+
+    it('shows the folder tree once the workspace of this group is ready, on the blueprint the route names', async () => {
+      const { wrapper } = await mountPage(['group.blueprints.manage'], { path: '/groups/12/blueprints/k3f9a2' })
+      expect(wrapper.find('[data-testid="folder-tree"]').exists()).toBe(false)
+      ready()
+      await flushPromises()
+      expect(wrapper.find('[data-testid="folder-tree"]').exists()).toBe(true)
+      expect(wrapper.get('[data-testid="tree-link-k3f9a2"]').attributes('aria-current')).toBe('page')
+      expect(wrapper.find('[data-testid="tree-new"]').exists()).toBe(true)
+    })
+
+    it('does not show the tree of a workspace loaded for another group', async () => {
+      const { wrapper } = await mountPage(['group.blueprints.manage'])
+      const ws = ready()
+      ws.groupId = 13
+      await flushPromises()
+      expect(wrapper.find('[data-testid="folder-tree"]').exists()).toBe(false)
+    })
+
+    it('shows the tree read-only without group.blueprints.manage', async () => {
+      const { wrapper } = await mountPage([])
+      ready()
+      await flushPromises()
+      expect(wrapper.find('[data-testid="folder-tree"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="tree-new"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="tree-delete-k3f9a2"]').exists()).toBe(false)
+    })
+  })
 })

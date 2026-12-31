@@ -173,7 +173,7 @@ describe('DecisionInspector', () => {
     expect(note.element.previousElementSibling?.getAttribute('data-testid')).toBe('decision-upstream')
 
     const quiet = mount(DecisionInspector, {
-      props: { config, options, event: 'message', warnings: [{ path: 'config/llm_upstream', code: 'not_granted' }] },
+      props: { config, options, event: 'message', warnings: [{ path: 'config/llm_upstream', code: 'grant_off' }] },
       global: { plugins: [i18n] },
     })
     expect(quiet.find('[data-testid="decision-images-not-allowed"]').exists()).toBe(false)

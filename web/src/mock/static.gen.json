@@ -196,22 +196,47 @@
         "kind": "start",
         "placement": "sub",
         "macro": false,
-        "ref_prefix": "",
-        "ports": []
+        "ref_prefix": "start",
+        "ports": [
+          {
+            "name": "out",
+            "kind": "exec_out"
+          }
+        ]
       },
       {
         "kind": "call_blueprint",
         "placement": "main",
         "macro": false,
-        "ref_prefix": "",
-        "ports": []
+        "ref_prefix": "call",
+        "ports": [
+          {
+            "name": "in",
+            "kind": "exec_in",
+            "required": true
+          },
+          {
+            "name": "out",
+            "kind": "exec_out"
+          },
+          {
+            "name": "failed",
+            "kind": "exec_out"
+          }
+        ]
       },
       {
         "kind": "stop",
         "placement": "sub",
         "macro": false,
-        "ref_prefix": "",
-        "ports": []
+        "ref_prefix": "s",
+        "ports": [
+          {
+            "name": "in",
+            "kind": "exec_in",
+            "required": true
+          }
+        ]
       },
       {
         "kind": "switch",
@@ -724,7 +749,11 @@
       "dm_recipients": 50,
       "node_description": 120,
       "kv_max_wait_min": 1,
-      "kv_max_wait_max": 60
+      "kv_max_wait_max": 60,
+      "plain_inputs": 20,
+      "plain_input_name": 32,
+      "plain_input_help": 120,
+      "text_const": 2000
     },
     "service_kinds": [
       "join",
@@ -738,6 +767,13 @@
       "evt",
       "input",
       "run"
+    ],
+    "plain_types": [
+      "message",
+      "participant",
+      "text",
+      "number",
+      "bool"
     ],
     "grants": {
       "references": false,

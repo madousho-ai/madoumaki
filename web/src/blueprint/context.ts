@@ -22,11 +22,12 @@ export function isActionKind(kind: string | undefined): kind is (typeof ACTION_K
   return (ACTION_KINDS as readonly string[]).includes(kind ?? '')
 }
 
-// 没实现的种类不进 OpenAPI 的节点联合类型，停止节点眼下就是这样，但种类表和画布仍要认得它
-export type KnownKind = NodeKind | (typeof ACTION_KINDS)[number] | 'stop'
+export type KnownKind = NodeKind | (typeof ACTION_KINDS)[number]
 
 export const CATEGORY: Record<KnownKind, Category> = {
   event_source: 'trigger',
+  start: 'trigger',
+  call_blueprint: 'action',
   decision: 'condition',
   condition: 'condition',
   delete_message: 'action',
@@ -46,6 +47,8 @@ export const CATEGORY: Record<KnownKind, Category> = {
 
 export const ICON: Record<KnownKind, IconName> = {
   event_source: 'bolt',
+  start: 'arrow',
+  call_blueprint: 'blueprint',
   decision: 'decision',
   condition: 'branch',
   delete_message: 'trash',
@@ -63,7 +66,7 @@ export const ICON: Record<KnownKind, IconName> = {
   stop: 'stop',
 }
 
-export const KIND_ORDER = ['event_source', 'decision', 'condition', ...ACTION_KINDS, 'add_labels', 'kv_read', 'kv_write', 'record_sink', 'stop'] as NodeKind[]
+export const KIND_ORDER = ['event_source', 'call_blueprint', 'decision', 'condition', ...ACTION_KINDS, 'add_labels', 'kv_read', 'kv_write', 'record_sink', 'stop'] as NodeKind[]
 
 export interface CanvasHost {
   errorCount: (nodeId: string) => number
@@ -71,6 +74,8 @@ export interface CanvasHost {
   nodeWarnings: (nodeId: string) => Issue[]
   portIssues: (nodeId: string, port: string) => Issue[]
   upstreamName: (ref: { kind?: string; id?: number } | undefined) => string | null
+  // 没接线的执行输出：主蓝图里到此为止，子蓝图里回到主蓝图
+  inSub?: () => boolean
 }
 
 export interface PortLink {

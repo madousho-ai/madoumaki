@@ -61,9 +61,37 @@ func (s Set) Keys() []string {
 	return out
 }
 
-// Signature of a sub blueprint, computed from its start node on every call.
-func Signature(Graph) nodes.Signature {
-	return nodes.Signature{}
+// Signature of a sub blueprint, computed from its start node on every call and
+// never stored; a graph without a readable start node has the zero signature.
+func Signature(g Graph) nodes.Signature {
+	sig, _ := signatureOf(g)
+	return sig
+}
+
+func signatureOf(g Graph) (nodes.Signature, bool) {
+	if g.Schema != GraphSchemaVersion {
+		return nodes.Signature{}, false
+	}
+	var start *GraphNode
+	for i := range g.Nodes {
+		if g.Nodes[i].Kind != nodes.KindStart {
+			continue
+		}
+		if start != nil {
+			return nodes.Signature{}, false
+		}
+		start = &g.Nodes[i]
+	}
+	if start == nil {
+		return nodes.Signature{}, false
+	}
+	k, _ := nodes.Get(nodes.KindStart)
+	cfg, errs := k.ParseConfig(start.Config)
+	sc, ok := cfg.(*nodes.StartConfig)
+	if len(errs) > 0 || !ok {
+		return nodes.Signature{}, false
+	}
+	return sc.Signature(), true
 }
 
 type commitFolder struct {
