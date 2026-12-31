@@ -323,6 +323,9 @@ func Run(ctx context.Context, cfg *config.Config, roles []string, opts ...Option
 	retopts := retention.Options{DB: db, KV: kv.NewStore(rdb), Log: log, AfterLeft: cfg.Groups.RetentionAfterLeft, GroupKV: gkv,
 		GC: func(ctx context.Context, groupID int64) error {
 			_, err := bps.RunGC(ctx, groupID)
+			if errors.Is(err, blueprint.ErrNotImplemented) {
+				return nil
+			}
 			return err
 		},
 		DayBefore: func(now time.Time, days int) time.Time {
