@@ -42,7 +42,7 @@ func TestBP2_NoRecordNodeLeavesNoData(t *testing.T) {
 	}
 }
 
-// BP-3 去重：同一个更新投两次只执行一次；同一次编辑投两次只多一条。
+// BP-3 去重：同一个更新投两次只执行一次；同一次编辑投两次只多一条；内容没变的编辑不再执行。
 func TestBP3_Dedup(t *testing.T) {
 	t.Parallel()
 	t.Run("同一更新投两次", func(t *testing.T) {
@@ -78,6 +78,18 @@ func TestBP3_Dedup(t *testing.T) {
 		}
 		if page.Items[1].Edited {
 			t.Fatal("original message's record is marked edited")
+		}
+	})
+	t.Run("只点了回应的编辑", func(t *testing.T) {
+		t.Parallel()
+		f := start(t, nil)
+		bp.CommitMain(t, f, f.Group.ID, ownerID, bp.Chain(bp.Message, f.money(), bp.Record()))
+		id := f.say(user(memberID, "Dee"), "same")
+		f.WaitRecords(t, f.Group.ID, 1, waitFor)
+		f.TG.PushGroupEdit(f.Group.ChatID, models.Message{ID: id, From: user(memberID, "Dee"), Text: "same"}, int(time.Now().Unix())+5)
+		f.Settle(t)
+		if n := f.recordCount(t); n != 1 {
+			t.Fatalf("records %d, want 1", n)
 		}
 	})
 }

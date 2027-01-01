@@ -3,6 +3,7 @@ package intake
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -129,7 +130,7 @@ func (s *Service) Accept(ctx context.Context, src Source, chatID int64, snap mat
 	case snap.Join != nil:
 		seen = kv.SeenJoinKey(g.ID, snap.Join.Member.ID, int64(snap.Join.Date))
 	default:
-		seen = kv.SeenMsgKey(g.ID, st.BotID, int64(snap.Message.ID), int64(snap.Message.EditDate))
+		seen = kv.SeenMsgKey(g.ID, st.BotID, int64(snap.Message.ID), contentKey(snap.Message))
 	}
 
 	fresh, err := s.o.KV.SetNX(ctx, seen, s.o.DedupTTL)
@@ -161,6 +162,30 @@ func (s *Service) Accept(ctx context.Context, src Source, chatID int64, snap mat
 		s.fail(ctx, seen, g.ID, evID, ReasonEnqueueFailed, err)
 	}
 	return nil
+}
+
+// contentKey names what a message says rather than when it was edited: Telegram also sends
+// edited_message with a fresh edit_date when someone only reacts to the message, and that must not
+// run the blueprint again. file_id is left out because it can differ for the same file.
+func contentKey(m *material.Message) string {
+	media := make([]material.Media, len(m.Media))
+	for i, md := range m.Media {
+		md.Files = slices.Clone(md.Files)
+		for j := range md.Files {
+			md.Files[j].FileID = ""
+		}
+		media[i] = md
+	}
+	raw, _ := json.Marshal(struct {
+		Text            material.OptString
+		Entities        []material.Entity
+		Caption         material.OptString
+		CaptionEntities []material.Entity
+		Media           []material.Media
+		Buttons         [][]material.Button
+	}{m.Text, m.Entities, m.Caption, m.CaptionEntities, media, m.Buttons})
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:12])
 }
 
 // EventID is the ID drop logs identify an event by: the message ID, or the joining / applying user's ID.

@@ -14,8 +14,8 @@ func TaskKey(taskID string) string { return "mdm:task:" + taskID }
 
 // SeenMsgKey carries the bot because in basic groups each bot numbers messages on its own: after a
 // switch of service bot, the new bot's message IDs could collide with ones the old bot already saw.
-func SeenMsgKey(groupID, botID, msgID, editDate int64) string {
-	return fmt.Sprintf("mdm:seen:msg:%d:%d:%d:%d", groupID, botID, msgID, editDate)
+func SeenMsgKey(groupID, botID, msgID int64, content string) string {
+	return fmt.Sprintf("mdm:seen:msg:%d:%d:%d:%s", groupID, botID, msgID, content)
 }
 
 // The two join keys deliberately leave out the bot: they name a person and a moment, and the same
