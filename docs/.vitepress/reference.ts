@@ -237,8 +237,8 @@ function functions(): string {
 type ExampleQuestion = { name: string; instructions: string; yes: string; no: string }
 
 const sorsQuestionTitle: Record<string, string> = {
-  f1: 'F1 资料在推',
-  f2: 'F2 消息在推',
+  f1: 'F1 资料推广',
+  f2: 'F2 消息推广',
   f3: 'F3 黑灰产',
   f4: 'F4 成人向',
 }
@@ -254,7 +254,7 @@ function sorsQuestions(): string {
     .map(([name, title]) => {
       const q = found.get(name)
       if (!q) throw new Error(`docs: 示例蓝图 antispam-facts 的 JEV 决策节点里没有题 ${name}`)
-      return [`#### ${title}`, '问题：', fence(q.instructions), '是：', fence(q.yes), '否：', fence(q.no)].join('\n\n')
+      return [`#### ${title}`, fence([q.instructions, q.yes, q.no].join('\n\n'))].join('\n\n')
     })
     .join('\n\n')
 }
