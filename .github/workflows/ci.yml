@@ -70,7 +70,19 @@ jobs:
       - run: pnpm -C web install --frozen-lockfile
       - run: pnpm -C web lint
       - run: pnpm -C web test
-      - run: pnpm -C web build
+      # 构建信息和 make、deploy/Dockerfile 一样由环境变量传入；发布时镜像直接用这份产物
+      - run: MADOUMAKI_BUILD_COMMIT_TIME="$(TZ=UTC0 git show -s --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%cd HEAD)" pnpm -C web build
+        env:
+          MADOUMAKI_BUILD_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          MADOUMAKI_BUILD_COMMIT: ${{ github.sha }}
+          MADOUMAKI_BUILD_DIRTY: 'false'
+      - if: github.ref_type == 'tag'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-dist
+          path: web/dist
+          if-no-files-found: error
+          retention-days: 1
       - run: git diff --exit-code go.sum web/pnpm-lock.yaml
 
   gen-drift:

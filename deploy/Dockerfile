@@ -1,4 +1,4 @@
-FROM docker.io/library/node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS web
+FROM docker.io/library/node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS web-build
 WORKDIR /src/web
 RUN corepack enable
 COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
@@ -13,12 +13,16 @@ ARG MADOUMAKI_BUILD_COMMIT_TIME=
 ARG MADOUMAKI_BUILD_DIRTY=
 RUN pnpm build
 
+# 前端产物单独成一个阶段：发布流程用 --build-context web=<目录> 换成 CI 里已经构建好的那份，不再构建一遍
+FROM scratch AS web
+COPY --from=web-build /src/web/dist /
+
 FROM docker.io/library/golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-COPY --from=web /src/web/dist ./web/dist
+COPY --from=web / ./web/dist
 ARG MADOUMAKI_BUILD_TAG=
 ARG MADOUMAKI_BUILD_COMMIT=
 ARG MADOUMAKI_BUILD_COMMIT_TIME=

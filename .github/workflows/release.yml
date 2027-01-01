@@ -35,6 +35,11 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # 前端和架构无关，用 ci / web 构建、检查过的那份
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web-dist
+          path: ${{ runner.temp }}/web-dist
       - run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
         env:
           GH_TOKEN: ${{ github.token }}
@@ -42,6 +47,7 @@ jobs:
       - run: docker buildx create --use --driver docker-container
       - run: |
           docker buildx build -f deploy/Dockerfile --platform "linux/${{ matrix.arch }}" \
+            --build-context web="$RUNNER_TEMP/web-dist" \
             --build-arg MADOUMAKI_BUILD_TAG="$GITHUB_REF_NAME" \
             --build-arg MADOUMAKI_BUILD_COMMIT="$GITHUB_SHA" \
             --build-arg MADOUMAKI_BUILD_COMMIT_TIME="$(TZ=UTC0 git show -s --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%cd HEAD)" \
