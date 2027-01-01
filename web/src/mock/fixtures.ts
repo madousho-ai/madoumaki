@@ -714,10 +714,10 @@ export const MACRO_TRACE_LIST: BlueprintTraceList = {
 export const JOIN_RECORD_ID = 1003
 export const JOIN_TRACE_ID = 'task9-5'
 
-const APPLICANT = { id: 5203348817, name: '林小舟', username: 'xiaozhou_lin', is_bot: false, is_premium: false }
-const APPLICANT_BIO = '周末玩陶艺，作品都记在 @kiln_notes'
-const KILN_CHANNEL = { title: '窑边笔记', username: 'kiln_notes', subscribers: 1284, description: '素坯、釉色和开窑失败品，每周更新一次' }
-const KILN_POST = { date: '2026-12-20T07:00:00Z', text: '这周试了青瓷釉，开窑裂了两只，剩下一只留着当笔筒。' }
+const APPLICANT = { id: 10001, name: '示例用户', username: 'example_user', is_bot: false, is_premium: false }
+const APPLICANT_BIO = '周末画画，作品都放在 @example_channel'
+const EXAMPLE_CHANNEL = { title: '示例画室', username: 'example_channel', subscribers: 100, description: '这是一个虚构的示例频道' }
+const EXAMPLE_POST = { date: '2026-12-20T07:00:00Z', text: '这周画完了两张风景速写。' }
 const JOIN_DM_TEXT = '有一条入群申请拿不准，请看一下'
 
 const JOIN_RECORD_ITEM: ExecutionRecordItem = {
@@ -763,8 +763,8 @@ const JOIN_STEPS: Step[] = [
           is_bot: false,
           is_premium: false,
           bio: APPLICANT_BIO,
-          links: [{ text: '@kiln_notes', profile: { kind: 'channel', name: KILN_CHANNEL.title, description: KILN_CHANNEL.description, audience: '1 284 subscribers' } }],
-          personal_channel: { ...KILN_CHANNEL, latest_post: KILN_POST },
+          links: [{ text: '@example_channel', profile: { kind: 'channel', name: EXAMPLE_CHANNEL.title, description: EXAMPLE_CHANNEL.description, audience: '100 subscribers' } }],
+          personal_channel: { ...EXAMPLE_CHANNEL, latest_post: EXAMPLE_POST },
         },
         join_request: { invite_link_name: '公开邀请' },
       },
@@ -834,8 +834,8 @@ export const JOIN_TRACE: Trace = trace(JOIN_STEPS, {
   queued_ms: 35,
   profiles: [
     { kind: 'sender', target: String(APPLICANT.id), source: 'cache', fetched_at: ago(40), status: 'ok' },
-    { kind: 'reference', target: 'kiln_notes', source: 'fetched', fetched_at: ago(1), status: 'ok' },
-    { kind: 'personal_channel', target: '-1001987654321', source: 'fetched', fetched_at: ago(1), status: 'ok' },
+    { kind: 'reference', target: 'example_channel', source: 'fetched', fetched_at: ago(1), status: 'ok' },
+    { kind: 'personal_channel', target: '-10002', source: 'fetched', fetched_at: ago(1), status: 'ok' },
   ],
   snapshot: {
     v: 1,
