@@ -1,5 +1,6 @@
 import zh from '../../web/src/i18n/zh-CN.ts'
 import data from '../reference/data.json' with { type: 'json' }
+import antispam from '../public/examples/antispam-facts.madoumaki.json' with { type: 'json' }
 import { decisionFieldDesc, fieldDesc, kvFieldDesc, limitDesc, otherLimitDesc } from '../reference/fields.ts'
 
 type Shape = {
@@ -233,7 +234,33 @@ function functions(): string {
   return data.expr.functions.map(code).join('、')
 }
 
+type ExampleQuestion = { name: string; instructions: string; yes: string; no: string }
+
+const sorsQuestionTitle: Record<string, string> = {
+  f1: 'F1 资料在推',
+  f2: 'F2 消息在推',
+  f3: 'F3 黑灰产',
+  f4: 'F4 成人向',
+}
+
+// Sors-2B 训练过的四道题只在示例蓝图里存一份，这一页从那里取，免得两边措辞漂开。
+function sorsQuestions(): string {
+  const found = new Map<string, ExampleQuestion>()
+  for (const bp of antispam.blueprints)
+    for (const n of bp.graph.nodes as { kind: string; config: { protocol?: string; questions?: ExampleQuestion[] } }[])
+      if (n.kind === 'decision' && n.config.protocol === 'jev') for (const q of n.config.questions ?? []) found.set(q.name, q)
+  const fence = (s: string) => '```text\n' + s + '\n```'
+  return Object.entries(sorsQuestionTitle)
+    .map(([name, title]) => {
+      const q = found.get(name)
+      if (!q) throw new Error(`docs: 示例蓝图 antispam-facts 的 JEV 决策节点里没有题 ${name}`)
+      return [`### ${title}`, '问题：', fence(q.instructions), '是：', fence(q.yes), '否：', fence(q.no)].join('\n\n')
+    })
+    .join('\n\n')
+}
+
 const blocks: Record<string, () => string> = {
+  'sors-questions': sorsQuestions,
   nodes,
   events,
   quick,

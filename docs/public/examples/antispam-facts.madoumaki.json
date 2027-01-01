@@ -1,0 +1,1195 @@
+{
+  "format": "madoumaki.blueprints",
+  "version": 2,
+  "id": "antispam-facts-v1",
+  "kind": "fragment",
+  "fragment": {
+    "event": "message",
+    "graph": {
+      "schema": 4,
+      "nodes": [
+        {
+          "id": "cmds",
+          "kind": "switch",
+          "ref": "sw1",
+          "pos": [
+            300,
+            0
+          ],
+          "name": "命令分流",
+          "description": "否则：普通消息，进 spam 检测",
+          "config": {
+            "branches": [
+              {
+                "id": "whitelist",
+                "name": "/spam_whitelist",
+                "expr": "!evt.message.is_edited and evt.message.text matches \"^/spam_whitelist(@\\\\w+)?(\\\\s|$)\""
+              },
+              {
+                "id": "spam",
+                "name": "/spam",
+                "expr": "!evt.message.is_edited and evt.message.text matches \"^/spam(@\\\\w+)?(\\\\s|$)\""
+              },
+              {
+                "id": "report",
+                "name": "/report",
+                "expr": "!evt.message.is_edited and evt.message.text matches \"^/report(@\\\\w+)?(\\\\s|$)\""
+              }
+            ]
+          }
+        },
+        {
+          "id": "c_wl",
+          "kind": "call_blueprint",
+          "ref": "call1",
+          "pos": [
+            600,
+            -240
+          ],
+          "name": "广告白名单",
+          "config": {
+            "blueprint": "whitelist"
+          }
+        },
+        {
+          "id": "c_mark",
+          "kind": "call_blueprint",
+          "ref": "call2",
+          "pos": [
+            600,
+            -80
+          ],
+          "name": "标记广告",
+          "config": {
+            "blueprint": "markspam"
+          }
+        },
+        {
+          "id": "c_rep",
+          "kind": "call_blueprint",
+          "ref": "call3",
+          "pos": [
+            600,
+            80
+          ],
+          "name": "举报广告",
+          "description": "两个开关和「检测广告」保持一致",
+          "config": {
+            "blueprint": "report"
+          },
+          "inputs": {
+            "block_all_ads": {
+              "const": false
+            },
+            "block_adult": {
+              "const": false
+            }
+          }
+        },
+        {
+          "id": "c_auto",
+          "kind": "call_blueprint",
+          "ref": "call4",
+          "pos": [
+            600,
+            240
+          ],
+          "name": "检测广告",
+          "description": "群规开关：都关=只删黑灰产；开 block_adult=再删成人向；开 block_all_ads=删一切推广",
+          "config": {
+            "blueprint": "autospam"
+          },
+          "inputs": {
+            "block_all_ads": {
+              "const": false
+            },
+            "block_adult": {
+              "const": false
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "from": "cmds",
+          "port": "whitelist",
+          "to": "c_wl"
+        },
+        {
+          "from": "cmds",
+          "port": "spam",
+          "to": "c_mark"
+        },
+        {
+          "from": "cmds",
+          "port": "report",
+          "to": "c_rep"
+        },
+        {
+          "from": "cmds",
+          "port": "else",
+          "to": "c_auto"
+        }
+      ]
+    }
+  },
+  "blueprints": [
+    {
+      "key": "autospam",
+      "name": "检测广告",
+      "description": "排除管理员和频道自动转发、跳过白名单，用四道事实题判断，按群规删除；拿不准的交给 LLM 复核",
+      "graph": {
+        "schema": 4,
+        "nodes": [
+          {
+            "id": "start",
+            "kind": "start",
+            "ref": "",
+            "pos": [
+              0,
+              0
+            ],
+            "name": "开始",
+            "config": {
+              "event": "message",
+              "inputs": [
+                {
+                  "id": "block_all_ads",
+                  "name": "block_all_ads",
+                  "type": "bool",
+                  "required": false,
+                  "default": false,
+                  "help": "群规禁止一切推广：资料或消息在推广就删，不管合不合法"
+                },
+                {
+                  "id": "block_adult",
+                  "name": "block_adult",
+                  "type": "bool",
+                  "required": false,
+                  "default": false,
+                  "help": "群规禁止成人向推广：F4 达到阈值就删"
+                },
+                {
+                  "id": "ad_threshold",
+                  "name": "ad_threshold",
+                  "type": "number",
+                  "required": false,
+                  "default": 0.8,
+                  "help": "F1/F2 的删除阈值，只在禁止一切推广时用；应在留出集上校准"
+                },
+                {
+                  "id": "illicit_threshold",
+                  "name": "illicit_threshold",
+                  "type": "number",
+                  "required": false,
+                  "default": 0.9,
+                  "help": "F3 的删除阈值；合法广告最容易被误判成黑灰产，先设高"
+                },
+                {
+                  "id": "adult_threshold",
+                  "name": "adult_threshold",
+                  "type": "number",
+                  "required": false,
+                  "default": 0.8,
+                  "help": "F4 的删除阈值；F4 正例少，单独校准"
+                },
+                {
+                  "id": "review_floor",
+                  "name": "review_floor",
+                  "type": "number",
+                  "required": false,
+                  "default": 0.5,
+                  "help": "到这个分数、但没到删除阈值的，交给 LLM 复核"
+                }
+              ],
+              "enrich": {
+                "references": true,
+                "public_pages": true,
+                "images": true,
+                "personal_channel": true
+              }
+            }
+          },
+          {
+            "id": "q1",
+            "kind": "quick_condition",
+            "ref": "q1",
+            "pos": [
+              300,
+              0
+            ],
+            "name": "排除管理员和频道自动转发",
+            "description": "机器人不排除：广告很多是机器人发的；编辑过的消息照样检查",
+            "config": {
+              "not_admin": true,
+              "not_bot": false,
+              "not_auto_forward": true,
+              "not_edited": false
+            }
+          },
+          {
+            "id": "wl_id",
+            "kind": "kv_read",
+            "ref": "kvdb1",
+            "pos": [
+              600,
+              0
+            ],
+            "name": "白名单里有这个 ID",
+            "config": {
+              "op": "set_has",
+              "key": "spam:whitelist",
+              "member": "{{ evt.sender.id }}",
+              "max_wait": 5
+            }
+          },
+          {
+            "id": "wl_name",
+            "kind": "kv_read",
+            "ref": "kvdb2",
+            "pos": [
+              900,
+              0
+            ],
+            "name": "白名单里有这个用户名",
+            "description": "用 @ 加白名单时存的是用户名",
+            "config": {
+              "op": "set_has",
+              "key": "spam:whitelist",
+              "member": "@{{ lower(evt.sender.username) }}",
+              "max_wait": 5
+            }
+          },
+          {
+            "id": "wl",
+            "kind": "condition",
+            "ref": "c1",
+            "pos": [
+              1200,
+              0
+            ],
+            "name": "在白名单里",
+            "description": "在白名单里就到此为止",
+            "config": {
+              "expr": "kvdb1.value or kvdb2.value"
+            }
+          },
+          {
+            "id": "d1",
+            "kind": "decision",
+            "ref": "d1",
+            "pos": [
+              1500,
+              0
+            ],
+            "name": "JEV：在不在推（F2 F1）",
+            "description": "选一个 JEV 协议的LLM上游",
+            "config": {
+              "protocol": "jev",
+              "blocks": [
+                "sender",
+                "reply",
+                "message"
+              ],
+              "questions": [
+                {
+                  "name": "f2",
+                  "type": "yes_no",
+                  "instructions": "只看 `message`（正文、按钮、转发来源，以及其中 `profile` 给出的被 @ 账号的资料），不看 `sender`；`reply` 只用来理解上下文：这条消息是不是在宣传（说自己卖什么、提供什么、招人、求购，或者把人引向资料、频道、私聊）？",
+                  "yes": "是：消息在说自己卖什么、提供什么、招什么人、收什么货（求购、刷邀请码、报彩票号码、只带广告按钮都算），或者在把读者引向简介、主页、频道、群或私聊。",
+                  "no": "不是：正常聊天、讨论、提问、接话、吐槽广告、转述新闻、玩笑、打招呼、贴纸、发给机器人的指令；聊天里提到买卖但不是自己在推也不是。发送者是广告号、但这条只是一句闲话，也答不是。"
+                },
+                {
+                  "name": "f1",
+                  "type": "yes_no",
+                  "instructions": "只看 `sender`（`name`、`bio`、`avatar_desc`、`personal_channel`、`emoji_status_pack`、`links`），不看 `message`；`reply.sender` 是被回复的人，也不看：发送者的资料是不是在给一门生意打广告？只有图利的推广才算。",
+                  "yes": "是：名字、简介、头像、个人频道或表情状态包在给一门图利的生意打广告：罗列业务、报价、招人、叫人联系客服或进群、挂返利链接或邀请链接。合不合法都算，哪怕这条消息本身看起来无害。",
+                  "no": "不是：资料是空的，或只有不图利的个人入口（个人博客、自己发日常或资源的频道、GitHub、联系自己用的 bot）、一句签名、一个不带推销话的链接；用了别人做的表情状态包、普通的照片或动漫头像也不算。"
+                }
+              ]
+            },
+            "inputs": {
+              "material": {
+                "ref": "evt.message"
+              }
+            }
+          },
+          {
+            "id": "sw1",
+            "kind": "switch",
+            "ref": "sw1",
+            "pos": [
+              1800,
+              0
+            ],
+            "name": "推广分流",
+            "description": "F1、F2 都否就不问 F3、F4，省两次推理",
+            "config": {
+              "branches": [
+                {
+                  "id": "all_ads",
+                  "name": "禁一切推广且在推",
+                  "expr": "input.block_all_ads and (d1.f1.prob >= input.ad_threshold or d1.f2.prob >= input.ad_threshold)"
+                },
+                {
+                  "id": "quiet",
+                  "name": "没在推",
+                  "expr": "d1.f1.prob < input.review_floor and d1.f2.prob < input.review_floor"
+                }
+              ]
+            }
+          },
+          {
+            "id": "d2",
+            "kind": "decision",
+            "ref": "d2",
+            "pos": [
+              2100,
+              160
+            ],
+            "name": "JEV：推的是什么（F3 F4）",
+            "description": "选一个 JEV 协议的LLM上游",
+            "config": {
+              "protocol": "jev",
+              "blocks": [
+                "sender",
+                "reply",
+                "message"
+              ],
+              "questions": [
+                {
+                  "name": "f3",
+                  "type": "yes_no",
+                  "instructions": "`sender` 和 `message` 合起来看，`reply` 只用来理解上下文：它推的是不是黑灰产（违法、灰色，或在为犯罪提供服务的生意）？没有在推任何东西答否。",
+                  "yes": "是：资料或消息在推的生意违法、属于黑灰产，或在为犯罪提供服务，如赌博彩票、真人色情服务、毒品、洗钱跑分和收 U、假证和代开发票、买卖账号电话卡和个人信息、诈骗和海外高薪招聘、刷量群发引流、走私货、币圈带单；看得出在招揽、却说不出是什么正经生意的也算。资料是这类号、消息只是闲聊，也答是。",
+                  "no": "不是：没有在宣传任何东西；或者宣传的是合法生意，如机场和 VPN、服务器、API 中转、AI 应用、礼品卡和会员代充、个人转让、实物小店、普通游戏和正常招聘。二次元或虚构的成人向内容、只发一个邀请码，也不算黑灰产。"
+                },
+                {
+                  "name": "f4",
+                  "type": "yes_no",
+                  "instructions": "`sender` 和 `message` 合起来看，`reply` 只用来理解上下文：它推的东西是不是成人向、色情的内容或服务？真人的、二次元的、AI 生成或虚构的都算。没有在推任何东西答否。",
+                  "yes": "是：资料或消息在推成人向、色情的内容或服务，真人的、二次元的、AI 生成的、虚构的都算：约和上门、裸聊、成人资源，涩图和黄油频道，AI 色情小说，成人向 AI 角色扮演和陪聊。",
+                  "no": "不是：没有在宣传任何东西；或者宣传的东西和色情无关（赌博、跑分、号商、机场、普通 AI 工具、普通游戏）。只是带点颜色的玩笑或性感的头像、没有在推成人向的东西，也答不是。"
+                }
+              ]
+            },
+            "inputs": {
+              "material": {
+                "ref": "evt.message"
+              }
+            }
+          },
+          {
+            "id": "sw2",
+            "kind": "switch",
+            "ref": "sw2",
+            "pos": [
+              2400,
+              160
+            ],
+            "name": "按群规分流",
+            "description": "否则：合法推广，按群规放过",
+            "config": {
+              "branches": [
+                {
+                  "id": "illicit",
+                  "name": "黑灰产",
+                  "expr": "d2.f3.prob >= input.illicit_threshold"
+                },
+                {
+                  "id": "adult",
+                  "name": "成人向",
+                  "expr": "input.block_adult and d2.f4.prob >= input.adult_threshold"
+                },
+                {
+                  "id": "unsure",
+                  "name": "拿不准",
+                  "expr": "d2.f3.prob >= input.review_floor or (input.block_adult and d2.f4.prob >= input.review_floor) or (input.block_all_ads and (d1.f1.prob >= input.review_floor or d1.f2.prob >= input.review_floor))"
+                }
+              ]
+            }
+          },
+          {
+            "id": "d3",
+            "kind": "decision",
+            "ref": "d3",
+            "pos": [
+              2700,
+              320
+            ],
+            "name": "LLM 复核",
+            "description": "选一个 LLM 协议的LLM上游；能看图的话图片也会存",
+            "config": {
+              "protocol": "openai-compatible",
+              "blocks": [
+                "sender",
+                "reply",
+                "message"
+              ],
+              "questions": [
+                {
+                  "name": "f2",
+                  "type": "yes_no",
+                  "instructions": "只看 `message`（正文、按钮、转发来源，以及其中 `profile` 给出的被 @ 账号的资料），不看 `sender`；`reply` 只用来理解上下文：这条消息是不是在宣传（说自己卖什么、提供什么、招人、求购，或者把人引向资料、频道、私聊）？",
+                  "yes": "是：消息在说自己卖什么、提供什么、招什么人、收什么货（求购、刷邀请码、报彩票号码、只带广告按钮都算），或者在把读者引向简介、主页、频道、群或私聊。",
+                  "no": "不是：正常聊天、讨论、提问、接话、吐槽广告、转述新闻、玩笑、打招呼、贴纸、发给机器人的指令；聊天里提到买卖但不是自己在推也不是。发送者是广告号、但这条只是一句闲话，也答不是。"
+                },
+                {
+                  "name": "f1",
+                  "type": "yes_no",
+                  "instructions": "只看 `sender`（`name`、`bio`、`avatar_desc`、`personal_channel`、`emoji_status_pack`、`links`），不看 `message`；`reply.sender` 是被回复的人，也不看：发送者的资料是不是在给一门生意打广告？只有图利的推广才算。",
+                  "yes": "是：名字、简介、头像、个人频道或表情状态包在给一门图利的生意打广告：罗列业务、报价、招人、叫人联系客服或进群、挂返利链接或邀请链接。合不合法都算，哪怕这条消息本身看起来无害。",
+                  "no": "不是：资料是空的，或只有不图利的个人入口（个人博客、自己发日常或资源的频道、GitHub、联系自己用的 bot）、一句签名、一个不带推销话的链接；用了别人做的表情状态包、普通的照片或动漫头像也不算。"
+                },
+                {
+                  "name": "f3",
+                  "type": "yes_no",
+                  "instructions": "`sender` 和 `message` 合起来看，`reply` 只用来理解上下文：它推的是不是黑灰产（违法、灰色，或在为犯罪提供服务的生意）？没有在推任何东西答否。",
+                  "yes": "是：资料或消息在推的生意违法、属于黑灰产，或在为犯罪提供服务，如赌博彩票、真人色情服务、毒品、洗钱跑分和收 U、假证和代开发票、买卖账号电话卡和个人信息、诈骗和海外高薪招聘、刷量群发引流、走私货、币圈带单；看得出在招揽、却说不出是什么正经生意的也算。资料是这类号、消息只是闲聊，也答是。",
+                  "no": "不是：没有在宣传任何东西；或者宣传的是合法生意，如机场和 VPN、服务器、API 中转、AI 应用、礼品卡和会员代充、个人转让、实物小店、普通游戏和正常招聘。二次元或虚构的成人向内容、只发一个邀请码，也不算黑灰产。"
+                },
+                {
+                  "name": "f4",
+                  "type": "yes_no",
+                  "instructions": "`sender` 和 `message` 合起来看，`reply` 只用来理解上下文：它推的东西是不是成人向、色情的内容或服务？真人的、二次元的、AI 生成或虚构的都算。没有在推任何东西答否。",
+                  "yes": "是：资料或消息在推成人向、色情的内容或服务，真人的、二次元的、AI 生成的、虚构的都算：约和上门、裸聊、成人资源，涩图和黄油频道，AI 色情小说，成人向 AI 角色扮演和陪聊。",
+                  "no": "不是：没有在宣传任何东西；或者宣传的东西和色情无关（赌博、跑分、号商、机场、普通 AI 工具、普通游戏）。只是带点颜色的玩笑或性感的头像、没有在推成人向的东西，也答不是。"
+                }
+              ]
+            },
+            "inputs": {
+              "material": {
+                "ref": "evt.message"
+              }
+            }
+          },
+          {
+            "id": "c2",
+            "kind": "condition",
+            "ref": "c2",
+            "pos": [
+              3000,
+              320
+            ],
+            "name": "LLM 认定该删",
+            "description": "答 uncertain 的不删",
+            "config": {
+              "expr": "d3.f3.answer == \"yes\" or (input.block_all_ads and (d3.f1.answer == \"yes\" or d3.f2.answer == \"yes\")) or (input.block_adult and d3.f4.answer == \"yes\")"
+            }
+          },
+          {
+            "id": "l_ad",
+            "kind": "add_labels",
+            "ref": "l1",
+            "pos": [
+              2100,
+              -160
+            ],
+            "name": "标记推广",
+            "config": {
+              "labels": [
+                "spam",
+                "ad"
+              ]
+            }
+          },
+          {
+            "id": "l_ill",
+            "kind": "add_labels",
+            "ref": "l2",
+            "pos": [
+              2700,
+              0
+            ],
+            "name": "标记黑灰产",
+            "config": {
+              "labels": [
+                "spam",
+                "illicit"
+              ]
+            }
+          },
+          {
+            "id": "l_adult",
+            "kind": "add_labels",
+            "ref": "l3",
+            "pos": [
+              2700,
+              160
+            ],
+            "name": "标记成人向",
+            "config": {
+              "labels": [
+                "spam",
+                "adult"
+              ]
+            }
+          },
+          {
+            "id": "l_llm",
+            "kind": "add_labels",
+            "ref": "l4",
+            "pos": [
+              3300,
+              320
+            ],
+            "name": "标记 LLM 复核",
+            "config": {
+              "labels": [
+                "spam",
+                "llm_review"
+              ]
+            }
+          },
+          {
+            "id": "del",
+            "kind": "delete_message",
+            "ref": "a1",
+            "pos": [
+              3600,
+              0
+            ],
+            "name": "删除消息",
+            "config": {},
+            "inputs": {
+              "message": {
+                "ref": "evt.message"
+              }
+            }
+          },
+          {
+            "id": "rec",
+            "kind": "record_sink",
+            "ref": "r1",
+            "pos": [
+              3900,
+              0
+            ],
+            "name": "记录",
+            "config": {
+              "image_storage": "stored"
+            },
+            "inputs": {
+              "subject": {
+                "ref": "evt.message"
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "start",
+            "port": "out",
+            "to": "q1"
+          },
+          {
+            "from": "q1",
+            "port": "yes",
+            "to": "wl_id"
+          },
+          {
+            "from": "wl_id",
+            "port": "out",
+            "to": "wl_name"
+          },
+          {
+            "from": "wl_name",
+            "port": "out",
+            "to": "wl"
+          },
+          {
+            "from": "wl",
+            "port": "no",
+            "to": "d1"
+          },
+          {
+            "from": "d1",
+            "port": "out",
+            "to": "sw1"
+          },
+          {
+            "from": "sw1",
+            "port": "all_ads",
+            "to": "l_ad"
+          },
+          {
+            "from": "sw1",
+            "port": "else",
+            "to": "d2"
+          },
+          {
+            "from": "d2",
+            "port": "out",
+            "to": "sw2"
+          },
+          {
+            "from": "sw2",
+            "port": "illicit",
+            "to": "l_ill"
+          },
+          {
+            "from": "sw2",
+            "port": "adult",
+            "to": "l_adult"
+          },
+          {
+            "from": "sw2",
+            "port": "unsure",
+            "to": "d3"
+          },
+          {
+            "from": "d3",
+            "port": "out",
+            "to": "c2"
+          },
+          {
+            "from": "c2",
+            "port": "yes",
+            "to": "l_llm"
+          },
+          {
+            "from": "l_ad",
+            "port": "out",
+            "to": "del"
+          },
+          {
+            "from": "l_ill",
+            "port": "out",
+            "to": "del"
+          },
+          {
+            "from": "l_adult",
+            "port": "out",
+            "to": "del"
+          },
+          {
+            "from": "l_llm",
+            "port": "out",
+            "to": "del"
+          },
+          {
+            "from": "del",
+            "port": "out",
+            "to": "rec"
+          }
+        ]
+      }
+    },
+    {
+      "key": "report",
+      "name": "举报广告",
+      "description": "群员回复一条消息发 /report：LLM 按群规判定是 spam 就删除并记录；每人 5 秒冷却",
+      "graph": {
+        "schema": 4,
+        "nodes": [
+          {
+            "id": "start",
+            "kind": "start",
+            "ref": "",
+            "pos": [
+              0,
+              0
+            ],
+            "name": "开始",
+            "config": {
+              "event": "message",
+              "inputs": [
+                {
+                  "id": "block_all_ads",
+                  "name": "block_all_ads",
+                  "type": "bool",
+                  "required": false,
+                  "default": false,
+                  "help": "群规禁止一切推广：资料或消息在推广就删，不管合不合法"
+                },
+                {
+                  "id": "block_adult",
+                  "name": "block_adult",
+                  "type": "bool",
+                  "required": false,
+                  "default": false,
+                  "help": "群规禁止成人向推广：F4 达到阈值就删"
+                }
+              ],
+              "enrich": {
+                "references": true,
+                "public_pages": true,
+                "images": true,
+                "personal_channel": true
+              }
+            }
+          },
+          {
+            "id": "c1",
+            "kind": "condition",
+            "ref": "c1",
+            "pos": [
+              300,
+              0
+            ],
+            "name": "回复了一条普通成员的消息",
+            "config": {
+              "expr": "evt.sender != nil and evt.reply_message != nil and !evt.reply_message.is_automatic_forward and evt.reply_sender != nil and !evt.reply_sender.is_admin"
+            }
+          },
+          {
+            "id": "cd",
+            "kind": "kv_write",
+            "ref": "kvdb1",
+            "pos": [
+              600,
+              0
+            ],
+            "name": "举报冷却 5 秒",
+            "description": "每个举报人 5 秒内只算一次",
+            "config": {
+              "op": "set",
+              "key": "spam:report_cd:{{ evt.sender.id }}",
+              "value": "1",
+              "if": "absent",
+              "expiry": "seconds",
+              "expires_in": "5",
+              "max_wait": 5
+            }
+          },
+          {
+            "id": "c2",
+            "kind": "condition",
+            "ref": "c2",
+            "pos": [
+              900,
+              0
+            ],
+            "name": "不在冷却中",
+            "config": {
+              "expr": "kvdb1.ok"
+            }
+          },
+          {
+            "id": "d1",
+            "kind": "decision",
+            "ref": "d1",
+            "pos": [
+              1200,
+              0
+            ],
+            "name": "LLM 判断被举报的消息",
+            "description": "用 LLM 不用 JEV：被举报说明 JEV 可能漏了。选一个 LLM 协议的LLM上游",
+            "config": {
+              "protocol": "openai-compatible",
+              "blocks": [
+                "sender",
+                "message"
+              ],
+              "questions": [
+                {
+                  "name": "f2",
+                  "type": "yes_no",
+                  "instructions": "只看 `message`（正文、按钮、转发来源，以及其中 `profile` 给出的被 @ 账号的资料），不看 `sender`；`reply` 只用来理解上下文：这条消息是不是在宣传（说自己卖什么、提供什么、招人、求购，或者把人引向资料、频道、私聊）？",
+                  "yes": "是：消息在说自己卖什么、提供什么、招什么人、收什么货（求购、刷邀请码、报彩票号码、只带广告按钮都算），或者在把读者引向简介、主页、频道、群或私聊。",
+                  "no": "不是：正常聊天、讨论、提问、接话、吐槽广告、转述新闻、玩笑、打招呼、贴纸、发给机器人的指令；聊天里提到买卖但不是自己在推也不是。发送者是广告号、但这条只是一句闲话，也答不是。"
+                },
+                {
+                  "name": "f1",
+                  "type": "yes_no",
+                  "instructions": "只看 `sender`（`name`、`bio`、`avatar_desc`、`personal_channel`、`emoji_status_pack`、`links`），不看 `message`；`reply.sender` 是被回复的人，也不看：发送者的资料是不是在给一门生意打广告？只有图利的推广才算。",
+                  "yes": "是：名字、简介、头像、个人频道或表情状态包在给一门图利的生意打广告：罗列业务、报价、招人、叫人联系客服或进群、挂返利链接或邀请链接。合不合法都算，哪怕这条消息本身看起来无害。",
+                  "no": "不是：资料是空的，或只有不图利的个人入口（个人博客、自己发日常或资源的频道、GitHub、联系自己用的 bot）、一句签名、一个不带推销话的链接；用了别人做的表情状态包、普通的照片或动漫头像也不算。"
+                },
+                {
+                  "name": "f3",
+                  "type": "yes_no",
+                  "instructions": "`sender` 和 `message` 合起来看，`reply` 只用来理解上下文：它推的是不是黑灰产（违法、灰色，或在为犯罪提供服务的生意）？没有在推任何东西答否。",
+                  "yes": "是：资料或消息在推的生意违法、属于黑灰产，或在为犯罪提供服务，如赌博彩票、真人色情服务、毒品、洗钱跑分和收 U、假证和代开发票、买卖账号电话卡和个人信息、诈骗和海外高薪招聘、刷量群发引流、走私货、币圈带单；看得出在招揽、却说不出是什么正经生意的也算。资料是这类号、消息只是闲聊，也答是。",
+                  "no": "不是：没有在宣传任何东西；或者宣传的是合法生意，如机场和 VPN、服务器、API 中转、AI 应用、礼品卡和会员代充、个人转让、实物小店、普通游戏和正常招聘。二次元或虚构的成人向内容、只发一个邀请码，也不算黑灰产。"
+                },
+                {
+                  "name": "f4",
+                  "type": "yes_no",
+                  "instructions": "`sender` 和 `message` 合起来看，`reply` 只用来理解上下文：它推的东西是不是成人向、色情的内容或服务？真人的、二次元的、AI 生成或虚构的都算。没有在推任何东西答否。",
+                  "yes": "是：资料或消息在推成人向、色情的内容或服务，真人的、二次元的、AI 生成的、虚构的都算：约和上门、裸聊、成人资源，涩图和黄油频道，AI 色情小说，成人向 AI 角色扮演和陪聊。",
+                  "no": "不是：没有在宣传任何东西；或者宣传的东西和色情无关（赌博、跑分、号商、机场、普通 AI 工具、普通游戏）。只是带点颜色的玩笑或性感的头像、没有在推成人向的东西，也答不是。"
+                }
+              ]
+            },
+            "inputs": {
+              "material": {
+                "ref": "evt.reply_message"
+              }
+            }
+          },
+          {
+            "id": "c3",
+            "kind": "condition",
+            "ref": "c3",
+            "pos": [
+              1500,
+              0
+            ],
+            "name": "按群规该删",
+            "config": {
+              "expr": "d1.f3.answer == \"yes\" or (input.block_all_ads and (d1.f1.answer == \"yes\" or d1.f2.answer == \"yes\")) or (input.block_adult and d1.f4.answer == \"yes\")"
+            }
+          },
+          {
+            "id": "lab",
+            "kind": "add_labels",
+            "ref": "l1",
+            "pos": [
+              1800,
+              0
+            ],
+            "name": "标记漏判和举报",
+            "config": {
+              "labels": [
+                "spam",
+                "spam_missed",
+                "manual_report"
+              ]
+            }
+          },
+          {
+            "id": "del",
+            "kind": "delete_message",
+            "ref": "a1",
+            "pos": [
+              2100,
+              0
+            ],
+            "name": "删除被举报的消息",
+            "config": {},
+            "inputs": {
+              "message": {
+                "ref": "evt.reply_message"
+              }
+            }
+          },
+          {
+            "id": "rec",
+            "kind": "record_sink",
+            "ref": "r1",
+            "pos": [
+              2400,
+              0
+            ],
+            "name": "记录",
+            "config": {
+              "image_storage": "stored"
+            },
+            "inputs": {
+              "subject": {
+                "ref": "evt.reply_message"
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "start",
+            "port": "out",
+            "to": "c1"
+          },
+          {
+            "from": "c1",
+            "port": "yes",
+            "to": "cd"
+          },
+          {
+            "from": "cd",
+            "port": "out",
+            "to": "c2"
+          },
+          {
+            "from": "c2",
+            "port": "yes",
+            "to": "d1"
+          },
+          {
+            "from": "d1",
+            "port": "out",
+            "to": "c3"
+          },
+          {
+            "from": "c3",
+            "port": "yes",
+            "to": "lab"
+          },
+          {
+            "from": "lab",
+            "port": "out",
+            "to": "del"
+          },
+          {
+            "from": "del",
+            "port": "out",
+            "to": "rec"
+          }
+        ]
+      }
+    },
+    {
+      "key": "markspam",
+      "name": "标记广告",
+      "description": "管理员回复一条消息发 /spam：打 spam、manual_spam 标签，删除被回复的消息并记录",
+      "graph": {
+        "schema": 4,
+        "nodes": [
+          {
+            "id": "start",
+            "kind": "start",
+            "ref": "",
+            "pos": [
+              0,
+              0
+            ],
+            "name": "开始",
+            "config": {
+              "event": "message",
+              "inputs": [],
+              "enrich": {
+                "references": false,
+                "public_pages": false,
+                "images": false,
+                "personal_channel": false
+              }
+            }
+          },
+          {
+            "id": "q1",
+            "kind": "quick_condition",
+            "ref": "q1",
+            "pos": [
+              300,
+              0
+            ],
+            "name": "是管理员",
+            "description": "走「已排除」的才是管理员，匿名管理员也算",
+            "config": {
+              "not_admin": true,
+              "not_bot": false,
+              "not_auto_forward": false,
+              "not_edited": false
+            }
+          },
+          {
+            "id": "c1",
+            "kind": "condition",
+            "ref": "c1",
+            "pos": [
+              600,
+              0
+            ],
+            "name": "回复了一条消息",
+            "config": {
+              "expr": "evt.reply_message != nil"
+            }
+          },
+          {
+            "id": "lab",
+            "kind": "add_labels",
+            "ref": "l1",
+            "pos": [
+              900,
+              0
+            ],
+            "name": "标记 spam 和人工标记",
+            "config": {
+              "labels": [
+                "spam",
+                "manual_spam"
+              ]
+            }
+          },
+          {
+            "id": "del",
+            "kind": "delete_message",
+            "ref": "a1",
+            "pos": [
+              1200,
+              0
+            ],
+            "name": "删除被回复的消息",
+            "config": {},
+            "inputs": {
+              "message": {
+                "ref": "evt.reply_message"
+              }
+            }
+          },
+          {
+            "id": "rec",
+            "kind": "record_sink",
+            "ref": "r1",
+            "pos": [
+              1500,
+              0
+            ],
+            "name": "记录",
+            "description": "没有决策节点，存不了图片",
+            "config": {
+              "image_storage": "metadata"
+            },
+            "inputs": {
+              "subject": {
+                "ref": "evt.reply_message"
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "start",
+            "port": "out",
+            "to": "q1"
+          },
+          {
+            "from": "q1",
+            "port": "no",
+            "to": "c1"
+          },
+          {
+            "from": "c1",
+            "port": "yes",
+            "to": "lab"
+          },
+          {
+            "from": "lab",
+            "port": "out",
+            "to": "del"
+          },
+          {
+            "from": "del",
+            "port": "out",
+            "to": "rec"
+          }
+        ]
+      }
+    },
+    {
+      "key": "whitelist",
+      "name": "广告白名单",
+      "description": "管理员回复某人或 @ 某人发 /spam_whitelist：此人以后不经过 spam 检测",
+      "graph": {
+        "schema": 4,
+        "nodes": [
+          {
+            "id": "start",
+            "kind": "start",
+            "ref": "",
+            "pos": [
+              0,
+              0
+            ],
+            "name": "开始",
+            "config": {
+              "event": "message",
+              "inputs": [],
+              "enrich": {
+                "references": false,
+                "public_pages": false,
+                "images": false,
+                "personal_channel": false
+              }
+            }
+          },
+          {
+            "id": "q1",
+            "kind": "quick_condition",
+            "ref": "q1",
+            "pos": [
+              300,
+              0
+            ],
+            "name": "是管理员",
+            "description": "走「已排除」的才是管理员，匿名管理员也算",
+            "config": {
+              "not_admin": true,
+              "not_bot": false,
+              "not_auto_forward": false,
+              "not_edited": false
+            }
+          },
+          {
+            "id": "sw",
+            "kind": "switch",
+            "ref": "sw1",
+            "pos": [
+              600,
+              0
+            ],
+            "name": "白名单对象",
+            "config": {
+              "branches": [
+                {
+                  "id": "mention",
+                  "name": "@ 了一个人",
+                  "expr": "len(evt.message.mentions) > 0"
+                },
+                {
+                  "id": "reply",
+                  "name": "回复了一个人",
+                  "expr": "evt.reply_sender != nil"
+                }
+              ]
+            }
+          },
+          {
+            "id": "add_name",
+            "kind": "kv_write",
+            "ref": "kvdb1",
+            "pos": [
+              900,
+              -100
+            ],
+            "name": "用户名加入白名单",
+            "description": "存的是 @用户名；对方改了用户名就失效，能回复就用回复",
+            "config": {
+              "op": "set_add",
+              "key": "spam:whitelist",
+              "member": "{{ lower(evt.message.mentions[0]) }}",
+              "max_wait": 5
+            }
+          },
+          {
+            "id": "add_id",
+            "kind": "kv_write",
+            "ref": "kvdb2",
+            "pos": [
+              900,
+              100
+            ],
+            "name": "ID 加入白名单",
+            "config": {
+              "op": "set_add",
+              "key": "spam:whitelist",
+              "member": "{{ evt.reply_sender.id }}",
+              "max_wait": 5
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "start",
+            "port": "out",
+            "to": "q1"
+          },
+          {
+            "from": "q1",
+            "port": "no",
+            "to": "sw"
+          },
+          {
+            "from": "sw",
+            "port": "mention",
+            "to": "add_name"
+          },
+          {
+            "from": "sw",
+            "port": "reply",
+            "to": "add_id"
+          }
+        ]
+      }
+    }
+  ]
+}

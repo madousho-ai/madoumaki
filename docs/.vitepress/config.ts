@@ -20,6 +20,7 @@ const sidebar: DefaultTheme.SidebarItem[] = [
       { text: '快速上手', link: '/guide/getting-started' },
       { text: '功能一览', link: '/guide/tour' },
       { text: '用 Sors-2B 做判断', link: '/guide/sors' },
+      { text: '示例：反广告蓝图', link: '/guide/antispam' },
     ],
   },
   {
