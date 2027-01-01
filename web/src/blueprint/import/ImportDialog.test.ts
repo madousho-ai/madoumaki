@@ -27,7 +27,8 @@ const Show = defineComponent({
 
 const t = (key: string, named: Record<string, unknown> = {}) => i18n.global.t(key, named)
 
-const GATE = ['name', 'n', 'room', 'limit', 'folders', 'folderLimit', 'nodes']
+const GATE = ['name', 'nodes']
+const CROWD = ['n', 'room', 'limit', 'folders', 'folderLimit']
 placeholders({
   'blueprintImport.title': [],
   'blueprintImport.desc': [],
@@ -35,7 +36,18 @@ placeholders({
   'blueprintImport.pickHint': [],
   'blueprintImport.readFailed': [],
   'blueprintImport.fragment': [],
-  ...Object.fromEntries(['too_large', 'not_json', 'bad_format', 'old_format', 'file_newer', 'schema_newer', 'too_many_blueprints', 'folders_full', 'too_many_nodes'].map((c) => [`blueprintImport.gate.${c}`, GATE])),
+  ...Object.fromEntries(['too_large', 'not_json', 'bad_format', 'old_format', 'file_newer', 'schema_newer', 'too_many_nodes'].map((c) => [`blueprintImport.gate.${c}`, GATE])),
+  ...Object.fromEntries(['too_many_blueprints', 'folders_full', 'picked'].map((c) => [`blueprintImport.crowd.${c}`, CROWD])),
+  'blueprintImport.modeTitle': [],
+  'blueprintImport.modeWhole': [],
+  'blueprintImport.modeWholeHint': [],
+  'blueprintImport.modePick': [],
+  'blueprintImport.modePickHint': [],
+  'blueprintImport.pickTitle': [],
+  'blueprintImport.pickFragment': ['n'],
+  'blueprintImport.pulledBy': ['name'],
+  'blueprintImport.pulledByFragment': [],
+  'blueprintImport.pickNothing': [],
   ...Object.fromEntries(['confirm_needed', 'again_needed', 'folder_gone', 'folders_full', 'base_gone'].map((c) => [`blueprintImport.error.${c}`, ['limit']])),
   ...Object.fromEntries(['subs', 'fragment', 'group'].map((k) => [`blueprintImport.kind.${k}`, ['n', 'nodes', 'folders']])),
   ...Object.fromEntries(['subs', 'fragment', 'group'].map((k) => [`blueprintImport.kindName.${k}`, []])),
@@ -147,6 +159,21 @@ const GROUP: Bundle = {
   blueprints: [{ key: 'kb00001a', name: '广告检测', description: '', folder: 'fx01', graph: G_PLAIN }],
 }
 
+// 入口调用「被调用」
+const CALLS: Bundle = {
+  format: 'madoumaki.blueprints',
+  version: 2,
+  id: ID,
+  kind: 'subs',
+  blueprints: [
+    { key: 'kb00001a', name: '入口', description: '', graph: g([START, { id: 'c1', kind: 'call_blueprint', ref: 'call1', pos: [240, 0], config: { blueprint: 'kb00002b' } }]) },
+    { key: 'kb00002b', name: '被调用', description: '', graph: G_PLAIN },
+  ],
+}
+
+const many = (n: number) => Array.from({ length: n }, (_, i) => ({ key: `k${String(i)}`, name: `sub-k${String(i)}`, description: '', graph: G_PLAIN }))
+const manyFolders = (n: number) => Array.from({ length: n }, (_, i) => ({ key: `f${String(i)}`, name: `f${String(i)}` }))
+
 function list(over: Partial<BlueprintList> = {}): BlueprintList {
   return { blueprint_count: 2, blueprint_limit: 20, blueprint_limit_custom: false, blueprints: [], bypasses: [], folder_limit: 20, folders: [{ key: 'f1', name: '反垃圾' }], main_disabled: false, ...over }
 }
@@ -209,6 +236,21 @@ const has = (w: Wrapper, id: string) => w.find(`[data-testid="${id}"]`).exists()
 const submitButton = (w: Wrapper) => w.get('[data-testid="import-submit"]')
 const canSubmit = (w: Wrapper) => submitButton(w).attributes('disabled') === undefined
 const subKeys = (ws: ReturnType<typeof useWorkspaceStore>) => Object.keys(ws.blueprints).sort()
+// 勾选框：[testid, 勾着, 锁着]
+const checklist = (w: Wrapper) =>
+  w
+    .get('[data-testid="import-pick"]')
+    .findAll('input')
+    .map((i) => [i.attributes('data-testid'), (i.element as HTMLInputElement).checked, (i.element as HTMLInputElement).disabled])
+const tick = (w: Wrapper, key: string, on: boolean) => w.get(`[data-testid="import-pick-${key}"]`).setValue(on)
+// [testid, 锁着]
+const locks = (w: Wrapper) =>
+  w
+    .get('[data-testid="import-pick"]')
+    .findAll('input')
+    .map((i) => [i.attributes('data-testid'), (i.element as HTMLInputElement).disabled])
+const pulledTexts = (w: Wrapper) => w.findAll('[data-testid^="import-pulled-"]').map((s) => [s.attributes('data-testid'), s.text()])
+const emittedResult = (w: Wrapper) => w.emitted('imported')?.[0]?.[0] as { keys: Record<string, string>; placing: boolean } | undefined
 
 async function submit(w: Wrapper) {
   await submitButton(w).trigger('click')
@@ -234,11 +276,10 @@ describe('refusing a file', () => {
     workspace()
   })
 
-  // 解析失败时还没有 bundle：名字落到主蓝图，张数 0；空位 = 上限 20 − 现有 2 张
-  const params = (over: Record<string, unknown> = {}) => ({ name: t('blueprintEditor.mainName'), n: 0, room: 18, limit: 20, folders: 0, folderLimit: 20, nodes: 5, ...over })
+  // 解析失败时还没有 bundle：名字落到主蓝图
+  const params = (over: Record<string, unknown> = {}) => ({ name: t('blueprintEditor.mainName'), nodes: 5, ...over })
   const sub = (key: string, graph: Graph = G_PLAIN, name = `sub-${key}`) => ({ key, name, description: '', graph })
   const subs = (n: number) => Array.from({ length: n }, (_, i) => sub(`k${String(i)}`))
-  const folders = (n: number) => Array.from({ length: n }, (_, i) => ({ key: `f${String(i)}`, name: `f${String(i)}` }))
 
   const rows: { name: string; content: string | Bundle; code: string; params: Record<string, unknown> }[] = [
     { name: 'a file over 10 MB', content: 'x'.repeat(10 * 1024 * 1024 + 1), code: 'too_large', params: params() },
@@ -247,14 +288,11 @@ describe('refusing a file', () => {
     { name: 'a broken sub blueprint, by its position', content: { ...PLAIN, blueprints: [sub('k1'), { ...sub('k2'), name: '' }] }, code: 'bad_format', params: params({ name: '2' }) },
     { name: 'a version 1 file', content: JSON.stringify({ format: 'madoumaki.blueprints', version: 1, blueprints: [] }), code: 'old_format', params: params() },
     { name: 'a bundle version newer than 2', content: { ...PLAIN, version: 3 }, code: 'file_newer', params: params() },
-    { name: 'a sub blueprint of a newer graph format, by name', content: { ...PLAIN, blueprints: [sub('k1'), sub('k2', g([START], [], SCHEMA + 1), '新格式')] }, code: 'schema_newer', params: params({ name: '新格式', n: 2 }) },
-    { name: 'a fragment of a newer graph format', content: { ...FRAGMENT, fragment: { event: 'message', graph: g([], [], SCHEMA + 1) } }, code: 'schema_newer', params: params({ name: t('blueprintImport.fragment'), n: 1 }) },
-    { name: 'a group main blueprint of a newer graph format', content: { ...GROUP, main: { ...GROUP.main!, graph: g([], [], SCHEMA + 1) } }, code: 'schema_newer', params: params({ n: 1, room: 20, folders: 1 }) },
-    { name: 'more sub blueprints than there is room for', content: { ...PLAIN, blueprints: subs(19) }, code: 'too_many_blueprints', params: params({ n: 19 }) },
-    { name: 'a group bundle over the limit', content: { ...GROUP, blueprints: subs(21) }, code: 'too_many_blueprints', params: params({ n: 21, room: 20, folders: 1 }) },
-    { name: 'a group bundle with too many folders', content: { ...GROUP, folders: folders(21) }, code: 'folders_full', params: params({ n: 1, room: 20, folders: 21 }) },
-    { name: 'a sub blueprint with too many nodes, by name', content: { ...PLAIN, blueprints: [sub('k1', g([START, ...stops(5)]), '太大')] }, code: 'too_many_nodes', params: params({ name: '太大', n: 1 }) },
-    { name: 'a fragment with too many nodes', content: { ...FRAGMENT, fragment: { event: 'message', graph: g(stops(6)) } }, code: 'too_many_nodes', params: params({ name: t('blueprintImport.fragment'), n: 1 }) },
+    { name: 'a sub blueprint of a newer graph format, by name', content: { ...PLAIN, blueprints: [sub('k1'), sub('k2', g([START], [], SCHEMA + 1), '新格式')] }, code: 'schema_newer', params: params({ name: '新格式' }) },
+    { name: 'a fragment of a newer graph format', content: { ...FRAGMENT, fragment: { event: 'message', graph: g([], [], SCHEMA + 1) } }, code: 'schema_newer', params: params({ name: t('blueprintImport.fragment') }) },
+    { name: 'a group main blueprint of a newer graph format', content: { ...GROUP, main: { ...GROUP.main!, graph: g([], [], SCHEMA + 1) } }, code: 'schema_newer', params: params() },
+    { name: 'a sub blueprint with too many nodes, by name', content: { ...PLAIN, blueprints: [sub('k1', g([START, ...stops(5)]), '太大')] }, code: 'too_many_nodes', params: params({ name: '太大' }) },
+    { name: 'a fragment with too many nodes', content: { ...FRAGMENT, fragment: { event: 'message', graph: g(stops(6)) } }, code: 'too_many_nodes', params: params({ name: t('blueprintImport.fragment') }) },
   ]
 
   it.each(rows)('refuses $name with its code text, asking no preview', async ({ content, code, params: p }) => {
@@ -266,7 +304,7 @@ describe('refusing a file', () => {
 
   it('lets an exact fit through to the options', async () => {
     const w = await opened({ ...PLAIN, blueprints: subs(18) })
-    expect([has(w, 'import-refusal'), has(w, 'import-summary'), canSubmit(w)]).toEqual([false, true, true])
+    expect([has(w, 'import-refusal'), has(w, 'import-summary'), has(w, 'import-crowd'), canSubmit(w)]).toEqual([false, true, false, true])
   })
 
   it('says so when the file cannot be read', async () => {
@@ -278,7 +316,7 @@ describe('refusing a file', () => {
   it('takes another file after a refusal', async () => {
     const w = await opened('{')
     await choose(w, PLAIN)
-    expect([has(w, 'import-refusal'), w.get('[data-testid="import-sub-kb00003c"]').text()]).toEqual([false, '新的'])
+    expect([has(w, 'import-refusal'), w.get('[data-testid="import-pick"]').findAll('label').map((l) => l.text())]).toEqual([false, ['新的']])
   })
 })
 
@@ -330,14 +368,22 @@ describe('the import preview', () => {
 })
 
 describe('the summary', () => {
-  it('names the sub blueprints in the bundle', async () => {
+  it('lists the sub blueprints of a bundle of sub blueprints to pick from, every one picked', async () => {
     workspace()
     const w = await opened(SUBS)
-    expect(w.findAll('[data-testid^="import-sub-"]').map((li) => [li.attributes('data-testid'), li.text()])).toEqual([
-      ['import-sub-kb00001a', '广告检测'],
-      ['import-sub-kb00002b', 'Welcome'],
+    expect(checklist(w)).toEqual([
+      ['import-pick-kb00001a', true, false],
+      ['import-pick-kb00002b', true, false],
     ])
+    expect(w.get('[data-testid="import-pick"]').findAll('label').map((l) => l.text())).toEqual(['广告检测', 'Welcome'])
+    expect([has(w, 'import-mode'), w.findAll('[data-testid^="import-sub-"]').length]).toEqual([false, 0])
     expect(w.get('[data-testid="import-summary"] > span:nth-of-type(2)').text()).toBe(t('blueprintImport.kind.subs', { n: 2, nodes: 0, folders: 0 }))
+  })
+
+  it('names the sub blueprints a whole-group replace brings', async () => {
+    workspace()
+    const w = await opened(GROUP)
+    expect(w.findAll('[data-testid^="import-sub-"]').map((li) => [li.attributes('data-testid'), li.text()])).toEqual([['import-sub-kb00001a', '广告检测']])
   })
 })
 
@@ -590,5 +636,246 @@ describe('committing what was imported', () => {
       { id: ID, key: 'kb00002b' },
     ])
     expect(ws.view[keys.kb00001a].bundle).toEqual({ id: ID, key: 'kb00001a' })
+  })
+})
+
+describe('how a group bundle is imported', () => {
+  const modeHint = (w: Wrapper, i: number) => w.get('[data-testid="import-mode"]').findAll('label')[i].get('.muted').text()
+  const radio = (w: Wrapper, id: string) => w.get(`[data-testid="${id}"]`).element as HTMLInputElement
+
+  it('replaces the whole group by default, with nothing to pick', async () => {
+    workspace()
+    const w = await opened(GROUP)
+    expect([radio(w, 'import-mode-whole').checked, radio(w, 'import-mode-whole').disabled, radio(w, 'import-mode-pick').checked]).toEqual([true, false, false])
+    expect([modeHint(w, 0), modeHint(w, 1)]).toEqual([t('blueprintImport.modeWholeHint'), t('blueprintImport.modePickHint')])
+    expect([has(w, 'import-pick'), has(w, 'import-group-warning'), has(w, 'import-crowd')]).toEqual([false, true, false])
+  })
+
+  it('imports only the picked sub blueprints in one click once switched, leaving the main blueprint and folders alone', async () => {
+    const ws = workspace()
+    const w = await opened(GROUP)
+    await w.get('[data-testid="import-mode-pick"]').setValue(true)
+    expect([has(w, 'import-group-warning'), w.findAll('[data-testid^="import-sub-"]').length, has(w, 'import-folder')]).toEqual([false, 0, true])
+    expect(checklist(w)).toEqual([['import-pick-kb00001a', true, false]])
+    expect(submitButton(w).text()).toBe(t('blueprintImport.submit'))
+    await w.get('[data-testid="import-folder-existing"]').setValue(true)
+    await submit(w)
+    expect([ws.view.main.name, ws.folders, ws.deleted, ws.view.k3f9a2, ws.view.k77xq1]).toEqual(['主蓝图', { f1: '反垃圾' }, [], COMMITTED.k3f9a2, COMMITTED.k77xq1])
+    const key = emittedResult(w)?.keys.kb00001a ?? ''
+    expect([subKeys(ws), ws.view[key].name, ws.view[key].folder, ws.view[key].bundle]).toEqual([[key], '广告检测(2)', 'f1', { id: GROUP.id, key: 'kb00001a' }])
+    expect([w.props('show'), w.emitted('imported')?.length]).toEqual([false, 1])
+  })
+
+  it('drops a half-confirmed replace when switched to picking and back', async () => {
+    const ws = workspace()
+    const w = await opened(GROUP)
+    await submit(w)
+    expect(submitButton(w).text()).toBe(t('blueprintImport.confirmReplace'))
+    await w.get('[data-testid="import-mode-pick"]').setValue(true)
+    await w.get('[data-testid="import-mode-whole"]').setValue(true)
+    expect(submitButton(w).text()).toBe(t('blueprintImport.replaceAll'))
+    await submit(w)
+    expect([ws.deleted, ws.view.main.name]).toEqual([[], '主蓝图'])
+  })
+
+  it('asks about an earlier import only once picking, as a whole-group replace takes everything anyway', async () => {
+    workspace()
+    api.previewBlueprintImport.mockResolvedValue(ok(preview({ imported: [{ bundle_key: 'kb00001a', id: 2, key: 'k3f9a2', name: '广告检测' }] })))
+    const w = await opened(GROUP)
+    expect(has(w, 'import-again')).toBe(false)
+    await w.get('[data-testid="import-mode-pick"]').setValue(true)
+    expect([has(w, 'import-again'), canSubmit(w)]).toEqual([true, false])
+  })
+
+  it('offers only picking when the group cannot hold every sub blueprint of the file, saying why', async () => {
+    workspace()
+    const w = await opened({ ...GROUP, blueprints: many(21) })
+    expect([has(w, 'import-refusal'), radio(w, 'import-mode-whole').disabled, radio(w, 'import-mode-pick').checked, has(w, 'import-pick')]).toEqual([false, true, true, true])
+    expect(modeHint(w, 0)).toBe(t('blueprintImport.crowd.too_many_blueprints', { n: 21, room: 18, limit: 20, folders: 1, folderLimit: 20 }))
+  })
+
+  it('offers only picking when the group cannot hold every folder of the file', async () => {
+    workspace()
+    const w = await opened({ ...GROUP, folders: manyFolders(21) })
+    expect([radio(w, 'import-mode-whole').disabled, radio(w, 'import-mode-pick').checked, canSubmit(w)]).toEqual([true, true, true])
+    expect(modeHint(w, 0)).toBe(t('blueprintImport.crowd.folders_full', { n: 1, room: 18, limit: 20, folders: 21, folderLimit: 20 }))
+  })
+
+  it('keeps a whole group that fits exactly replaceable', async () => {
+    workspace()
+    const w = await opened({ ...GROUP, blueprints: many(20), folders: manyFolders(20) })
+    expect([radio(w, 'import-mode-whole').disabled, radio(w, 'import-mode-whole').checked]).toEqual([false, true])
+  })
+
+  it('keeps counting every sub blueprint of the file in why the whole group does not fit, whatever is picked', async () => {
+    workspace()
+    const w = await opened({ ...GROUP, blueprints: many(21) })
+    await tick(w, 'k0', false)
+    expect(modeHint(w, 0)).toBe(t('blueprintImport.crowd.too_many_blueprints', { n: 21, room: 18, limit: 20, folders: 1, folderLimit: 20 }))
+  })
+})
+
+describe('picking what to import', () => {
+  it('imports only the checked sub blueprints', async () => {
+    const ws = workspace()
+    const w = await opened(SUBS)
+    await tick(w, 'kb00002b', false)
+    expect(checklist(w)).toEqual([
+      ['import-pick-kb00001a', true, false],
+      ['import-pick-kb00002b', false, false],
+    ])
+    await submit(w)
+    await w.get('[data-testid="import-cancel"]').trigger('click')
+    const keys = emittedResult(w)?.keys ?? {}
+    expect([Object.keys(keys), subKeys(ws), ws.view[keys.kb00001a].name]).toEqual([['kb00001a'], [keys.kb00001a], '广告检测(2)'])
+  })
+
+  it('locks a sub blueprint a checked one calls, saying which one calls it, and imports the two wired together', async () => {
+    const ws = workspace()
+    const w = await opened(CALLS)
+    expect(pulledTexts(w)).toEqual([])
+    await tick(w, 'kb00002b', false)
+    expect(locks(w)).toEqual([
+      ['import-pick-kb00001a', false],
+      ['import-pick-kb00002b', true],
+    ])
+    expect(pulledTexts(w)).toEqual([['import-pulled-kb00002b', t('blueprintImport.pulledBy', { name: '入口' })]])
+    await submit(w)
+    const keys = emittedResult(w)?.keys ?? {}
+    expect(Object.keys(keys).sort()).toEqual(['kb00001a', 'kb00002b'])
+    expect((ws.view[keys.kb00001a].graph.nodes ?? []).find((n) => n.id === 'c1')?.config).toEqual({ blueprint: keys.kb00002b })
+  })
+
+  it('shows a locked sub blueprint checked, even right after the user unchecked it', async () => {
+    workspace()
+    const w = await opened(CALLS)
+    await tick(w, 'kb00002b', false)
+    expect(checklist(w)).toEqual([
+      ['import-pick-kb00001a', true, false],
+      ['import-pick-kb00002b', true, true],
+    ])
+  })
+
+  it('lets the called one go once its caller is unchecked', async () => {
+    workspace()
+    const w = await opened(CALLS)
+    await tick(w, 'kb00002b', false)
+    await tick(w, 'kb00001a', false)
+    expect(checklist(w)).toEqual([
+      ['import-pick-kb00001a', false, false],
+      ['import-pick-kb00002b', false, false],
+    ])
+    expect(pulledTexts(w)).toEqual([])
+  })
+
+  it('offers the fragment as an item, locking what it calls while it is checked', async () => {
+    workspace()
+    const w = await opened(FRAGMENT)
+    expect(w.get('[data-testid="import-pick"]').findAll('label')[0].text()).toBe(t('blueprintImport.pickFragment', { n: 2 }))
+    await tick(w, 'kb00003c', false)
+    expect(locks(w)).toEqual([
+      ['import-pick-fragment', false],
+      ['import-pick-kb00003c', true],
+    ])
+    expect(pulledTexts(w)).toEqual([['import-pulled-kb00003c', t('blueprintImport.pulledByFragment')]])
+    await tick(w, 'fragment', false)
+    expect(checklist(w)).toEqual([
+      ['import-pick-fragment', false, false],
+      ['import-pick-kb00003c', false, false],
+    ])
+  })
+
+  it('leaves the fragment out when unchecked: no hint and nothing to place', async () => {
+    workspace()
+    const w = await opened(FRAGMENT)
+    await tick(w, 'fragment', false)
+    expect(has(w, 'import-fragment-hint')).toBe(false)
+    await submit(w)
+    expect(emittedResult(w)).toEqual({ keys: { kb00003c: emittedResult(w)?.keys.kb00003c }, folder: null, replaced: [], needsUpstream: [], placing: false })
+    expect(activeImport(12)).toBeNull()
+  })
+
+  it('cannot import with nothing checked', async () => {
+    const ws = workspace()
+    const w = await opened(SUBS)
+    expect(has(w, 'import-pick-nothing')).toBe(false)
+    await tick(w, 'kb00001a', false)
+    await tick(w, 'kb00002b', false)
+    expect([w.get('[data-testid="import-pick-nothing"]').text(), canSubmit(w)]).toEqual([t('blueprintImport.pickNothing'), false])
+    await submit(w)
+    expect([subKeys(ws), w.emitted('imported')]).toEqual([[], undefined])
+    await tick(w, 'kb00002b', true)
+    expect([has(w, 'import-pick-nothing'), canSubmit(w)]).toEqual([false, true])
+  })
+
+  it('counts the fragment alone as something to import', async () => {
+    workspace()
+    const w = await opened({ ...FRAGMENT, blueprints: [], fragment: { event: 'message', graph: g([{ id: 'n1', kind: 'condition', ref: 'c1', pos: [0, 0], config: { expr: 'true' } }]) } })
+    expect([checklist(w), has(w, 'import-pick-nothing'), canSubmit(w)]).toEqual([[['import-pick-fragment', true, false]], false, true])
+    await tick(w, 'fragment', false)
+    expect([has(w, 'import-pick-nothing'), canSubmit(w)]).toEqual([true, false])
+  })
+
+  it('lists only the KV keys of what is checked', async () => {
+    workspace()
+    const w = await opened(SUBS)
+    expect(w.get('[data-testid="import-kv"]').findAll('li').length).toBe(2)
+    await tick(w, 'kb00001a', false)
+    expect(has(w, 'import-kv')).toBe(false)
+  })
+
+  it('asks about an earlier import only while that sub blueprint is checked', async () => {
+    workspace()
+    api.previewBlueprintImport.mockResolvedValue(ok(preview({ imported: [{ bundle_key: 'kb00001a', id: 2, key: 'k3f9a2', name: '广告检测' }] })))
+    const w = await opened(SUBS)
+    expect([has(w, 'import-again'), canSubmit(w)]).toEqual([true, false])
+    await tick(w, 'kb00001a', false)
+    expect([has(w, 'import-again'), canSubmit(w)]).toEqual([false, true])
+  })
+
+  it('forgets replace once the one imported before is unchecked, still placing the fragment', async () => {
+    const ws = workspace()
+    api.previewBlueprintImport.mockResolvedValue(ok(preview({ imported: [{ bundle_key: 'kb00005e', id: 3, key: 'k77xq1', name: '关键词回复' }] })))
+    const w = await opened({ ...FRAGMENT, blueprints: [...FRAGMENT.blueprints!, { key: 'kb00005e', name: '另一张', description: '', graph: G_PLAIN }] })
+    await w.get('[data-testid="import-again-replace"]').setValue(true)
+    expect(w.get('[data-testid="import-fragment-hint"]').text()).toBe(t('blueprintImport.fragmentKept'))
+    await tick(w, 'kb00005e', false)
+    expect(w.get('[data-testid="import-fragment-hint"]').text()).toBe(t('blueprintImport.fragmentPlace', { n: 2 }))
+    await submit(w)
+    expect([Object.keys(emittedResult(w)?.keys ?? {}), emittedResult(w)?.placing, activeImport(12)?.bundle]).toEqual([['kb00003c'], true, ID])
+    expect(ws.view.k77xq1).toEqual(COMMITTED.k77xq1)
+  })
+})
+
+describe('room for the new sub blueprints', () => {
+  it('says when the checked ones do not fit, refusing nothing until some are unchecked', async () => {
+    workspace()
+    const w = await opened({ ...PLAIN, blueprints: many(19) })
+    expect([has(w, 'import-refusal'), canSubmit(w)]).toEqual([false, false])
+    expect(w.get('[data-testid="import-crowd"]').text()).toBe(t('blueprintImport.crowd.picked', { n: 19, room: 18, limit: 20, folders: 0, folderLimit: 20 }))
+    await tick(w, 'k0', false)
+    expect([has(w, 'import-crowd'), canSubmit(w)]).toEqual([false, true])
+  })
+
+  it('counts the picked sub blueprints of a group bundle the same way', async () => {
+    workspace()
+    const w = await opened({ ...GROUP, blueprints: many(21) })
+    expect([w.get('[data-testid="import-crowd"]').text(), canSubmit(w)]).toEqual([t('blueprintImport.crowd.picked', { n: 21, room: 18, limit: 20, folders: 1, folderLimit: 20 }), false])
+    await tick(w, 'k0', false)
+    await tick(w, 'k1', false)
+    await tick(w, 'k2', false)
+    expect([has(w, 'import-crowd'), canSubmit(w)]).toEqual([false, true])
+  })
+
+  it('does not count the ones that replace a sub blueprint imported before', async () => {
+    workspace({ blueprint_limit: 3 })
+    api.previewBlueprintImport.mockResolvedValue(ok(preview({ imported: [{ bundle_key: 'kb00001a', id: 2, key: 'k3f9a2', name: '广告检测' }] })))
+    const w = await opened(SUBS)
+    const crowded = t('blueprintImport.crowd.picked', { n: 2, room: 1, limit: 3, folders: 0, folderLimit: 20 })
+    expect(w.get('[data-testid="import-crowd"]').text()).toBe(crowded)
+    await w.get('[data-testid="import-again-replace"]').setValue(true)
+    expect([has(w, 'import-crowd'), canSubmit(w)]).toEqual([false, true])
+    await w.get('[data-testid="import-again-copy"]').setValue(true)
+    expect([w.get('[data-testid="import-crowd"]').text(), canSubmit(w)]).toEqual([crowded, false])
   })
 })

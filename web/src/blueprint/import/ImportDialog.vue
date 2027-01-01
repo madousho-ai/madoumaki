@@ -8,8 +8,8 @@ import { unwrap } from '../../api/result'
 import AppIcon from '../../components/AppIcon.vue'
 import DialogShell from '../../components/DialogShell.vue'
 import { MAIN_KEY, useWorkspaceStore } from '../workspace'
-import { gate, parseBlueprintFile, type BlueprintFile, type GateError } from './file'
-import { importBundle, previewBody, type FolderChoice, type ImportError, type ImportResult } from './session'
+import { crowding, gate, parseBlueprintFile, type BlueprintFile, type GateError } from './file'
+import { importBundle, narrow, previewBody, pulledIn, type FolderChoice, type ImportError, type ImportPick, type ImportResult } from './session'
 import UpstreamPicker from './UpstreamPicker.vue'
 
 // 导入只改工作区：选文件 → 解析和上限 → 导入预览（撞键、以前导入过）→ 选项 → 写进工作区 → 对应LLM上游。
@@ -29,6 +29,10 @@ const refusal = ref<string | null>(null)
 const preview = ref<BlueprintImportPreview | null>(null)
 const previewFailed = ref(false)
 const again = ref<'replace' | 'copy' | null>(null)
+// 整群 bundle：替换整群，或只导入选中的子蓝图；别的 bundle 总是选着导入
+const mode = ref<'whole' | 'pick'>('whole')
+const picked = ref<string[]>([])
+const withFragment = ref(true)
 const folderKind = ref<FolderChoice['kind']>('none')
 const folderKey = ref('')
 const folderName = ref('')
@@ -46,6 +50,9 @@ watch(show, (open) => {
   preview.value = null
   previewFailed.value = false
   again.value = null
+  mode.value = 'whole'
+  picked.value = []
+  withFragment.value = true
   folderKind.value = 'none'
   folderKey.value = Object.keys(ws.folders)[0] ?? ''
   folderName.value = ''
@@ -68,18 +75,15 @@ const subCount = computed(() => Object.keys(ws.view).filter((k) => k !== MAIN_KE
 
 function gateText(e: GateError, f: BlueprintFile | null): string {
   const name = e.index !== undefined ? (f?.blueprints?.[e.index]?.name ?? String(e.index + 1)) : f?.kind === 'fragment' ? t('blueprintImport.fragment') : t('blueprintEditor.mainName')
-  const n = f?.blueprints?.length ?? 0
-  const limit = ws.list?.blueprint_limit ?? 0
-  return t(`blueprintImport.gate.${e.code}`, {
-    name,
-    n,
-    room: Math.max(0, limit - (f?.kind === 'group' ? 0 : subCount.value)),
-    limit,
-    folders: f?.folders?.length ?? 0,
-    folderLimit: ws.list?.folder_limit ?? 0,
-    nodes: ws.options?.limits.nodes ?? 0,
-  })
+  return t(`blueprintImport.gate.${e.code}`, { name, nodes: ws.options?.limits.nodes ?? 0 })
 }
+
+const layout = computed(() => ({
+  blueprint_count: subCount.value,
+  blueprint_limit: ws.list?.blueprint_limit ?? 0,
+  folder_count: Object.keys(ws.folders).length,
+  folder_limit: ws.list?.folder_limit ?? 0,
+}))
 
 async function onFile(e: Event) {
   const input = e.target as HTMLInputElement
@@ -96,18 +100,14 @@ async function onFile(e: Event) {
       refusal.value = gateText(parsed.error, null)
       return
     }
-    const layout = {
-      blueprint_count: subCount.value,
-      blueprint_limit: ws.list?.blueprint_limit ?? 0,
-      folder_count: Object.keys(ws.folders).length,
-      folder_limit: ws.list?.folder_limit ?? 0,
-    }
-    const refused = gate(parsed.file, layout, { nodes: ws.options?.limits.nodes ?? 0, schema: ws.options?.schema_version ?? 0 })
+    const refused = gate(parsed.file, { nodes: ws.options?.limits.nodes ?? 0, schema: ws.options?.schema_version ?? 0 })
     if (refused) {
       refusal.value = gateText(refused, parsed.file)
       return
     }
     file.value = parsed.file
+    picked.value = (parsed.file.blueprints ?? []).map((b) => b.key)
+    mode.value = parsed.file.kind === 'group' && !crowding(parsed.file, null, layout.value) ? 'whole' : 'pick'
     await loadPreview(parsed.file)
     step.value = 'options'
   } catch {
@@ -129,28 +129,59 @@ async function loadPreview(f: BlueprintFile) {
   }
 }
 
-const whole = computed(() => file.value?.kind === 'group')
-const subs = computed(() => file.value?.blueprints ?? [])
+const whole = computed(() => file.value?.kind === 'group' && mode.value === 'whole')
+const all = computed(() => file.value?.blueprints ?? [])
+const pick = computed<ImportPick>(() => ({ keys: picked.value, fragment: withFragment.value }))
+const pulled = computed(() => (file.value && !whole.value ? pulledIn(file.value, pick.value) : new Map<string, string | null>()))
+// 真正要导入的那部分：替换整群是整份文件，否则收窄到选中的和它们调用到的
+const chosen = computed(() => (file.value && !whole.value ? narrow(file.value, pick.value) : file.value))
+const subs = computed(() => chosen.value?.blueprints ?? [])
 const collisions = computed(() => new Set(preview.value?.kv_collisions ?? []))
 const before = computed(() => {
   const keys = new Set(subs.value.map((b) => b.key))
   return (preview.value?.imported ?? []).filter((i) => keys.has(i.bundle_key) && i.key in ws.view)
 })
 const askAgain = computed(() => !whole.value && before.value.length > 0)
-const showFolder = computed(() => !whole.value && subs.value.length > 0 && !(again.value === 'replace' && before.value.length >= subs.value.length))
+const replacing = computed(() => askAgain.value && again.value === 'replace')
+const showFolder = computed(() => !whole.value && subs.value.length > 0 && !(replacing.value && before.value.length >= subs.value.length))
 const folderFull = computed(() => Object.keys(ws.folders).length >= (ws.list?.folder_limit ?? 0))
 const kvKeys = computed(() => {
-  const body = file.value ? previewBody(file.value) : null
+  const body = chosen.value ? previewBody(chosen.value) : null
   return body ? [...(body.kv_keys ?? []), ...(body.kv_templates ?? [])] : []
 })
 const fragmentCount = computed(() => file.value?.fragment?.graph.nodes?.length ?? 0)
+const nothing = computed(() => !whole.value && !subs.value.length && chosen.value?.kind !== 'fragment')
+const adding = computed(() => (whole.value ? null : subs.value.length - (replacing.value ? before.value.length : 0)))
+const crowd = computed(() => (file.value ? crowding(file.value, adding.value, layout.value) : null))
+const wholeCrowd = computed(() => (file.value?.kind === 'group' ? crowding(file.value, null, layout.value) : null))
+const limitParams = computed(() => {
+  const limit = ws.list?.blueprint_limit ?? 0
+  return { n: adding.value ?? all.value.length, room: Math.max(0, limit - subCount.value), limit, folders: file.value?.folders?.length ?? 0, folderLimit: ws.list?.folder_limit ?? 0 }
+})
+const crowdText = computed(() => (crowd.value ? t(whole.value ? `blueprintImport.crowd.${crowd.value}` : 'blueprintImport.crowd.picked', limitParams.value) : null))
+
+function toggle(key: string, el: HTMLInputElement) {
+  picked.value = el.checked ? [...new Set([...picked.value, key])] : picked.value.filter((k) => k !== key)
+  // 取消勾选后它若被别的选中项调用，:checked 前后都是 true，Vue 不会去改 DOM，得自己勾回去
+  el.checked = pulled.value.has(key) || picked.value.includes(key)
+}
+
+function pulledText(key: string): string | null {
+  if (!pulled.value.has(key)) return null
+  const by = pulled.value.get(key)
+  return by ? t('blueprintImport.pulledBy', { name: all.value.find((b) => b.key === by)?.name ?? by }) : t('blueprintImport.pulledByFragment')
+}
 
 const ready = computed(() => {
-  if (!file.value) return false
+  if (!file.value || nothing.value || crowd.value) return false
   if (askAgain.value && !again.value) return false
   if (showFolder.value && folderKind.value === 'existing' && !(folderKey.value in ws.folders)) return false
   if (showFolder.value && folderKind.value === 'new' && (!folderName.value.trim() || /\s/.test(folderName.value.trim()) || folderFull.value)) return false
   return true
+})
+
+watch(mode, () => {
+  arming.value = false
 })
 
 function errorText(e: ImportError): string {
@@ -175,8 +206,9 @@ function submit() {
   failure.value = null
   const r = importBundle(ws, f, {
     folder: folderChoice(),
+    ...(whole.value ? {} : { pick: pick.value }),
     imported: before.value,
-    ...(again.value ? { again: again.value } : {}),
+    ...(askAgain.value && again.value ? { again: again.value } : {}),
     confirmed: whole.value ? arming.value : undefined,
   })
   arming.value = false
@@ -258,7 +290,7 @@ const kindText = computed(() => (file.value ? t(`blueprintImport.kind.${file.val
           <span class="badge compact">{{ t(`blueprintImport.kindName.${file.kind}`) }}</span>
           <span>{{ kindText }}</span>
           <ul
-            v-if="subs.length"
+            v-if="whole && subs.length"
             class="im-names"
           >
             <li
@@ -273,6 +305,99 @@ const kindText = computed(() => (file.value ? t(`blueprintImport.kind.${file.val
             </li>
           </ul>
         </section>
+
+        <fieldset
+          v-if="file.kind === 'group'"
+          class="im-section im-choice"
+          data-testid="import-mode"
+        >
+          <legend class="im-h">
+            {{ t('blueprintImport.modeTitle') }}
+          </legend>
+          <label :class="{ disabled: !!wholeCrowd }">
+            <input
+              v-model="mode"
+              type="radio"
+              value="whole"
+              :disabled="!!wholeCrowd"
+              data-testid="import-mode-whole"
+            >
+            <span><strong>{{ t('blueprintImport.modeWhole') }}</strong><span class="muted">{{ wholeCrowd ? t(`blueprintImport.crowd.${wholeCrowd}`, { ...limitParams, n: all.length }) : t('blueprintImport.modeWholeHint') }}</span></span>
+          </label>
+          <label>
+            <input
+              v-model="mode"
+              type="radio"
+              value="pick"
+              data-testid="import-mode-pick"
+            >
+            <span><strong>{{ t('blueprintImport.modePick') }}</strong><span class="muted">{{ t('blueprintImport.modePickHint') }}</span></span>
+          </label>
+        </fieldset>
+
+        <fieldset
+          v-if="!whole"
+          class="im-section im-choice im-pick"
+          data-testid="import-pick"
+        >
+          <legend class="im-h">
+            {{ t('blueprintImport.pickTitle') }}
+          </legend>
+          <label v-if="file.kind === 'fragment'">
+            <input
+              v-model="withFragment"
+              type="checkbox"
+              data-testid="import-pick-fragment"
+            >
+            <span><span><AppIcon
+              name="branch"
+              :size="12"
+            /> {{ t('blueprintImport.pickFragment', { n: fragmentCount }) }}</span></span>
+          </label>
+          <label
+            v-for="b in all"
+            :key="b.key"
+            :class="{ locked: pulled.has(b.key) }"
+          >
+            <input
+              type="checkbox"
+              :checked="pulled.has(b.key) || picked.includes(b.key)"
+              :disabled="pulled.has(b.key)"
+              :data-testid="`import-pick-${b.key}`"
+              @change="toggle(b.key, $event.target as HTMLInputElement)"
+            >
+            <span>
+              <span><AppIcon
+                name="blueprint"
+                :size="12"
+              /> {{ b.name }}</span>
+              <span
+                v-if="pulledText(b.key)"
+                class="muted"
+                :data-testid="`import-pulled-${b.key}`"
+              >{{ pulledText(b.key) }}</span>
+            </span>
+          </label>
+          <p
+            v-if="nothing"
+            class="im-hint warn"
+            data-testid="import-pick-nothing"
+          >
+            {{ t('blueprintImport.pickNothing') }}
+          </p>
+        </fieldset>
+
+        <div
+          v-if="crowdText"
+          class="rg-notice tone-red"
+          role="alert"
+          data-testid="import-crowd"
+        >
+          <AppIcon
+            name="warn"
+            :size="16"
+          /><span>{{ crowdText }}</span>
+        </div>
 
         <div
           v-if="whole"
@@ -411,14 +536,14 @@ const kindText = computed(() => (file.value ? t(`blueprintImport.kind.${file.val
         </fieldset>
 
         <p
-          v-if="file.kind === 'fragment'"
+          v-if="chosen?.kind === 'fragment'"
           class="im-hint"
           data-testid="import-fragment-hint"
         >
           <AppIcon
             name="branch"
             :size="12"
-          />{{ again === 'replace' ? t('blueprintImport.fragmentKept') : t('blueprintImport.fragmentPlace', { n: fragmentCount }) }}
+          />{{ replacing ? t('blueprintImport.fragmentKept') : t('blueprintImport.fragmentPlace', { n: fragmentCount }) }}
         </p>
 
         <div
@@ -575,7 +700,8 @@ const kindText = computed(() => (file.value ? t(`blueprintImport.kind.${file.val
   gap: 8px;
   font-size: 13px;
 }
-.im-choice label.disabled {
+.im-choice label.disabled,
+.im-choice label.locked {
   opacity: 0.55;
 }
 .im-choice label > span {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Bundle, BundleBlueprint, Graph } from '../../api/gen/types.gen'
 import { STATIC } from '../../mock/static'
-import { gate, MAX_FILE_BYTES, parseBlueprintFile, type BlueprintLayout, type GateError } from './file'
+import { crowding, gate, MAX_FILE_BYTES, parseBlueprintFile, type BlueprintLayout, type GateError } from './file'
 
 // bundle 格式版本 2（research R24）；形状照生成类型 Bundle
 const SCHEMA = STATIC.blueprint_options.schema_version
@@ -59,9 +59,13 @@ function refusal(text: string): GateError | null {
   return 'error' in r ? r.error : null
 }
 
-function gated(b: Bundle, l: Partial<BlueprintLayout> = {}): GateError | null {
-  return gate(b, layout(l), LIMITS)
+function gated(b: Bundle): GateError | null {
+  return gate(b, LIMITS)
 }
+
+const subs = (n: number) => Array.from({ length: n }, (_, i) => sub(`k${String(i)}`))
+const folders = (n: number) => Array.from({ length: n }, (_, i) => ({ key: `f${String(i)}`, name: `文件夹${String(i)}` }))
+const group = (over: Record<string, unknown> = {}) => bundle({ kind: 'group', folders: [], main: MAIN, ...over })
 
 describe('parseBlueprintFile: bundle version 2', () => {
   it('reads a bundle of sub blueprints as it is', () => {
@@ -152,16 +156,10 @@ describe('gate: bundle version 2', () => {
     expect(gated(bundle({ blueprints: [sub('k1', { graph: graph(1, 1) })] }))).toBeNull()
   })
 
-  it('refuses more sub blueprints than the group has room for, and lets an exact fit through', () => {
-    const three = bundle({ blueprints: [sub('k1'), sub('k2'), sub('k3')] })
-    expect(gated(three, { blueprint_count: 8, blueprint_limit: 10 })).toEqual({ code: 'too_many_blueprints' })
-    expect(gated(bundle({ blueprints: [sub('k1'), sub('k2')] }), { blueprint_count: 8, blueprint_limit: 10 })).toBeNull()
-  })
-
-  it('counts a group bundle against the limit alone, as it replaces every sub blueprint', () => {
-    const group = (n: number) => bundle({ kind: 'group', folders: [], main: MAIN, blueprints: Array.from({ length: n }, (_, i) => sub(`k${String(i)}`)) })
-    expect(gated(group(10), { blueprint_count: 9, blueprint_limit: 10 })).toBeNull()
-    expect(gated(group(11), { blueprint_count: 0, blueprint_limit: 10 })).toEqual({ code: 'too_many_blueprints' })
+  // 张数和文件夹要看导入哪些，由 crowding 管；gate 只看文件本身
+  it('lets through any number of sub blueprints and folders', () => {
+    expect(gated(bundle({ blueprints: subs(500) }))).toBeNull()
+    expect(gated(group({ blueprints: subs(500), folders: folders(500) }))).toBeNull()
   })
 
   it('refuses a graph with more nodes than allowed, naming the sub blueprint, and lets the limit through', () => {
@@ -175,13 +173,39 @@ describe('gate: bundle version 2', () => {
     expect(gated(bundle({ kind: 'group', folders: [], main: { ...MAIN, graph: graph(4) } }))).toEqual({ code: 'too_many_nodes' })
   })
 
-  it('refuses a group bundle with more folders than the group may have, whatever folders it has now', () => {
-    const folders = (n: number) => Array.from({ length: n }, (_, i) => ({ key: `f${String(i)}`, name: `文件夹${String(i)}` }))
-    expect(gated(bundle({ kind: 'group', main: MAIN, folders: folders(3) }), { folder_count: 20, folder_limit: 3 })).toBeNull()
-    expect(gated(bundle({ kind: 'group', main: MAIN, folders: folders(4) }), { folder_count: 0, folder_limit: 3 })).toEqual({ code: 'folders_full' })
+})
+
+describe('crowding: whether what is imported fits the group', () => {
+  it('refuses new sub blueprints beyond the room the group has, and lets an exact fit through', () => {
+    const file = bundle({ blueprints: subs(5) })
+    expect(crowding(file, 3, layout({ blueprint_count: 8, blueprint_limit: 10 }))).toBe('too_many_blueprints')
+    expect(crowding(file, 2, layout({ blueprint_count: 8, blueprint_limit: 10 }))).toBeNull()
   })
 
-  it('does not look at the folder count for a bundle of sub blueprints', () => {
-    expect(gated(bundle(), { folder_count: 20, folder_limit: 20 })).toBeNull()
+  it('counts only the sub blueprints being added, not the whole file', () => {
+    expect(crowding(bundle({ blueprints: subs(30) }), 1, layout({ blueprint_count: 9, blueprint_limit: 10 }))).toBeNull()
+    expect(crowding(bundle({ blueprints: subs(30) }), 0, layout({ blueprint_count: 10, blueprint_limit: 10 }))).toBeNull()
+  })
+
+  it('counts picked sub blueprints of a group bundle against the room too', () => {
+    expect(crowding(group({ blueprints: subs(2) }), 2, layout({ blueprint_count: 9, blueprint_limit: 10 }))).toBe('too_many_blueprints')
+  })
+
+  it('does not look at the folders when adding sub blueprints', () => {
+    expect(crowding(group({ folders: folders(30) }), 1, layout({ folder_count: 20, folder_limit: 20 }))).toBeNull()
+  })
+
+  it('counts a whole-group replace against the limit alone, as it replaces every sub blueprint', () => {
+    expect(crowding(group({ blueprints: subs(10) }), null, layout({ blueprint_count: 9, blueprint_limit: 10 }))).toBeNull()
+    expect(crowding(group({ blueprints: subs(11) }), null, layout({ blueprint_count: 0, blueprint_limit: 10 }))).toBe('too_many_blueprints')
+  })
+
+  it('refuses a whole-group replace with more folders than the group may have, whatever folders it has now', () => {
+    expect(crowding(group({ folders: folders(3) }), null, layout({ folder_count: 20, folder_limit: 3 }))).toBeNull()
+    expect(crowding(group({ folders: folders(4) }), null, layout({ folder_count: 0, folder_limit: 3 }))).toBe('folders_full')
+  })
+
+  it('names too many sub blueprints first when a whole-group replace has too many of both', () => {
+    expect(crowding(group({ blueprints: subs(11), folders: folders(4) }), null, layout({ blueprint_limit: 10, folder_limit: 3 }))).toBe('too_many_blueprints')
   })
 })

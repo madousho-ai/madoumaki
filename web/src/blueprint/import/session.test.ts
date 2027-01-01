@@ -566,3 +566,160 @@ describe('which earlier imports count', () => {
     expect([r.keys, r.replaced]).toEqual([{ kb00001a: 'kxxxxxxx', kb00003c: 'kyyyyyyy' }, []])
   })
 })
+
+// 入口 → 中间 → 末端 → 又调回入口；入口还调用一张 bundle 里没有的；无关 谁也不调
+const call = (id: string, to: string) => ({ id, kind: 'call_blueprint', ref: `call${id}`, pos: [240, 0], config: { blueprint: to } })
+const CHAIN: Bundle = {
+  format: 'madoumaki.blueprints',
+  version: 2,
+  id: ID,
+  kind: 'subs',
+  blueprints: [
+    { key: 'kb00001a', name: '入口', description: '', graph: g([START, call('c1', 'kb00002b'), call('c2', 'kmissing')]) },
+    { key: 'kb00002b', name: '中间', description: '', graph: g([START, call('c3', 'kb00003c')]) },
+    { key: 'kb00003c', name: '末端', description: '', graph: g([START, call('c4', 'kb00001a')]) },
+    { key: 'kb00004d', name: '无关', description: '', graph: G_PLAIN },
+  ],
+}
+const callsOf = (graph: Graph) => (graph.nodes ?? []).filter((n) => n.kind === 'call_blueprint').map((n) => (n.config as { blueprint: string }).blueprint)
+
+describe('pulledIn: the sub blueprints a pick calls without picking them', () => {
+  it('follows the calls through every sub blueprint pulled in, naming the one that calls it', () => {
+    expect([...S.pulledIn(CHAIN, { keys: ['kb00001a'], fragment: false })]).toEqual([
+      ['kb00002b', 'kb00001a'],
+      ['kb00003c', 'kb00002b'],
+    ])
+  })
+
+  it('goes round a loop of calls once, back to the sub blueprint it started from', () => {
+    expect([...S.pulledIn(CHAIN, { keys: ['kb00002b'], fragment: false })]).toEqual([
+      ['kb00003c', 'kb00002b'],
+      ['kb00001a', 'kb00003c'],
+    ])
+  })
+
+  it('leaves out what is picked anyway, and calls to sub blueprints the bundle does not have', () => {
+    expect([...S.pulledIn(CHAIN, { keys: ['kb00001a', 'kb00003c'], fragment: false })]).toEqual([['kb00002b', 'kb00001a']])
+  })
+
+  it('pulls in nothing for a sub blueprint that calls none, or for a key the bundle does not have', () => {
+    expect([...S.pulledIn(CHAIN, { keys: ['kb00004d'], fragment: false })]).toEqual([])
+    expect([...S.pulledIn(CHAIN, { keys: ['knope'], fragment: false })]).toEqual([])
+    expect([...S.pulledIn(CHAIN, { keys: [], fragment: false })]).toEqual([])
+  })
+
+  it('pulls in what the fragment calls only when the fragment is picked, with no sub blueprint as the caller', () => {
+    expect([...S.pulledIn(FRAGMENT, { keys: [], fragment: true })]).toEqual([['kb00001a', null]])
+    expect([...S.pulledIn(FRAGMENT, { keys: [], fragment: false })]).toEqual([])
+  })
+
+  it('names the fragment as the caller before a sub blueprint calling the same one', () => {
+    const bundle: Bundle = { ...FRAGMENT, blueprints: [...FRAGMENT.blueprints!, { key: 'kb00002b', name: '也调广告检测', description: '', graph: g([START, call('c1', 'kb00001a')]) }] }
+    expect([...S.pulledIn(bundle, { keys: ['kb00002b'], fragment: true })]).toEqual([['kb00001a', null]])
+    expect([...S.pulledIn(bundle, { keys: ['kb00002b'], fragment: false })]).toEqual([['kb00001a', 'kb00002b']])
+  })
+
+  it('does not count the main blueprint of a group bundle as a caller', () => {
+    expect([...S.pulledIn(GROUP, { keys: [], fragment: true })]).toEqual([])
+  })
+})
+
+describe('narrow: the part of a bundle that is imported', () => {
+  it('keeps a group bundle’s picked sub blueprints only, as a bundle of sub blueprints without their folders', () => {
+    expect(S.narrow(GROUP, { keys: ['kb00001a'], fragment: false })).toStrictEqual({
+      format: 'madoumaki.blueprints',
+      version: 2,
+      id: GROUP_ID,
+      kind: 'subs',
+      blueprints: [{ key: 'kb00001a', name: '广告检测', description: '拦广告', graph: G_PLAIN }],
+    })
+  })
+
+  it('adds what is pulled in, in the order of the bundle', () => {
+    expect(S.narrow(CHAIN, { keys: ['kb00003c', 'kb00004d'], fragment: false }).blueprints?.map((b) => b.key)).toEqual(['kb00001a', 'kb00002b', 'kb00003c', 'kb00004d'])
+  })
+
+  it('keeps the fragment when it is picked, and the KV prefix', () => {
+    const bundle: Bundle = { ...FRAGMENT, kv_prefix: 'antispam:' }
+    expect(S.narrow(bundle, { keys: [], fragment: true })).toStrictEqual({
+      format: 'madoumaki.blueprints',
+      version: 2,
+      id: ID,
+      kind: 'fragment',
+      blueprints: [{ key: 'kb00001a', name: '广告检测', description: '拦广告', graph: G_AD }],
+      fragment: { event: 'message', graph: FRAGMENT_GRAPH },
+      kv_prefix: 'antispam:',
+    })
+  })
+
+  it('makes a fragment bundle without its fragment a bundle of sub blueprints', () => {
+    expect(S.narrow(FRAGMENT, { keys: ['kb00001a'], fragment: false })).toStrictEqual({
+      format: 'madoumaki.blueprints',
+      version: 2,
+      id: ID,
+      kind: 'subs',
+      blueprints: [{ key: 'kb00001a', name: '广告检测', description: '拦广告', graph: G_AD }],
+    })
+  })
+
+  it('never makes a fragment of a bundle of sub blueprints or a group', () => {
+    expect([S.narrow(SUBS, { keys: ['kb00002b'], fragment: true }).kind, S.narrow(GROUP, { keys: ['kb00003c'], fragment: true }).kind]).toEqual(['subs', 'subs'])
+  })
+})
+
+describe('importing part of a bundle', () => {
+  it('takes picked sub blueprints of a group without confirming, leaving the main blueprint, folders and the other sub blueprints alone', () => {
+    const ws = workspace()
+    const r = imported(ws, GROUP, { folder: { kind: 'existing', key: 'f1' }, pick: { keys: ['kb00001a'], fragment: false }, random: draws(['x']) })
+    expect([r.keys, r.folder, r.replaced, r.placing]).toEqual([{ kb00001a: 'kxxxxxxx' }, 'f1', [], false])
+    expect(ws.blueprints).toEqual({ kxxxxxxx: { name: '广告检测(2)', folder: 'f1', description: '拦广告', bundle: source('kb00001a', GROUP_ID), graph: G_PLAIN } })
+    expect([ws.view.main, ws.view.k3f9a2, ws.view.k77xq1]).toEqual([COMMITTED.main, COMMITTED.k3f9a2, COMMITTED.k77xq1])
+    expect([ws.deleted, ws.folders]).toEqual([[], { f1: '反垃圾' }])
+  })
+
+  it('brings along every sub blueprint the picked one calls, its calls on the new keys', () => {
+    const ws = workspace()
+    const r = imported(ws, CHAIN, { folder: NONE, pick: { keys: ['kb00001a'], fragment: false }, random: draws(['x', 'y', 'z']) })
+    expect(r.keys).toEqual({ kb00001a: 'kxxxxxxx', kb00002b: 'kyyyyyyy', kb00003c: 'kzzzzzzz' })
+    expect(Object.keys(ws.blueprints).sort()).toEqual(['kxxxxxxx', 'kyyyyyyy', 'kzzzzzzz'])
+    expect(['kxxxxxxx', 'kyyyyyyy', 'kzzzzzzz'].map((k) => callsOf(ws.view[k].graph))).toEqual([['kyyyyyyy', 'kmissing'], ['kzzzzzzz'], ['kxxxxxxx']])
+  })
+
+  it('leaves the fragment out when it is not picked, with nothing to place', () => {
+    const ws = workspace()
+    const r = imported(ws, FRAGMENT, { folder: NONE, pick: { keys: ['kb00001a'], fragment: false }, random: draws(['x']) })
+    expect([r.keys, r.placing, S.activeImport(12)]).toEqual([{ kb00001a: 'kxxxxxxx' }, false, null])
+    expect(ws.view.main).toEqual(COMMITTED.main)
+  })
+
+  it('brings along what a picked fragment calls, with the fragment to place', () => {
+    const ws = workspace()
+    const r = imported(ws, FRAGMENT, { folder: NONE, pick: { keys: [], fragment: true }, random: draws(['x']) })
+    expect([r.keys, r.placing]).toEqual([{ kb00001a: 'kxxxxxxx' }, true])
+    expect(callsOf(S.activeImport(12)!.graph)).toEqual(['kxxxxxxx'])
+  })
+
+  describe('imported before', () => {
+    const BEFORE: ImportedBlueprintItem[] = [{ bundle_key: 'kb00001a', id: 2, key: 'k3f9a2', name: '广告检测' }]
+
+    it('does not ask about a sub blueprint imported before that is not picked', () => {
+      const ws = workspace()
+      const r = imported(ws, SUBS, { folder: NONE, imported: BEFORE, pick: { keys: ['kb00002b'], fragment: false }, random: draws(['x']) })
+      expect([r.keys, r.replaced]).toEqual([{ kb00002b: 'kxxxxxxx' }, []])
+      expect(ws.view.k3f9a2).toEqual(COMMITTED.k3f9a2)
+    })
+
+    it('asks about a picked one, and replaces it when told to', () => {
+      expect(S.importBundle(workspace(), SUBS, { folder: NONE, imported: BEFORE, pick: { keys: ['kb00001a'], fragment: false }, random: draws([]) })).toEqual({ error: 'again_needed' })
+      const ws = workspace()
+      const r = imported(ws, SUBS, { folder: NONE, imported: BEFORE, again: 'replace', pick: { keys: ['kb00001a'], fragment: false }, random: draws([]) })
+      expect([r.keys, r.replaced]).toEqual([{ kb00001a: 'k3f9a2' }, ['k3f9a2']])
+    })
+
+    it('asks about a picked sub blueprint of a group bundle, which no longer replaces everything', () => {
+      const ws = workspace()
+      expect(S.importBundle(ws, GROUP, { folder: NONE, imported: BEFORE, pick: { keys: ['kb00001a'], fragment: false }, random: draws([]) })).toEqual({ error: 'again_needed' })
+      untouched(ws)
+    })
+  })
+})

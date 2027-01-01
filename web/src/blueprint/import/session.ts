@@ -24,8 +24,16 @@ export interface UpstreamNeed {
 
 export type FolderChoice = { kind: 'existing'; key: string } | { kind: 'new'; name: string } | { kind: 'none' }
 
+// 只导入 bundle 的一部分：选中的子蓝图（bundle 里的键）和要不要放片段。整群 bundle 带上它就不替换整群，
+// 只当作一组子蓝图导入
+export interface ImportPick {
+  keys: string[]
+  fragment: boolean
+}
+
 export interface ImportOptions {
   folder: FolderChoice
+  pick?: ImportPick
   imported?: ImportedBlueprintItem[]
   again?: 'replace' | 'copy'
   confirmed?: boolean
@@ -142,8 +150,50 @@ function againOf(ws: Ws, bundle: Bundle, imported: ImportedBlueprintItem[] | und
   return new Map((imported ?? []).filter((i) => keys.has(i.bundle_key) && i.key in ws.view).map((i) => [i.bundle_key, i.key]))
 }
 
-export function importBundle(ws: Ws, bundle: Bundle, opts: ImportOptions): { result: ImportResult } | { error: ImportError } {
+function calls(graph: Graph): string[] {
+  return (graph.nodes ?? []).flatMap((n) => (n.kind === 'call_blueprint' && n.config ? [n.config.blueprint] : []))
+}
+
+// 选中的东西调用到、但没选中的子蓝图：不带上它们，导入的调用就指向不存在的子蓝图。键 → 第一个调用它的（子蓝图键，片段是 null）
+export function pulledIn(bundle: Bundle, pick: ImportPick): Map<string, string | null> {
+  const list = new Map((bundle.blueprints ?? []).map((b) => [b.key, b]))
+  const picked = new Set(pick.keys.filter((k) => list.has(k)))
+  const out = new Map<string, string | null>()
+  const queue: { from: string | null; graph: Graph }[] = [
+    ...(pick.fragment && bundle.fragment ? [{ from: null, graph: bundle.fragment.graph }] : []),
+    ...(bundle.blueprints ?? []).filter((b) => picked.has(b.key)).map((b) => ({ from: b.key, graph: b.graph })),
+  ]
+  // 数组迭代器会走到循环里新推进去的
+  for (const { from, graph } of queue) {
+    for (const to of calls(graph)) {
+      const b = list.get(to)
+      if (!b || picked.has(to) || out.has(to)) continue
+      out.set(to, from)
+      queue.push({ from: to, graph: b.graph })
+    }
+  }
+  return out
+}
+
+// 把 bundle 收窄成选中的部分：整群的主蓝图、文件夹和子蓝图原来的文件夹都不要了；不放片段就当一组子蓝图。id 不变，「以前导入过」照样认得
+export function narrow(bundle: Bundle, pick: ImportPick): Bundle {
+  const keys = new Set([...pick.keys, ...pulledIn(bundle, pick).keys()])
+  const blueprints = (bundle.blueprints ?? []).filter((b) => keys.has(b.key)).map((b) => ({ key: b.key, name: b.name, description: b.description, graph: b.graph }))
+  const fragment = pick.fragment && bundle.kind === 'fragment' ? bundle.fragment : undefined
+  return {
+    format: bundle.format,
+    version: bundle.version,
+    id: bundle.id,
+    kind: fragment ? 'fragment' : 'subs',
+    blueprints,
+    ...(fragment ? { fragment } : {}),
+    ...(bundle.kv_prefix !== undefined ? { kv_prefix: bundle.kv_prefix } : {}),
+  }
+}
+
+export function importBundle(ws: Ws, all: Bundle, opts: ImportOptions): { result: ImportResult } | { error: ImportError } {
   if (ws.status === 'base_gone') return { error: 'base_gone' }
+  const bundle = opts.pick ? narrow(all, opts.pick) : all
   const random = opts.random ?? Math.random
   const whole = bundle.kind === 'group'
   if (whole && opts.confirmed !== true) return { error: 'confirm_needed' }

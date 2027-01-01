@@ -16,16 +16,7 @@ export const FILE_VERSION = 2
 // 后端 bundle_id / bundle_key 的列宽
 export const MAX_REF = 64
 
-export type GateCode =
-  | 'too_large'
-  | 'not_json'
-  | 'bad_format'
-  | 'old_format'
-  | 'file_newer'
-  | 'schema_newer'
-  | 'too_many_blueprints'
-  | 'folders_full'
-  | 'too_many_nodes'
+export type GateCode = 'too_large' | 'not_json' | 'bad_format' | 'old_format' | 'file_newer' | 'schema_newer' | 'too_many_nodes'
 
 export interface GateError {
   code: GateCode
@@ -110,17 +101,24 @@ export function parseBlueprintFile(text: string): { file: BlueprintFile } | { er
 const newer = (g: Graph, schema: number) => typeof g.schema === 'number' && g.schema > schema
 const crowded = (g: Graph, nodes: number) => (g.nodes?.length ?? 0) > nodes
 
-// 整群导入会删掉现有的全部子蓝图、换掉文件夹，所以只和上限比，不和现有的数量加起来比
-export function gate(file: BlueprintFile, layout: BlueprintLayout, limits: { nodes: number; schema: number }): GateError | null {
+// 只看文件本身；数量上限要看导入哪些，见 crowding
+export function gate(file: BlueprintFile, limits: { nodes: number; schema: number }): GateError | null {
   const list = file.blueprints ?? []
-  const whole = file.kind === 'group'
   const at = list.findIndex((b) => newer(b.graph, limits.schema))
   if (at >= 0) return { code: 'schema_newer', index: at }
   if ((file.fragment && newer(file.fragment.graph, limits.schema)) || (file.main && newer(file.main.graph, limits.schema))) return { code: 'schema_newer' }
-  if (list.length + (whole ? 0 : layout.blueprint_count) > layout.blueprint_limit) return { code: 'too_many_blueprints' }
-  if (whole && (file.folders?.length ?? 0) > layout.folder_limit) return { code: 'folders_full' }
   const full = list.findIndex((b) => crowded(b.graph, limits.nodes))
   if (full >= 0) return { code: 'too_many_nodes', index: full }
   if ((file.fragment && crowded(file.fragment.graph, limits.nodes)) || (file.main && crowded(file.main.graph, limits.nodes))) return { code: 'too_many_nodes' }
   return null
+}
+
+// adding 是要新建的子蓝图张数；null 表示替换整群，它会删掉现有的全部子蓝图、换掉文件夹，所以只和上限比
+export function crowding(file: BlueprintFile, adding: number | null, layout: BlueprintLayout): 'too_many_blueprints' | 'folders_full' | null {
+  if (adding === null) {
+    if ((file.blueprints?.length ?? 0) > layout.blueprint_limit) return 'too_many_blueprints'
+    if ((file.folders?.length ?? 0) > layout.folder_limit) return 'folders_full'
+    return null
+  }
+  return adding + layout.blueprint_count > layout.blueprint_limit ? 'too_many_blueprints' : null
 }
