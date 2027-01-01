@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { MAIN_KEY, useWorkspaceStore } from '../workspace'
+import type { DecisionConfig } from '../config'
 import type { UpstreamNeed, UpstreamRef } from './session'
 
 // 导入进来的决策节点：导出时去掉了LLM上游、只留协议。逐个让用户在同协议的上游里选；不选的留空，检查会报出来
@@ -10,6 +11,8 @@ const { t } = useI18n()
 const ws = useWorkspaceStore()
 
 const picked = ref<Record<string, string>>({})
+const presets = ref<Record<string, string>>({})
+const models = ref<Record<string, string>>({})
 const id = (n: UpstreamNeed) => `${n.blueprint}/${n.node}`
 const value = (r: UpstreamRef) => `${r.kind}:${String(r.id)}`
 
@@ -18,8 +21,25 @@ watch(
   () => props.needs,
   () => {
     picked.value = {}
+    presets.value = {}
+    models.value = {}
   },
 )
+
+const refOf = (n: UpstreamNeed): UpstreamRef | undefined => {
+  const v = picked.value[id(n)]
+  return v ? n.choices.find((c) => value(c) === v) : undefined
+}
+const presetsOf = (r: UpstreamRef | undefined) =>
+  r?.kind === 'platform' ? ((ws.options?.llm_upstreams.platform ?? []).find((x) => x.id === r.id)?.presets ?? []) : []
+
+// 上游一定下来，模型预设只有一个就直接带上，和检查器里换上游时一样
+function pickUpstream(n: UpstreamNeed, v: string) {
+  const k = id(n)
+  picked.value[k] = v
+  const list = presetsOf(refOf(n))
+  presets.value[k] = list.length === 1 ? String(list[0].id) : ''
+}
 
 function upstreamName(r: UpstreamRef): string {
   const list = r.kind === 'platform' ? ws.options?.llm_upstreams.platform : ws.options?.llm_upstreams.group
@@ -39,18 +59,21 @@ const rows = computed(() =>
     id: id(n),
     where: `${blueprintName(n.blueprint)} · ${nodeName(n)}`,
     options: n.choices.map((c) => ({ value: value(c), label: upstreamName(c) })),
+    upstream: refOf(n),
+    presets: presetsOf(refOf(n)),
   })),
 )
 
 // 把选好的写回工作区：按蓝图合成一次 setGraph，撤销记录里是一步
 function apply(): number {
-  const by = new Map<string, Map<string, UpstreamRef>>()
+  const by = new Map<string, Map<string, { ref: UpstreamRef; model: DecisionConfig['model'] }>>()
   for (const n of props.needs) {
-    const v = picked.value[id(n)]
-    const ref = v ? n.choices.find((c) => value(c) === v) : undefined
+    const ref = refOf(n)
     if (!ref) continue
+    const preset = presets.value[id(n)]
+    const model = ref.kind === 'platform' ? (preset ? { preset_id: Number(preset) } : {}) : { model_id: (models.value[id(n)] ?? '').trim(), extra_params: '' }
     if (!by.has(n.blueprint)) by.set(n.blueprint, new Map())
-    by.get(n.blueprint)?.set(n.node, ref)
+    by.get(n.blueprint)?.set(n.node, { ref, model })
   }
   for (const [key, nodes] of by) {
     const b = ws.view[key] as (typeof ws.view)[string] | undefined
@@ -59,7 +82,7 @@ function apply(): number {
       ...b.graph,
       nodes: (b.graph.nodes ?? []).map((n) => {
         const r = n.id ? nodes.get(n.id) : undefined
-        return r && n.kind === 'decision' ? { ...n, config: { ...(n.config ?? { questions: [] }), llm_upstream: r } } : n
+        return r && n.kind === 'decision' ? { ...n, config: { ...(n.config ?? { questions: [] }), llm_upstream: r.ref, model: r.model } } : n
       }),
     }
     ws.setGraph(key, graph)
@@ -85,16 +108,20 @@ defineExpose({ apply })
         class="up-row"
         :data-testid="`import-upstream-${r.n.blueprint}-${r.n.node}`"
       >
-        <span class="up-where">
+        <span
+          class="up-where"
+          :class="{ tall: r.upstream }"
+        >
           <span class="up-name">{{ r.where }}</span>
           <span class="muted up-protocol">{{ r.n.protocol ? t('blueprintImport.upstream.protocol', { protocol: r.n.protocol }) : t('blueprintImport.upstream.anyProtocol') }}</span>
         </span>
         <select
           v-if="r.options.length"
-          v-model="picked[r.id]"
+          :value="picked[r.id] ?? ''"
           class="rg-input up-select"
           :aria-label="t('blueprintImport.upstream.pick', { name: r.where })"
           :data-testid="`import-upstream-${r.n.blueprint}-${r.n.node}-select`"
+          @change="pickUpstream(r.n, ($event.target as HTMLSelectElement).value)"
         >
           <option value="">
             {{ t('blueprintImport.upstream.later') }}
@@ -112,6 +139,40 @@ defineExpose({ apply })
           class="badge compact tone-warning"
           :data-testid="`import-upstream-${r.n.blueprint}-${r.n.node}-none`"
         >{{ t('blueprintImport.upstream.none') }}</span>
+        <template v-if="r.upstream?.kind === 'platform'">
+          <select
+            v-if="r.presets.length"
+            v-model="presets[r.id]"
+            class="rg-input up-model"
+            :aria-label="t('blueprintImport.upstream.pickPreset', { name: r.where })"
+            :data-testid="`import-upstream-${r.n.blueprint}-${r.n.node}-preset`"
+          >
+            <option value="">
+              {{ t('blueprintEditor.decision.choosePreset') }}
+            </option>
+            <option
+              v-for="m in r.presets"
+              :key="m.id"
+              :value="String(m.id)"
+            >
+              {{ m.display_name }}
+            </option>
+          </select>
+          <span
+            v-else
+            class="badge compact tone-warning up-model"
+            :data-testid="`import-upstream-${r.n.blueprint}-${r.n.node}-no-presets`"
+          >{{ t('blueprintImport.upstream.noPresets') }}</span>
+        </template>
+        <input
+          v-else-if="r.upstream?.kind === 'group'"
+          v-model="models[r.id]"
+          class="rg-input mono up-model"
+          spellcheck="false"
+          :placeholder="t('blueprintEditor.decision.modelId')"
+          :aria-label="t('blueprintImport.upstream.pickModel', { name: r.where })"
+          :data-testid="`import-upstream-${r.n.blueprint}-${r.n.node}-model`"
+        >
       </li>
     </ul>
   </section>
@@ -161,5 +222,12 @@ defineExpose({ apply })
 }
 .up-select {
   min-width: 0;
+}
+.up-model {
+  grid-column: 2;
+  min-width: 0;
+}
+.up-where.tall {
+  grid-row: span 2;
 }
 </style>

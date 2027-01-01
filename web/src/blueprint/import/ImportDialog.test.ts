@@ -79,6 +79,11 @@ placeholders({
   'blueprintImport.upstream.pick': ['name'],
   'blueprintImport.upstream.later': [],
   'blueprintImport.upstream.none': [],
+  'blueprintImport.upstream.pickPreset': ['name'],
+  'blueprintImport.upstream.pickModel': ['name'],
+  'blueprintImport.upstream.noPresets': [],
+  'blueprintEditor.decision.choosePreset': [],
+  'blueprintEditor.decision.modelId': [],
   'blueprintTree.foldersFull': ['n'],
 })
 
@@ -93,8 +98,19 @@ const stops = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `x${Stri
 
 const UPSTREAMS: BlueprintLlmUpstreamOptions = {
   platform: [
-    { id: 3, name: 'Jev', protocol: 'jev', allow_images: false, usable: true, reason: null, presets: [] },
-    { id: 4, name: 'GPT', protocol: 'openai-compatible', allow_images: false, usable: true, reason: null, presets: [] },
+    { id: 3, name: 'Jev', protocol: 'jev', allow_images: false, usable: true, reason: null, presets: [{ id: 31, display_name: 'Jev Large' }] },
+    {
+      id: 4,
+      name: 'GPT',
+      protocol: 'openai-compatible',
+      allow_images: false,
+      usable: true,
+      reason: null,
+      presets: [
+        { id: 41, display_name: 'GPT-4o' },
+        { id: 42, display_name: 'GPT-4o mini' },
+      ],
+    },
   ],
   group: [{ id: 8, name: 'Own GPT', protocol: 'openai-compatible', allow_images: false, usable: true, reason: null }],
 }
@@ -547,8 +563,9 @@ describe('a fragment', () => {
 })
 
 describe('LLM upstreams of the decision nodes', () => {
-  async function upstreams() {
+  async function upstreams(llm: BlueprintLlmUpstreamOptions = UPSTREAMS) {
     const ws = workspace()
+    ws.options = { ...(ws.options ?? STATIC.blueprint_options), llm_upstreams: llm }
     const w = await opened(SUBS)
     await submit(w)
     const ad = Object.keys(ws.blueprints).find((k) => ws.blueprints[k].name === '广告检测(2)') ?? ''
@@ -557,6 +574,16 @@ describe('LLM upstreams of the decision nodes', () => {
   }
   const upstreamOf = (ws: ReturnType<typeof useWorkspaceStore>, key: string) =>
     Object.fromEntries((ws.view[key].graph.nodes ?? []).filter((n) => n.kind === 'decision').map((n) => [n.id, (n.config as { llm_upstream?: unknown }).llm_upstream ?? null]))
+
+  const configOf = (ws: ReturnType<typeof useWorkspaceStore>, key: string) =>
+    Object.fromEntries((ws.view[key].graph.nodes ?? []).filter((n) => n.kind === 'decision').map((n) => [n.id, n.config]))
+  const D1 = { questions: [], protocol: 'openai-compatible' }
+  const D2 = { questions: [], protocol: 'jev' }
+  const W1 = { questions: [], protocol: 'anthropic-compatible' }
+  const control = (w: Wrapper, id: string) => w.get(`[data-testid="${id}"]`).element as HTMLSelectElement | HTMLInputElement
+  const modelControls = (w: Wrapper, bp: string, node: string) =>
+    ['preset', 'no-presets', 'model'].filter((c) => has(w, `import-upstream-${bp}-${node}-${c}`))
+  const done = (w: Wrapper) => w.get('[data-testid="import-upstreams-done"]').trigger('click')
 
   it('lists each decision node with the upstreams of its protocol, picking none, not even the only one', async () => {
     const { w, ad, welcome } = await upstreams()
@@ -591,6 +618,146 @@ describe('LLM upstreams of the decision nodes', () => {
     await w.get('[data-testid="import-cancel"]').trigger('click')
     expect([upstreamOf(ws, ad), upstreamOf(ws, welcome)]).toEqual([{ d1x: null, d2x: null }, { w1: null }])
     expect([w.props('show'), w.emitted('imported')?.length]).toEqual([false, 1])
+  })
+
+  it('shows no model control until an upstream is picked', async () => {
+    const { w, ad, welcome } = await upstreams()
+    expect([modelControls(w, ad, 'd1x'), modelControls(w, ad, 'd2x'), modelControls(w, welcome, 'w1')]).toEqual([[], [], []])
+  })
+
+  it('offers the presets of a picked platform upstream, choosing none when it has several', async () => {
+    const { w, ad } = await upstreams()
+    await w.get(`[data-testid="import-upstream-${ad}-d1x-select"]`).setValue('platform:4')
+    const preset = w.get(`[data-testid="import-upstream-${ad}-d1x-preset"]`)
+    expect(preset.findAll('option').map((o) => [o.attributes('value'), o.text()])).toEqual([
+      ['', t('blueprintEditor.decision.choosePreset')],
+      ['41', 'GPT-4o'],
+      ['42', 'GPT-4o mini'],
+    ])
+    expect([(preset.element as HTMLSelectElement).value, preset.attributes('aria-label')]).toEqual(['', t('blueprintImport.upstream.pickPreset', { name: '广告检测(2) · d1' })])
+    expect([modelControls(w, ad, 'd1x'), modelControls(w, ad, 'd2x')]).toEqual([['preset'], []])
+  })
+
+  it('preselects the only preset of a picked platform upstream', async () => {
+    const { w, ad } = await upstreams()
+    await w.get(`[data-testid="import-upstream-${ad}-d2x-select"]`).setValue('platform:3')
+    expect(w.get(`[data-testid="import-upstream-${ad}-d2x-preset"]`).findAll('option').map((o) => o.attributes('value'))).toEqual(['', '31'])
+    expect(control(w, `import-upstream-${ad}-d2x-preset`).value).toBe('31')
+  })
+
+  it.each([
+    ['empty', []],
+    ['null', null],
+  ])('says a picked platform upstream has no presets when its preset list is %s, writing an empty model', async (_, presets) => {
+    const { ws, w, ad } = await upstreams({ ...UPSTREAMS, platform: UPSTREAMS.platform.map((p) => (p.id === 4 ? { ...p, presets } : p)) })
+    await w.get(`[data-testid="import-upstream-${ad}-d1x-select"]`).setValue('platform:4')
+    expect(modelControls(w, ad, 'd1x')).toEqual(['no-presets'])
+    expect(w.get(`[data-testid="import-upstream-${ad}-d1x-no-presets"]`).text()).toBe(t('blueprintImport.upstream.noPresets'))
+    await done(w)
+    expect(configOf(ws, ad)).toEqual({ d1x: { ...D1, llm_upstream: { kind: 'platform', id: 4 }, model: {} }, d2x: D2 })
+  })
+
+  it('asks for a model ID after picking a group upstream', async () => {
+    const { w, ad } = await upstreams()
+    await w.get(`[data-testid="import-upstream-${ad}-d1x-select"]`).setValue('group:8')
+    const input = w.get(`[data-testid="import-upstream-${ad}-d1x-model"]`)
+    expect([modelControls(w, ad, 'd1x'), (input.element as HTMLInputElement).value, input.attributes('placeholder'), input.attributes('aria-label')]).toEqual([
+      ['model'],
+      '',
+      t('blueprintEditor.decision.modelId'),
+      t('blueprintImport.upstream.pickModel', { name: '广告检测(2) · d1' }),
+    ])
+  })
+
+  it('writes the upstream and the chosen preset of each picked node when done, leaving the unpicked untouched', async () => {
+    const { ws, w, ad, welcome } = await upstreams()
+    await w.get(`[data-testid="import-upstream-${ad}-d1x-select"]`).setValue('platform:4')
+    await w.get(`[data-testid="import-upstream-${ad}-d1x-preset"]`).setValue('42')
+    await w.get(`[data-testid="import-upstream-${ad}-d2x-select"]`).setValue('platform:3')
+    await done(w)
+    expect(configOf(ws, ad)).toEqual({
+      d1x: { ...D1, llm_upstream: { kind: 'platform', id: 4 }, model: { preset_id: 42 } },
+      d2x: { ...D2, llm_upstream: { kind: 'platform', id: 3 }, model: { preset_id: 31 } },
+    })
+    expect(configOf(ws, welcome)).toEqual({ w1: W1 })
+  })
+
+  it('writes an empty model for a platform upstream whose preset was left unchosen', async () => {
+    const { ws, w, ad } = await upstreams()
+    await w.get(`[data-testid="import-upstream-${ad}-d1x-select"]`).setValue('platform:4')
+    await done(w)
+    expect(configOf(ws, ad)).toEqual({ d1x: { ...D1, llm_upstream: { kind: 'platform', id: 4 }, model: {} }, d2x: D2 })
+  })
+
+  it('writes an empty model when the only preset is unchosen again', async () => {
+    const { ws, w, ad } = await upstreams()
+    await w.get(`[data-testid="import-upstream-${ad}-d2x-select"]`).setValue('platform:3')
+    await w.get(`[data-testid="import-upstream-${ad}-d2x-preset"]`).setValue('')
+    await done(w)
+    expect(configOf(ws, ad)).toEqual({ d1x: D1, d2x: { ...D2, llm_upstream: { kind: 'platform', id: 3 }, model: {} } })
+  })
+
+  it.each([
+    ['  gpt-4.1\t', 'gpt-4.1'],
+    ['gpt 4 turbo', 'gpt 4 turbo'],
+    ['   ', ''],
+    ['', ''],
+  ])('writes the model ID %j of a group upstream trimmed as %j, with empty extra params', async (typed, written) => {
+    const { ws, w, ad } = await upstreams()
+    await w.get(`[data-testid="import-upstream-${ad}-d1x-select"]`).setValue('group:8')
+    await w.get(`[data-testid="import-upstream-${ad}-d1x-model"]`).setValue(typed)
+    await done(w)
+    expect(configOf(ws, ad)).toEqual({ d1x: { ...D1, llm_upstream: { kind: 'group', id: 8 }, model: { model_id: written, extra_params: '' } }, d2x: D2 })
+  })
+
+  it('writes an empty model ID for a group upstream whose model was never typed', async () => {
+    const { ws, w, ad } = await upstreams()
+    await w.get(`[data-testid="import-upstream-${ad}-d1x-select"]`).setValue('group:8')
+    await done(w)
+    expect(configOf(ws, ad)).toEqual({ d1x: { ...D1, llm_upstream: { kind: 'group', id: 8 }, model: { model_id: '', extra_params: '' } }, d2x: D2 })
+  })
+
+  it('drops the chosen preset when the upstream is changed, and picks the only one again', async () => {
+    const { ws, w, ad } = await upstreams()
+    const d1 = w.get(`[data-testid="import-upstream-${ad}-d1x-select"]`)
+    await d1.setValue('platform:4')
+    await w.get(`[data-testid="import-upstream-${ad}-d1x-preset"]`).setValue('41')
+    await d1.setValue('group:8')
+    expect(modelControls(w, ad, 'd1x')).toEqual(['model'])
+    await d1.setValue('platform:4')
+    expect(control(w, `import-upstream-${ad}-d1x-preset`).value).toBe('')
+    const d2 = w.get(`[data-testid="import-upstream-${ad}-d2x-select"]`)
+    await d2.setValue('platform:3')
+    await w.get(`[data-testid="import-upstream-${ad}-d2x-preset"]`).setValue('')
+    await d2.setValue('')
+    expect(modelControls(w, ad, 'd2x')).toEqual([])
+    await d2.setValue('platform:3')
+    expect(control(w, `import-upstream-${ad}-d2x-preset`).value).toBe('31')
+    await done(w)
+    expect(configOf(ws, ad)).toEqual({
+      d1x: { ...D1, llm_upstream: { kind: 'platform', id: 4 }, model: {} },
+      d2x: { ...D2, llm_upstream: { kind: 'platform', id: 3 }, model: { preset_id: 31 } },
+    })
+  })
+
+  it('writes nothing for a node whose upstream was picked and then put back to later', async () => {
+    const { ws, w, ad } = await upstreams()
+    const d1 = w.get(`[data-testid="import-upstream-${ad}-d1x-select"]`)
+    await d1.setValue('platform:4')
+    await w.get(`[data-testid="import-upstream-${ad}-d1x-preset"]`).setValue('41')
+    await d1.setValue('')
+    expect(modelControls(w, ad, 'd1x')).toEqual([])
+    await done(w)
+    expect(configOf(ws, ad)).toEqual({ d1x: D1, d2x: D2 })
+  })
+
+  it('writes neither upstream nor model when skipped after choosing both', async () => {
+    const { ws, w, ad, welcome } = await upstreams()
+    await w.get(`[data-testid="import-upstream-${ad}-d1x-select"]`).setValue('platform:4')
+    await w.get(`[data-testid="import-upstream-${ad}-d1x-preset"]`).setValue('41')
+    await w.get(`[data-testid="import-upstream-${ad}-d2x-select"]`).setValue('platform:3')
+    await w.get('[data-testid="import-cancel"]').trigger('click')
+    expect([configOf(ws, ad), configOf(ws, welcome)]).toEqual([{ d1x: D1, d2x: D2 }, { w1: W1 }])
   })
 
   // 疑似缺陷：「跳过」也走 finish()，把已经选了的写进去

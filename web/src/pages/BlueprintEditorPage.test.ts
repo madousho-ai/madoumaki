@@ -3557,10 +3557,12 @@ describe('BlueprintEditorPage', () => {
         const select = wrapper.get('[data-testid="placed-upstreams"] [data-testid="import-upstream-main-pppppp-select"]')
         expect((select.element as HTMLSelectElement).value).toBe('')
         await select.setValue('platform:3')
+        expect((wrapper.get('[data-testid="import-upstream-main-pppppp-preset"]').element as HTMLSelectElement).value).toBe('11')
         await wrapper.get('[data-testid="placed-upstreams-done"]').trigger('click')
         await flushPromises()
         const node = useWorkspaceStore().view.main.graph.nodes?.find((n) => n.id === 'pppppp')
-        expect([node?.ref, (node?.config as { llm_upstream?: unknown }).llm_upstream]).toEqual(['d2', { kind: 'platform', id: 3 }])
+        const config = node?.config as { llm_upstream?: unknown; model?: unknown }
+        expect([node?.ref, config.llm_upstream, config.model]).toEqual(['d2', { kind: 'platform', id: 3 }, { preset_id: 11 }])
         expect(has(wrapper, 'placed-upstreams')).toBe(false)
       })
 
@@ -3572,7 +3574,8 @@ describe('BlueprintEditorPage', () => {
         await wrapper.get('[data-testid="placed-upstreams-skip"]').trigger('click')
         await flushPromises()
         const node = useWorkspaceStore().view.main.graph.nodes?.find((n) => n.id === 'pppppp')
-        expect([(node?.config as { llm_upstream?: unknown }).llm_upstream, has(wrapper, 'placed-upstreams')]).toEqual([undefined, false])
+        const config = node?.config as { llm_upstream?: unknown; model?: unknown }
+        expect([config.llm_upstream, config.model, has(wrapper, 'placed-upstreams')]).toEqual([undefined, undefined, false])
       })
 
       it('says the fragment goes on the main blueprint while on a sub blueprint, and goes there', async () => {
