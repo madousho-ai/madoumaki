@@ -3,8 +3,8 @@ layout: home
 
 hero:
   name: Madoumaki
-  text: 面向 Telegram 群的低代码 bot 框架
-  tagline: 欢迎新人、审入群申请、删广告，在网页上用蓝图拼出来，不用写代码。
+  text: Telegram 群 Bot 托管平台
+  tagline: 使用<span class="hero-hint" title="抄 UE 的">类 UE 蓝图</span>的方式实现删广告、审入群、迎新人、LLM 自动评论等。
   image:
     light: /images/blueprint-light.webp
     dark: /images/blueprint-dark.webp
@@ -14,21 +14,12 @@ hero:
       text: 快速上手
       link: /guide/getting-started
     - theme: alt
-      text: 功能一览
-      link: /guide/tour
-    - theme: alt
       text: 在线演示
       link: /demo/
       target: _self
     - theme: alt
-      text: 让 AI 来
-      link: '#tldr'
-    - theme: alt
-      text: 部署
-      link: /deploy/
-    - theme: alt
-      text: GitHub
-      link: https://github.com/madousho-ai/madoumaki
+      text: 功能一览
+      link: /guide/tour
 
 features:
   - title: 蓝图

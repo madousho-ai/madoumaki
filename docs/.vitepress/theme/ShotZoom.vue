@@ -5,7 +5,7 @@ const src = ref('')
 const alt = ref('')
 
 function onClick(e: MouseEvent) {
-  const img = (e.target as HTMLElement | null)?.closest<HTMLImageElement>('.shot img')
+  const img = (e.target as HTMLElement | null)?.closest<HTMLImageElement>('.shot img, .VPHero img.image-src')
   if (!img) return
   src.value = img.currentSrc || img.src
   alt.value = img.alt

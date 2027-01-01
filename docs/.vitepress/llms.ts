@@ -80,7 +80,7 @@ export function toPlainMarkdown(site: Site, srcDir: string, page: string): { tit
 function homeMarkdown(site: Site, srcDir: string): string {
   const raw = fs.readFileSync(path.join(srcDir, 'index.md'), 'utf8')
   const lines = [`# ${site.title}`, '', `> ${site.description}`, '']
-  const tagline = raw.match(/^\s+tagline:\s*(.+)$/m)?.[1]
+  const tagline = raw.match(/^\s+tagline:\s*(.+)$/m)?.[1]?.replace(/<[^>]+>/g, '')
   if (tagline) lines.push(tagline, '')
   for (const m of raw.matchAll(/- title: (.+)\n\s+details: (.+)/g)) lines.push(`- **${m[1]}**：${m[2]}`)
   lines.push('', `文档目录见 ${site.origin}${site.base}llms.txt。`)

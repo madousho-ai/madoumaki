@@ -808,6 +808,9 @@ body {
 .VPHero .tagline {
   color: var(--mm-soft);
 }
+.VPHero .hero-hint {
+  cursor: help;
+}
 .VPHero .image-src {
   width: 100%;
   height: auto;
@@ -817,6 +820,7 @@ body {
   border: 1px solid var(--mm-edge);
   border-radius: var(--mm-radius);
   box-shadow: var(--mm-shadow);
+  cursor: zoom-in;
 }
 
 .VPFeature {
