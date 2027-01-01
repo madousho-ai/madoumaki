@@ -44,8 +44,8 @@ description: 不用部署，先看看管理面板长什么样：登录、搭蓝�
 ### 蓝图
 
 <div class="shot">
-  <img class="light-only" alt="蓝图页：两个蓝图组，每张蓝图带事件种类、启用开关、调试模式、执行失败时和版本" src="../images/tour/blueprints-light.webp" width="1440" height="900" loading="lazy">
-  <img class="dark-only" alt="蓝图页：两个蓝图组，每张蓝图带事件种类、启用开关、调试模式、执行失败时和版本" src="../images/tour/blueprints-dark.webp" width="1440" height="900" loading="lazy">
+  <img class="light-only" alt="蓝图页：左边是文件夹树，主蓝图和反垃圾、欢迎两个文件夹里的子蓝图；顶上是工作区状态和谁正在编辑；右边是主蓝图的编辑器" src="../images/tour/blueprints-light.webp" width="1440" height="900" loading="lazy">
+  <img class="dark-only" alt="蓝图页：左边是文件夹树，主蓝图和反垃圾、欢迎两个文件夹里的子蓝图；顶上是工作区状态和谁正在编辑；右边是主蓝图的编辑器" src="../images/tour/blueprints-dark.webp" width="1440" height="900" loading="lazy">
 </div>
 
 每个群有一张主蓝图和任意张子蓝图。群里所有事件都从主蓝图进来；子蓝图像一个方法，只有被主蓝图调用时才执行。蓝图页左边是文件夹树：最上面是主蓝图，下面是子蓝图，标着未提交、有结构错误、调试中、未被主蓝图调用；右边是打开的那张蓝图的编辑器。顶上一行是工作区的状态：有几张蓝图没提交、工作区从哪次提交开始，可以丢弃改动或打开提交历史。
@@ -57,11 +57,11 @@ description: 不用部署，先看看管理面板长什么样：登录、搭蓝�
 ### 蓝图编辑器
 
 <div class="shot">
-  <img class="light-only" alt="蓝图编辑器：左边是节点面板，画布上是一张审入群申请的蓝图" src="../images/tour/editor-light.webp" width="1440" height="900" loading="lazy">
-  <img class="dark-only" alt="蓝图编辑器：左边是节点面板，画布上是一张审入群申请的蓝图" src="../images/tour/editor-dark.webp" width="1440" height="900" loading="lazy">
+  <img class="light-only" alt="蓝图编辑器：左边是节点面板，画布上是主蓝图里审入群申请的那一段" src="../images/tour/editor-light.webp" width="1440" height="900" loading="lazy">
+  <img class="dark-only" alt="蓝图编辑器：左边是节点面板，画布上是主蓝图里审入群申请的那一段" src="../images/tour/editor-dark.webp" width="1440" height="900" loading="lazy">
 </div>
 
-左边是节点面板，点击或拖到画布上就添加一个节点。图上只有执行线，管先后顺序；节点要读消息、参与者时，在它的引用输入框里填 `evt.sender`、`evt.reply_message` 这样的引用路径，要读决策节点的答案时，在条件表达式里写蓝图引用名。顶上有蓝图设置、临时执行日志、试跑和提交。图里这张蓝图先让决策节点看一眼入群申请，再由条件节点决定直接批准，还是私聊管理员请他们看看。每种节点能做什么见[节点](../reference/nodes)。
+左边是节点面板，点击或拖到画布上就添加一个节点。图上只有执行线，管先后顺序；节点要读消息、参与者时，在它的引用输入框里填 `evt.sender`、`evt.reply_message` 这样的引用路径，要读决策节点的答案时，在条件表达式里写蓝图引用名。顶上有蓝图设置、临时执行日志、试跑和提交。图里是主蓝图审入群申请的那一段：先让决策节点看一眼入群申请，再由条件节点决定直接批准，还是私聊管理员请他们看看。每种节点能做什么见[节点](../reference/nodes)。
 
 主蓝图会收到群里的每一个事件：群管理员和 bot 发的消息、每一次编辑都会进来。消息源后面先放一个快捷条件，勾上「不是群管理员发的」「不是 bot」「没编辑过」这些项，再接决策节点，免得每条消息都花一次 LLM 调用；不然开着调试模式时，临时执行日志也很快就被冲掉。消息源后面不经过任何判断就到决策节点时，编辑器会给一条提示。
 
@@ -91,34 +91,34 @@ description: 不用部署，先看看管理面板长什么样：登录、搭蓝�
 
 <div class="shot-pair">
   <div class="shot">
-    <img class="light-only" alt="决策节点的检查器：LLM上游、模型预设、发给LLM上游的材料和两个问题" src="../images/tour/node-decision-light.webp" width="467" height="969" loading="lazy">
-    <img class="dark-only" alt="决策节点的检查器：LLM上游、模型预设、发给LLM上游的材料和两个问题" src="../images/tour/node-decision-dark.webp" width="467" height="969" loading="lazy">
+    <img class="light-only" alt="决策节点的检查器：材料、LLM上游、模型预设、发给LLM上游的材料和两个问题" src="../images/tour/node-decision-light.webp" width="440" height="869" loading="lazy">
+    <img class="dark-only" alt="决策节点的检查器：材料、LLM上游、模型预设、发给LLM上游的材料和两个问题" src="../images/tour/node-decision-dark.webp" width="440" height="869" loading="lazy">
   </div>
   <div class="shot">
-    <img class="light-only" alt="条件节点的检查器：一行条件表达式 d1.human.prob < 0.8" src="../images/tour/node-condition-light.webp" width="467" height="969" loading="lazy">
-    <img class="dark-only" alt="条件节点的检查器：一行条件表达式 d1.human.prob < 0.8" src="../images/tour/node-condition-dark.webp" width="467" height="969" loading="lazy">
+    <img class="light-only" alt="条件节点的检查器：一行条件表达式 d2.human.prob < 0.8" src="../images/tour/node-condition-light.webp" width="440" height="869" loading="lazy">
+    <img class="dark-only" alt="条件节点的检查器：一行条件表达式 d2.human.prob < 0.8" src="../images/tour/node-condition-dark.webp" width="440" height="869" loading="lazy">
   </div>
 </div>
 
 点一个节点，右边的检查器里改它的配置。左图是决策节点：选LLM上游和模型预设，勾上要发给LLM上游的材料，再写问题，可以是是 / 否题，也可以是选项题。右图是条件节点：写一行条件表达式。能写什么见[条件表达式](../reference/expressions)。
 
 <div class="shot">
-  <img class="light-only" alt="条件表达式输入框：打出 d1.reason. 后列出 answer、confidence、prob、probs 和它们的类型" src="../images/tour/node-condition-complete-light.webp" width="466" height="151" loading="lazy">
-  <img class="dark-only" alt="条件表达式输入框：打出 d1.reason. 后列出 answer、confidence、prob、probs 和它们的类型" src="../images/tour/node-condition-complete-dark.webp" width="466" height="151" loading="lazy">
+  <img class="light-only" alt="条件表达式输入框：打出 d2.reason. 后列出 answer、confidence、prob、probs 和它们的类型" src="../images/tour/node-condition-complete-light.webp" width="440" height="151" loading="lazy">
+  <img class="dark-only" alt="条件表达式输入框：打出 d2.reason. 后列出 answer、confidence、prob、probs 和它们的类型" src="../images/tour/node-condition-complete-dark.webp" width="440" height="151" loading="lazy">
 </div>
 
-写条件表达式时，打出蓝图引用名和一个点，输入框会列出这里能读的字段和它们的类型。比如 d1 是决策节点，reason 是它的一个选项题，打出 d1.reason. 就会列出 answer、confidence、prob 和 probs。
+写条件表达式时，打出蓝图引用名和一个点，输入框会列出这里能读的字段和它们的类型。比如 d2 是决策节点，reason 是它的一个选项题，打出 d2.reason. 就会列出 answer、confidence、prob 和 probs。
 
 ### 试跑
 
 <div class="shot">
-  <img class="light-only" alt="试跑窗口：ad-check 只列普通消息的执行记录，从里面挑一条样例" src="../images/tour/dry-run-pick-light.webp" width="1440" height="900" loading="lazy">
-  <img class="dark-only" alt="试跑窗口：ad-check 只列普通消息的执行记录，从里面挑一条样例" src="../images/tour/dry-run-pick-dark.webp" width="1440" height="900" loading="lazy">
+  <img class="light-only" alt="试跑窗口：在子蓝图广告检测上单独试跑，先填普通输入，再从普通消息的执行记录里挑一条样例" src="../images/tour/dry-run-pick-light.webp" width="1440" height="900" loading="lazy">
+  <img class="dark-only" alt="试跑窗口：在子蓝图广告检测上单独试跑，先填普通输入，再从普通消息的执行记录里挑一条样例" src="../images/tour/dry-run-pick-dark.webp" width="1440" height="900" loading="lazy">
 </div>
 
 <div class="shot">
-  <img class="light-only" alt="试跑结果：join-review 的执行步骤，私聊管理员和记录都标着没有真做" src="../images/tour/dry-run-light.webp" width="1440" height="900" loading="lazy">
-  <img class="dark-only" alt="试跑结果：join-review 的执行步骤，私聊管理员和记录都标着没有真做" src="../images/tour/dry-run-dark.webp" width="1440" height="900" loading="lazy">
+  <img class="light-only" alt="试跑结果：主蓝图跑一条入群申请，私聊管理员标着没有真做" src="../images/tour/dry-run-light.webp" width="1440" height="900" loading="lazy">
+  <img class="dark-only" alt="试跑结果：主蓝图跑一条入群申请，私聊管理员标着没有真做" src="../images/tour/dry-run-dark.webp" width="1440" height="900" loading="lazy">
 </div>
 
 试跑拿一条执行记录、临时执行日志或者手填的样例，对工作区里还没提交的图跑一遍：在主蓝图上试跑整条路，在子蓝图上单独试跑时要自己填普通输入。决策节点会真的调用LLM上游，处理节点不真做，只显示会做什么，结果也不存。跑完画布上标出走过的节点，右边是每一步的输入和输出；处理节点标着「没有真做」，下面写着它本来会做什么，比如会私聊哪几位管理员、发什么话。
@@ -126,8 +126,8 @@ description: 不用部署，先看看管理面板长什么样：登录、搭蓝�
 ### 提交历史
 
 <div class="shot">
-  <img class="light-only" alt="版本历史：v3 是当前版本，v2、v1 可以查看或恢复" src="../images/tour/versions-light.webp" width="1440" height="900" loading="lazy">
-  <img class="dark-only" alt="版本历史：v3 是当前版本，v2、v1 可以查看或恢复" src="../images/tour/versions-dark.webp" width="1440" height="900" loading="lazy">
+  <img class="light-only" alt="提交历史：#41 是最新提交，更早的提交可以看改了什么或回到这里，其中有回到某次、合并和导入生成的提交" src="../images/tour/versions-light.webp" width="1440" height="900" loading="lazy">
+  <img class="dark-only" alt="提交历史：#41 是最新提交，更早的提交可以看改了什么或回到这里，其中有回到某次、合并和导入生成的提交" src="../images/tour/versions-dark.webp" width="1440" height="900" loading="lazy">
 </div>
 
 每次提交是整套蓝图的一个状态：主蓝图、每张子蓝图各是哪一版，加上文件夹。提交历史按时间列出每次提交，带提交人、提交说明和这次改了什么；执行记录上也标着当时跑的是哪次提交。点一个旧提交的「回到这里」，会用它的内容生成一个新提交，历史不改写。
@@ -137,8 +137,8 @@ description: 不用部署，先看看管理面板长什么样：登录、搭蓝�
 ### 导出和导入
 
 <div class="shot">
-  <img class="light-only" alt="导入蓝图：导入刚下载的 join-review，名字改成 join-review (2)，可以创建或跳过这张" src="../images/tour/import-light.webp" width="1440" height="900" loading="lazy">
-  <img class="dark-only" alt="导入蓝图：导入刚下载的 join-review，名字改成 join-review (2)，可以创建或跳过这张" src="../images/tour/import-dark.webp" width="1440" height="900" loading="lazy">
+  <img class="light-only" alt="导入蓝图：bundle 文件里有广告检测和入群欢迎词两张子蓝图，选放进哪个文件夹" src="../images/tour/import-light.webp" width="1440" height="900" loading="lazy">
+  <img class="dark-only" alt="导入蓝图：bundle 文件里有广告检测和入群欢迎词两张子蓝图，选放进哪个文件夹" src="../images/tour/import-dark.webp" width="1440" height="900" loading="lazy">
 </div>
 
 蓝图导出成一个 bundle 文件，拿到别的群导入。有三种：勾选几张子蓝图导出；在主蓝图上框选一组节点，导出成主蓝图片段，连带它调用到的子蓝图；整群导出主蓝图、所有子蓝图和文件夹。导出的是工作区基于的那次提交，没提交过的不导出。和群绑定的配置（选的LLM上游、私聊的指定收件人、指定要 @ 的人）不导出；导出时可以给所有 KV 节点的键加同一个前缀，免得和对方群KV库里已有的键撞上。
@@ -150,8 +150,8 @@ description: 不用部署，先看看管理面板长什么样：登录、搭蓝�
 ### 执行记录
 
 <div class="shot">
-  <img class="light-only" alt="执行记录列表：按蓝图、事件种类、标签和时间筛选" src="../images/tour/records-light.webp" width="1440" height="900" loading="lazy">
-  <img class="dark-only" alt="执行记录列表：按蓝图、事件种类、标签和时间筛选" src="../images/tour/records-dark.webp" width="1440" height="900" loading="lazy">
+  <img class="light-only" alt="执行记录列表：按事件种类、标签、时间和子蓝图筛选" src="../images/tour/records-light.webp" width="1440" height="900" loading="lazy">
+  <img class="dark-only" alt="执行记录列表：按事件种类、标签、时间和子蓝图筛选" src="../images/tour/records-dark.webp" width="1440" height="900" loading="lazy">
 </div>
 
 执行过记录节点的执行都留在这里，带当时的执行链和节点图。可以按事件种类、标签和时间筛选，也可以只看经过某张子蓝图的执行，还可以导出或删除。
@@ -159,8 +159,8 @@ description: 不用部署，先看看管理面板长什么样：登录、搭蓝�
 ### 执行记录详情
 
 <div class="shot">
-  <img class="light-only" alt="执行记录 #1003：事件快照、材料增强、节点图、每一步的结果和取过的资料" src="../images/tour/record-detail-light.webp" width="1440" height="1880" loading="lazy">
-  <img class="dark-only" alt="执行记录 #1003：事件快照、材料增强、节点图、每一步的结果和取过的资料" src="../images/tour/record-detail-dark.webp" width="1440" height="1880" loading="lazy">
+  <img class="light-only" alt="执行记录 #1003：事件快照、节点图、每一步的结果和取过的资料" src="../images/tour/record-detail-light.webp" width="1440" height="1674" loading="lazy">
+  <img class="dark-only" alt="执行记录 #1003：事件快照、节点图、每一步的结果和取过的资料" src="../images/tour/record-detail-dark.webp" width="1440" height="1674" loading="lazy">
 </div>
 
 一条执行记录里能看到当时的事件快照、材料增强开了哪几项、取过哪些资料；节点图上标着执行顺序，右边是每一步，调用的子蓝图里的步骤嵌在子蓝图引用下：决策节点每个问题的答案和概率，条件节点读到的值、走了「是」还是「否」，私聊管理员发出的文字和每个收件人。判错了就能找到是哪一步出的问题。
