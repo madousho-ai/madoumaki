@@ -75,13 +75,14 @@ func TestTheAntispamFactsExampleImportsIntoAFreshGroup(t *testing.T) {
 	markspamNil := []problem{{Location: "nodes/del/inputs/message", Code: "maybe_nil"}}
 	recStorageOff := problem{Location: "nodes/rec/config/image_storage", Code: "grant_off", Param: "image_storage"}
 	reportNil := []problem{{Location: "nodes/d1/inputs/material", Code: "maybe_nil"}, {Location: "nodes/del/inputs/message", Code: "maybe_nil"}}
+	hamStorageOff := problem{Location: "nodes/rec_ham/config/image_storage", Code: "grant_off", Param: "image_storage"}
 
 	w := f.importFragment(t, b, newKeys, newIDs, "cmds")
 	check := testutil.Do[checkAnswer](t, f.Owner, http.MethodPost, f.path("blueprint-check"), w, http.StatusOK)
 	testutil.Eq(t, "check", check, checkAnswer{Blueprints: map[string]issues{
 		"main":     {Errors: []problem{}, Warnings: []problem{}},
 		"kauto001": {Errors: []problem{}, Warnings: append(append([]problem{}, enrichOff...), noImages("d1"), noImages("d2"), noImages("d3"))},
-		"krep0001": {Errors: []problem{}, Warnings: append(append(append([]problem{}, reportNil...), enrichOff...), noImages("d1"))},
+		"krep0001": {Errors: []problem{}, Warnings: append(append(append([]problem{}, reportNil...), enrichOff...), hamStorageOff, noImages("d1"))},
 		"kmark001": {Errors: []problem{}, Warnings: append(append([]problem{}, markspamNil...), recStorageOff)},
 		"kwl00001": {Errors: []problem{}, Warnings: []problem{}},
 	}})
@@ -90,7 +91,7 @@ func TestTheAntispamFactsExampleImportsIntoAFreshGroup(t *testing.T) {
 	offs := []turnedOff{{"start", "references"}, {"start", "public_pages"}, {"start", "images"}, {"start", "personal_channel"}, {"rec", "image_storage"}}
 	testutil.Eq(t, "commit", commitView{Committed: c.Commit != nil, TurnedOff: c.TurnedOff, Issues: c.Issues}, commitView{
 		Committed: true,
-		TurnedOff: map[string][]turnedOff{"kauto001": offs, "krep0001": offs, "kmark001": {{"rec", "image_storage"}}},
+		TurnedOff: map[string][]turnedOff{"kauto001": offs, "krep0001": append(append([]turnedOff{}, offs...), turnedOff{"rec_ham", "image_storage"}), "kmark001": {{"rec", "image_storage"}}},
 		Issues: map[string]issues{
 			"main":     {Errors: []problem{}, Warnings: []problem{}},
 			"kauto001": {Errors: []problem{}, Warnings: []problem{}},

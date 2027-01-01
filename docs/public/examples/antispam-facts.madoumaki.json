@@ -678,7 +678,7 @@
     {
       "key": "report",
       "name": "举报广告",
-      "description": "群员回复一条消息发 /report：LLM 按群规判定是 spam 就删除并记录；每人 5 秒冷却",
+      "description": "群员回复一条消息发 /report：LLM 按群规判定是 spam 就删除并记录，不是就回复举报人并记录；每条消息只受理一次，每人 5 秒冷却",
       "graph": {
         "schema": 4,
         "nodes": [
@@ -766,11 +766,44 @@
             }
           },
           {
+            "id": "once",
+            "kind": "kv_write",
+            "ref": "kvdb2",
+            "pos": [
+              1200,
+              0
+            ],
+            "name": "记下被举报的消息",
+            "description": "每条消息 30 天内只受理一次举报，谁举报的都算；值是第一个举报人",
+            "config": {
+              "op": "set",
+              "key": "spam:reported:{{ evt.reply_message.id }}",
+              "value": "{{ evt.sender.id }}",
+              "if": "absent",
+              "expiry": "seconds",
+              "expires_in": "2592000",
+              "max_wait": 5
+            }
+          },
+          {
+            "id": "c4",
+            "kind": "condition",
+            "ref": "c4",
+            "pos": [
+              1500,
+              0
+            ],
+            "name": "这条消息没被举报过",
+            "config": {
+              "expr": "kvdb2.ok"
+            }
+          },
+          {
             "id": "d1",
             "kind": "decision",
             "ref": "d1",
             "pos": [
-              1200,
+              1800,
               0
             ],
             "name": "LLM 判断被举报的消息",
@@ -823,7 +856,7 @@
             "kind": "condition",
             "ref": "c3",
             "pos": [
-              1500,
+              2100,
               0
             ],
             "name": "按群规该删",
@@ -836,7 +869,7 @@
             "kind": "add_labels",
             "ref": "l1",
             "pos": [
-              1800,
+              2400,
               0
             ],
             "name": "标记漏判和举报",
@@ -853,7 +886,7 @@
             "kind": "delete_message",
             "ref": "a1",
             "pos": [
-              2100,
+              2700,
               0
             ],
             "name": "删除被举报的消息",
@@ -869,10 +902,65 @@
             "kind": "record_sink",
             "ref": "r1",
             "pos": [
-              2400,
+              3000,
               0
             ],
             "name": "记录",
+            "config": {
+              "image_storage": "stored"
+            },
+            "inputs": {
+              "subject": {
+                "ref": "evt.reply_message"
+              }
+            }
+          },
+          {
+            "id": "reply",
+            "kind": "send_message",
+            "ref": "a2",
+            "pos": [
+              2400,
+              200
+            ],
+            "name": "回复举报人",
+            "config": {
+              "text": "没有检测到广告，这次举报已记录。",
+              "mention_admins": false,
+              "mentions": [],
+              "delete_after": 0
+            },
+            "inputs": {
+              "@reply": {
+                "ref": "evt.message"
+              }
+            }
+          },
+          {
+            "id": "lab_ham",
+            "kind": "add_labels",
+            "ref": "l2",
+            "pos": [
+              2700,
+              200
+            ],
+            "name": "标记举报未检出",
+            "config": {
+              "labels": [
+                "reported_spam",
+                "ham"
+              ]
+            }
+          },
+          {
+            "id": "rec_ham",
+            "kind": "record_sink",
+            "ref": "r2",
+            "pos": [
+              3000,
+              200
+            ],
+            "name": "记录未检出的举报",
             "config": {
               "image_storage": "stored"
             },
@@ -902,6 +990,16 @@
           {
             "from": "c2",
             "port": "yes",
+            "to": "once"
+          },
+          {
+            "from": "once",
+            "port": "out",
+            "to": "c4"
+          },
+          {
+            "from": "c4",
+            "port": "yes",
             "to": "d1"
           },
           {
@@ -923,6 +1021,21 @@
             "from": "del",
             "port": "out",
             "to": "rec"
+          },
+          {
+            "from": "c3",
+            "port": "no",
+            "to": "reply"
+          },
+          {
+            "from": "reply",
+            "port": "out",
+            "to": "lab_ham"
+          },
+          {
+            "from": "lab_ham",
+            "port": "out",
+            "to": "rec_ham"
           }
         ]
       }
