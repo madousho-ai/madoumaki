@@ -4,6 +4,8 @@ RUN corepack enable
 COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY web/ ./
+# vue-tsc 也检查测试文件，rename.test.ts 读 Go 那边的用例表
+COPY internal/condexpr/testdata/rename_cases.json /src/internal/condexpr/testdata/
 # 构建上下文不带 .git，构建信息只能由 make image 用 --build-arg 传进来
 ARG MADOUMAKI_BUILD_TAG=
 ARG MADOUMAKI_BUILD_COMMIT=
