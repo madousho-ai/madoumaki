@@ -73,6 +73,7 @@ func TestTheAntispamFactsExampleImportsIntoAFreshGroup(t *testing.T) {
 	}
 	// The reply is only checked for nil by a condition, which the check does not narrow by.
 	markspamNil := []problem{{Location: "nodes/del/inputs/message", Code: "maybe_nil"}}
+	recStorageOff := problem{Location: "nodes/rec/config/image_storage", Code: "grant_off", Param: "image_storage"}
 	reportNil := []problem{{Location: "nodes/d1/inputs/material", Code: "maybe_nil"}, {Location: "nodes/del/inputs/message", Code: "maybe_nil"}}
 
 	w := f.importFragment(t, b, newKeys, newIDs, "cmds")
@@ -81,7 +82,7 @@ func TestTheAntispamFactsExampleImportsIntoAFreshGroup(t *testing.T) {
 		"main":     {Errors: []problem{}, Warnings: []problem{}},
 		"kauto001": {Errors: []problem{}, Warnings: append(append([]problem{}, enrichOff...), noImages("d1"), noImages("d2"), noImages("d3"))},
 		"krep0001": {Errors: []problem{}, Warnings: append(append(append([]problem{}, reportNil...), enrichOff...), noImages("d1"))},
-		"kmark001": {Errors: []problem{}, Warnings: markspamNil},
+		"kmark001": {Errors: []problem{}, Warnings: append(append([]problem{}, markspamNil...), recStorageOff)},
 		"kwl00001": {Errors: []problem{}, Warnings: []problem{}},
 	}})
 
@@ -89,7 +90,7 @@ func TestTheAntispamFactsExampleImportsIntoAFreshGroup(t *testing.T) {
 	offs := []turnedOff{{"start", "references"}, {"start", "public_pages"}, {"start", "images"}, {"start", "personal_channel"}, {"rec", "image_storage"}}
 	testutil.Eq(t, "commit", commitView{Committed: c.Commit != nil, TurnedOff: c.TurnedOff, Issues: c.Issues}, commitView{
 		Committed: true,
-		TurnedOff: map[string][]turnedOff{"kauto001": offs, "krep0001": offs},
+		TurnedOff: map[string][]turnedOff{"kauto001": offs, "krep0001": offs, "kmark001": {{"rec", "image_storage"}}},
 		Issues: map[string]issues{
 			"main":     {Errors: []problem{}, Warnings: []problem{}},
 			"kauto001": {Errors: []problem{}, Warnings: []problem{}},

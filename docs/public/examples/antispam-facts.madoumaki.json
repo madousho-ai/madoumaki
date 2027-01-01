@@ -930,7 +930,7 @@
     {
       "key": "markspam",
       "name": "标记广告",
-      "description": "管理员回复一条消息发 /spam：打 spam、manual_spam 标签，删除被回复的消息并记录",
+      "description": "管理员回复一条消息发 /spam：打 spam、manual_spam 标签，记录后删除被回复的消息",
       "graph": {
         "schema": 4,
         "nodes": [
@@ -1001,36 +1001,35 @@
             }
           },
           {
+            "id": "rec",
+            "kind": "record_sink",
+            "ref": "r1",
+            "pos": [
+              1200,
+              0
+            ],
+            "name": "记录",
+            "config": {
+              "image_storage": "stored"
+            },
+            "inputs": {
+              "subject": {
+                "ref": "evt.reply_message"
+              }
+            }
+          },
+          {
             "id": "del",
             "kind": "delete_message",
             "ref": "a1",
             "pos": [
-              1200,
+              1500,
               0
             ],
             "name": "删除被回复的消息",
             "config": {},
             "inputs": {
               "message": {
-                "ref": "evt.reply_message"
-              }
-            }
-          },
-          {
-            "id": "rec",
-            "kind": "record_sink",
-            "ref": "r1",
-            "pos": [
-              1500,
-              0
-            ],
-            "name": "记录",
-            "description": "没有决策节点，存不了图片",
-            "config": {
-              "image_storage": "metadata"
-            },
-            "inputs": {
-              "subject": {
                 "ref": "evt.reply_message"
               }
             }
@@ -1055,12 +1054,12 @@
           {
             "from": "lab",
             "port": "out",
-            "to": "del"
+            "to": "rec"
           },
           {
-            "from": "del",
+            "from": "rec",
             "port": "out",
-            "to": "rec"
+            "to": "del"
           }
         ]
       }
