@@ -51,7 +51,7 @@ func (e *frame) enrichImages(ctx context.Context, snap material.Snapshot, blocks
 	if slices.Contains(blocks, material.BlockSender) {
 		uses = append(uses, e.senderImages(ctx, snap, s, ch)...)
 	}
-	if slices.Contains(blocks, material.BlockMessage) && e.snap.Message != nil && snap.Message.ID == e.snap.Message.ID {
+	if slices.Contains(blocks, material.BlockMessage) && e.eventMessageOrItsReply(snap.Message) {
 		uses = append(uses, messageImages(ctx, snap, s)...)
 	}
 	if len(uses) == 0 {
@@ -136,6 +136,14 @@ func (e *frame) senderImages(ctx context.Context, snap material.Snapshot, s *enr
 		}
 	}
 	return uses
+}
+
+func (e *frame) eventMessageOrItsReply(m *material.Message) bool {
+	cur := e.snap.Message
+	if cur == nil || m == nil {
+		return false
+	}
+	return m.ID == cur.ID || (cur.Reply != nil && m.ID == cur.Reply.ID)
 }
 
 func messageImages(ctx context.Context, snap material.Snapshot, s *enrich.Session) []imageUse {

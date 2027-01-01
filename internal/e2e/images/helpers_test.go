@@ -68,7 +68,9 @@ type groupOpts struct {
 	owner int64
 	// stored false gives the group a grant exception without image storage, so it only borrows from
 	// the pool.
-	stored bool
+	stored   bool
+	material string
+	blocks   []string
 }
 
 func (e *env) group(t *testing.T, o groupOpts) *grp {
@@ -83,9 +85,14 @@ func (e *env) group(t *testing.T, o groupOpts) *grp {
 	if o.stored {
 		storage = "stored"
 	}
-	graph := bp.ChainFrom(bp.MessageSource().Enrich(nodes.EnrichImages),
-		bp.Decision(bp.Platform(e.up, e.preset), bp.YesNo("spam", "是否广告")),
-		bp.Record().Set("image_storage", storage))
+	decision := bp.Decision(bp.Platform(e.up, e.preset), bp.YesNo("spam", "是否广告"))
+	if o.material != "" {
+		decision = decision.Input("material", o.material)
+	}
+	if o.blocks != nil {
+		decision = decision.Set("blocks", o.blocks)
+	}
+	graph := bp.ChainFrom(bp.MessageSource().Enrich(nodes.EnrichImages), decision, bp.Record().Set("image_storage", storage))
 	c := e.Login(t, g.Owner)
 	head := bp.CommitMain(t, e.AppEnv, g.ID, c.TelegramID, graph).Commit
 	return &grp{ServedGroup: g, owner: c, head: head, graph: graph}
