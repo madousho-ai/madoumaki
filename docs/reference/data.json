@@ -1906,7 +1906,7 @@
                 "type": "image"
               }
             },
-            "model": "sors-2b",
+            "model": "Sors-2B",
             "questions": {
               "q1": {
                 "type": "noul",

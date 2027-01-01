@@ -92,7 +92,7 @@ func materialExample() RefMaterialExample {
 	for _, p := range []struct {
 		protocol, model string
 		structured      bool
-	}{{llmclient.ProtocolJev, "sors-2b", false}, {llmclient.ProtocolOpenAI, "your-model", true}} {
+	}{{llmclient.ProtocolJev, "Sors-2B", false}, {llmclient.ProtocolOpenAI, "your-model", true}} {
 		r := req
 		r.ModelID = p.model
 		path, header, body, err := llmclient.Request(p.protocol, r, p.structured)
