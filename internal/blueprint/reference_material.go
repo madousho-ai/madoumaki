@@ -39,7 +39,7 @@ func materialReference() RefMaterial {
 
 func materialExample() RefMaterialExample {
 	str := func(s string) *string { return &s }
-	text := "新烤的手工饼干，想要的私聊 @example_bot"
+	text := "接插画约稿，头像、立绘都能画，私聊 @example_bot"
 	snap := material.Snapshot{
 		V: material.SchemaVersion, Event: material.EventMessage,
 		Chat: material.Chat{ID: -10001, Type: "supergroup", Title: "示例群"},
@@ -47,12 +47,12 @@ func materialExample() RefMaterialExample {
 			ID:            1,
 			From:          &material.Person{ID: 10001, Name: "示例用户", Username: str("example_user")},
 			Text:          material.OptString(text),
-			ForwardOrigin: &material.Origin{Type: "channel", Name: "示例小铺", Username: str("example_channel")},
-			Buttons:       [][]material.Button{{{Text: "看看小铺", URL: str("https://t.me/example_channel")}}},
+			ForwardOrigin: &material.Origin{Type: "channel", Name: "示例画室", Username: str("example_channel")},
+			Buttons:       [][]material.Button{{{Text: "看看作品", URL: str("https://t.me/example_channel")}}},
 		},
 	}
-	bio := "示例小铺店主，卖手工饼干 @example_channel"
-	channel := &material.RefProfile{Kind: "channel", Name: "示例小铺", About: "这是一个虚构的示例频道", Audience: "100 subscribers"}
+	bio := "示例画室的画师，接约稿 @example_channel"
+	channel := &material.RefProfile{Kind: "channel", Name: "示例画室", About: "这是一个虚构的示例频道", Audience: "100 subscribers"}
 	refs := map[string]*material.RefProfile{
 		"username:example_bot":     {Kind: "bot", Name: "示例 Bot", About: "这是一个虚构的示例 Bot"},
 		"username:example_channel": channel,
@@ -64,8 +64,8 @@ func materialExample() RefMaterialExample {
 		References:    refs,
 		BioLinks:      map[string][]material.BioLink{material.BlockSender: {{Text: "@example_channel", Profile: channel}}},
 		Channel: map[string]*material.ChannelMaterial{material.BlockSender: {
-			Title: "示例小铺", Username: "example_channel", Subscribers: 100, Description: "这是一个虚构的示例频道",
-			LatestPost: &material.ChannelPost{Date: time.Date(2026, 12, 30, 8, 0, 0, 0, time.UTC), Text: "今天上新了燕麦饼干，想要的私聊 @example_bot"},
+			Title: "示例画室", Username: "example_channel", Subscribers: 100, Description: "这是一个虚构的示例频道",
+			LatestPost: &material.ChannelPost{Date: time.Date(2026, 12, 30, 8, 0, 0, 0, time.UTC), Text: "这个月的约稿还有 3 个空位，私聊 @example_bot"},
 		}},
 		Images: map[string]material.ImageRefs{material.ImageSenderAvatar: {Image: avatar}},
 	}
@@ -82,10 +82,10 @@ func materialExample() RefMaterialExample {
 		Content: mat,
 		Images:  []llmclient.Image{{Ref: avatar, PNG: pngBuf.Bytes()}},
 		Questions: []llmclient.Question{
-			{ID: "promo", Type: llmclient.TypeYesNo, Instructions: "只看 `sender`：资料是否在推广一家店？",
-				Yes: "`bio`、`links` 或 `personal_channel` 在介绍店铺或商品", No: "只是普通的自我介绍或签名"},
+			{ID: "promo", Type: llmclient.TypeYesNo, Instructions: "只看 `sender`：资料是否在招揽生意？",
+				Yes: "`bio`、`links` 或 `personal_channel` 在介绍自己接的单、作品或价格", No: "只是普通的自我介绍或签名"},
 			{ID: "topic", Type: llmclient.TypeChoice, Instructions: "只看 `message`：这条消息在卖什么？",
-				Options: []llmclient.Option{{Name: "food", Description: "吃的"}, {Name: "books", Description: "书"}, {Name: "none", Description: "没有在卖东西"}}},
+				Options: []llmclient.Option{{Name: "art", Description: "画稿、约稿"}, {Name: "goods", Description: "实物商品"}, {Name: "none", Description: "没有在卖东西"}}},
 		},
 	}
 	out := RefMaterialExample{Blocks: blocks, Material: mat, Images: []string{avatar}}
