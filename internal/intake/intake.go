@@ -177,12 +177,12 @@ func contentKey(m *material.Message) string {
 		media[i] = md
 	}
 	raw, _ := json.Marshal(struct {
-		Text            material.OptString
-		Entities        []material.Entity
-		Caption         material.OptString
-		CaptionEntities []material.Entity
-		Media           []material.Media
-		Buttons         [][]material.Button
+		Text            material.OptString  `json:"text"`
+		Entities        []material.Entity   `json:"entities"`
+		Caption         material.OptString  `json:"caption"`
+		CaptionEntities []material.Entity   `json:"caption_entities"`
+		Media           []material.Media    `json:"media"`
+		Buttons         [][]material.Button `json:"buttons"`
 	}{m.Text, m.Entities, m.Caption, m.CaptionEntities, media, m.Buttons})
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:12])
