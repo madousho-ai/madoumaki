@@ -20,7 +20,7 @@ docker compose up -d --build
 
 ## 用预构建的镜像
 
-每个正式版本都会在 GitHub 容器仓库发布 `linux/amd64` 和 `linux/arm64` 两种架构的镜像：`ghcr.io/madousho-ai/madoumaki`。版本 `vX.Y.Z` 对应的镜像标签是 `X.Y.Z`，此外 `X.Y` 指向这个小版本最新的补丁版，`latest` 指向最新的正式版。
+每个正式版本都会在 GitHub 容器仓库发布 `linux/amd64` 镜像：`ghcr.io/madousho-ai/madoumaki`。版本 `vX.Y.Z` 对应的镜像标签是 `X.Y.Z`，此外 `X.Y` 指向这个小版本最新的补丁版，`latest` 指向最新的正式版。
 
 `compose.yaml` 也要用同一个版本的，所以要检出对应的 tag，再在 `.env` 里指定镜像（下面以 `v0.1.0` 为例）：
 

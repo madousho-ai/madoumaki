@@ -22,12 +22,9 @@ jobs:
     needs: ci
     strategy:
       fail-fast: true
+      # arm64 暂时没人用，默认不构建；仓库变量 RELEASE_ARM64 设成 true 才一起构建
       matrix:
-        include:
-          - arch: amd64
-            runner: ubuntu-24.04
-          - arch: arm64
-            runner: ubuntu-24.04-arm
+        include: ${{ fromJSON(vars.RELEASE_ARM64 == 'true' && '[{"arch":"amd64","runner":"ubuntu-24.04"},{"arch":"arm64","runner":"ubuntu-24.04-arm"}]' || '[{"arch":"amd64","runner":"ubuntu-24.04"}]') }}
     # go-sqlite3 要 CGO，QEMU 模拟构建太慢、交叉编译又要另配 C 工具链，所以每个架构在原生的 runner 上构建，最后合成一个多架构清单。
     runs-on: ${{ matrix.runner }}
     permissions:
