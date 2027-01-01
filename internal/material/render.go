@@ -437,7 +437,7 @@ func segments(m *Message, extra Extra) []Segment {
 		}
 	}
 	if len(m.Media) > 0 {
-		parts = append(parts, Segment{Type: "media", Media: mediaItems(m.Media, extra)})
+		parts = append(parts, Segment{Type: SegMedia, Media: mediaItems(m.Media, extra)})
 	}
 	if b := buttonsSegment(m.Buttons); b != nil {
 		if refs != nil {
@@ -455,7 +455,7 @@ func segments(m *Message, extra Extra) []Segment {
 		}
 		parts = append(parts, *b)
 	}
-	src := Segment{Type: "source"}
+	src := Segment{Type: SegSource}
 	if m.ViaBot != nil {
 		src.ViaBot = displayName(m.ViaBot.Name, m.ViaBot.Username)
 	}
@@ -472,7 +472,7 @@ func segments(m *Message, extra Extra) []Segment {
 			for i, name := range names {
 				packs[i] = packOut(name, extra)
 			}
-			parts = append(parts, Segment{Type: "emoji_packs", Packs: packs})
+			parts = append(parts, Segment{Type: SegEmojiPacks, Packs: packs})
 		}
 	}
 	if parts == nil {
@@ -514,5 +514,5 @@ func buttonsSegment(rows [][]Button) *Segment {
 	if len(buttons) == 0 {
 		return nil
 	}
-	return &Segment{Type: "buttons", Buttons: buttons, Links: links}
+	return &Segment{Type: SegButtons, Buttons: buttons, Links: links}
 }

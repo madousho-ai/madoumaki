@@ -1,7 +1,16 @@
 import zh from '../../web/src/i18n/zh-CN.ts'
 import data from '../reference/data.json' with { type: 'json' }
 import antispam from '../public/examples/antispam-facts.madoumaki.json' with { type: 'json' }
-import { decisionFieldDesc, fieldDesc, kvFieldDesc, limitDesc, otherLimitDesc } from '../reference/fields.ts'
+import {
+  decisionFieldDesc,
+  fieldDesc,
+  kvFieldDesc,
+  limitDesc,
+  materialDesc,
+  materialTitle,
+  otherLimitDesc,
+  segmentDesc,
+} from '../reference/fields.ts'
 
 type Shape = {
   kind: string
@@ -259,7 +268,92 @@ function sorsQuestions(): string {
     .join('\n\n')
 }
 
+
+type MaterialField = { name: string; type: string; of?: string; nullable?: boolean; optional?: boolean }
+
+const material = data.material as {
+  blocks: Record<string, MaterialField>
+  structs: { name: string; fields: MaterialField[] }[]
+  segment_types: string[]
+  example: {
+    blocks: string[]
+    material: unknown
+    images: string[]
+    requests: { protocol: string; structured: boolean; path: string; header?: Record<string, string>; body: unknown }[]
+  }
+}
+
+const structTitle = (name: string) => need(materialTitle, name, `材料对象 ${name} 的标题`)
+
+function materialType(f: MaterialField): string {
+  const ref = (n: string) => `[${structTitle(n)}](#material-${n})`
+  const scalar: Record<string, string> = { string: '字符串', number: '数', bool: '布尔' }
+  const of = f.of ? (material.structs.some((s) => s.name === f.of) ? ref(f.of) : (scalar[f.of] ?? f.of)) : ''
+  let out: string
+  if (f.type === 'object') out = of
+  else if (f.type === 'list') out = `${of}列表`
+  else if (f.type === 'map') out = `编号 → ${of}`
+  else out = scalar[f.type] ?? f.type
+  const notes = [f.nullable && '可能是 null', f.optional && '可能省略'].filter(Boolean)
+  return notes.length ? `${out}，${notes.join('，')}` : out
+}
+
+function materialBlocks(): string {
+  const rows = data.events.map((e) => [
+    term(`blueprintTerms.event.${e.event}`),
+    e.blocks
+      .map((b) => {
+        const root = material.blocks[b]
+        if (!root) throw new Error(`docs: data.json 的 material.blocks 里没有 ${b}`)
+        return `${term(`blueprintTerms.block.${b}`)} ${code(b)}${e.default_blocks.includes(b) ? '（默认勾上）' : ''}`
+      })
+      .join('、'),
+  ])
+  const order = [...new Set(data.events.flatMap((e) => e.blocks))]
+  const roots = order.map((b) => material.blocks[b]).map((f) => [code(f.name), term(`blueprintTerms.block.${f.name}`), materialType(f)])
+  return [table(['事件', '能勾的材料'], rows), table(['顶层字段', '材料', '内容'], roots)].join('\n\n')
+}
+
+function materialFields(): string {
+  const known = new Set(material.structs.map((s) => s.name))
+  for (const n of known) structTitle(n)
+  for (const n of Object.keys(materialTitle)) if (!known.has(n)) throw new Error(`docs: data.json 的 material.structs 里没有 ${n}`)
+  return Object.keys(materialTitle)
+    .map((n) => {
+      const s = material.structs.find((x) => x.name === n)!
+      const rows = s.fields.map((f) => [code(f.name), materialType(f), need(materialDesc[n], f.name, `材料 ${n}.${f.name}`)])
+      return [`### ${structTitle(n)} {#material-${n}}`, table(['字段', '类型', '说明'], rows)].join('\n\n')
+    })
+    .join('\n\n')
+}
+
+function materialSegments(): string {
+  for (const k of Object.keys(segmentDesc))
+    if (!material.segment_types.includes(k)) throw new Error(`docs: data.json 的 material.segment_types 里没有 ${k}`)
+  return table(
+    ['type', '是什么'],
+    material.segment_types.map((t) => [code(t), need(segmentDesc, t, `消息分段 ${t}`)]),
+  )
+}
+
+const jsonFence = (v: unknown) => '```json\n' + JSON.stringify(v, null, 2) + '\n```'
+
+function exampleRequest(protocol: string): () => string {
+  return () => {
+    const r = material.example.requests.find((x) => x.protocol === protocol)
+    if (!r) throw new Error(`docs: data.json 的 material.example 里没有 ${protocol} 的请求`)
+    const head = Object.entries(r.header ?? {}).map(([k, v]) => `${k}: ${v}`)
+    return ['```http\n' + [`POST ${r.path}`, ...head].join('\n') + '\n```', jsonFence(r.body)].join('\n\n')
+  }
+}
+
 const blocks: Record<string, () => string> = {
+  'material-blocks': materialBlocks,
+  'material-fields': materialFields,
+  'material-segments': materialSegments,
+  'material-example': () => jsonFence(material.example.material),
+  'material-jev': exampleRequest('jev'),
+  'material-openai': exampleRequest('openai-compatible'),
   'sors-questions': sorsQuestions,
   nodes,
   events,
@@ -281,6 +375,7 @@ const hours = (k: string) => () => other[k] / 3600
 const mib = (k: string) => () => other[k] / (1 << 20)
 
 const values: Record<string, () => string | number> = {
+  'material-example-blocks': () => material.example.blocks.map((b) => term(`blueprintTerms.block.${b}`)).join('、'),
   'sub-blueprints-default': otherValue('sub_blueprints_default'),
   'sub-blueprints-min': otherValue('sub_blueprints_min'),
   'sub-blueprints-max': otherValue('sub_blueprints_max'),

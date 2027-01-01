@@ -38,6 +38,7 @@ const sidebar: DefaultTheme.SidebarItem[] = [
     items: [
       { text: '节点', link: '/reference/nodes' },
       { text: '条件表达式', link: '/reference/expressions' },
+      { text: '发给LLM上游的材料', link: '/reference/material' },
       { text: '群KV库命令', link: '/reference/kv' },
       { text: '限额', link: '/reference/limits' },
     ],

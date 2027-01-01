@@ -447,35 +447,41 @@ func switchable(err error) bool {
 	return e.Kind == KindUnparseable || (e.Kind == KindBadRequest && (e.Status == 400 || e.Status == 422))
 }
 
-func (c *Client) attempt(ctx context.Context, t Target, req DecisionRequest, mode string) attemptResult {
-	var (
-		path  string
-		body  []byte
-		err   error
-		parse func([]byte) (decoded, string)
-	)
-	structured := mode == ModeStructured
-	switch wireOf(t.Protocol) {
+// Request builds the path and body Decide posts for one attempt; the docs reference shows its output.
+func Request(protocol string, req DecisionRequest, structured bool) (path string, header http.Header, body []byte, err error) {
+	switch wireOf(protocol) {
 	case ProtocolJev:
 		path = jevDecidePath
-		if t.Protocol == ProtocolOpenRouterDecisions {
+		if protocol == ProtocolOpenRouterDecisions {
 			path = openrouterDecidePath
 		}
 		body, err = jevBody(req)
-		parse = func(b []byte) (decoded, string) { return jevParse(b, req.Questions) }
 	case ProtocolOpenAI:
 		path = openaiDecidePath
 		body, err = openaiBody(req, structured)
-		parse = func(b []byte) (decoded, string) { return openaiParse(b, req.Questions, structured) }
 	case ProtocolAnthropic:
 		path = anthropicDecidePath
 		body, err = anthropicBody(req, structured)
+	}
+	return path, imageHeader(req, protocol), body, err
+}
+
+func (c *Client) attempt(ctx context.Context, t Target, req DecisionRequest, mode string) attemptResult {
+	var parse func([]byte) (decoded, string)
+	structured := mode == ModeStructured
+	switch wireOf(t.Protocol) {
+	case ProtocolJev:
+		parse = func(b []byte) (decoded, string) { return jevParse(b, req.Questions) }
+	case ProtocolOpenAI:
+		parse = func(b []byte) (decoded, string) { return openaiParse(b, req.Questions, structured) }
+	case ProtocolAnthropic:
 		parse = func(b []byte) (decoded, string) { return anthropicParse(b, req.Questions, structured) }
 	}
+	path, header, body, err := Request(t.Protocol, req, structured)
 	if err != nil {
 		return attemptResult{err: err}
 	}
-	raw, rec, sent, err := c.do(ctx, t, http.MethodPost, path, imageHeader(req, t.Protocol), body)
+	raw, rec, sent, err := c.do(ctx, t, http.MethodPost, path, header, body)
 	rec.Mode = mode
 	if err != nil {
 		return attemptResult{rec: rec, sent: sent, err: err}

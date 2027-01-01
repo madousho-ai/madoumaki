@@ -92,6 +92,7 @@ type Reference struct {
 	Expr       RefExpr             `json:"expr"`
 	KVOps      []RefKVOp           `json:"kv_ops"`
 	Decision   []RefDecisionAnswer `json:"decision"`
+	Material   RefMaterial         `json:"material"`
 	Limits     map[string]int      `json:"limits"`
 	// OtherLimits are the limits outside the node and field table: counts per group, rates and how long
 	// things are kept (durations in seconds).
@@ -142,6 +143,7 @@ func BuildReference() Reference {
 		ReservedRoots: reservedRoots(),
 		KVOps:         kvOps(),
 		Decision:      decisionAnswers(),
+		Material:      materialReference(),
 		IDLists:       IDLists(),
 	}
 	for _, k := range nodeKindOptions() {

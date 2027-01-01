@@ -219,14 +219,14 @@ func textSpans(text string, entities []Entity) []span {
 			if !validReference(text[start:end]) {
 				continue
 			}
-			s.kind = "mention"
+			s.kind = SegMention
 		case "text_mention":
-			s.kind = "mention"
+			s.kind = SegMention
 		case "url":
-			s.kind = "link"
+			s.kind = SegLink
 			s.url = text[start:end]
 		case "text_link":
-			s.kind = "link"
+			s.kind = SegLink
 			s.url = e.URL
 		default:
 			continue
@@ -252,9 +252,9 @@ func textSpans(text string, entities []Entity) []span {
 		if !validReference(value) {
 			continue
 		}
-		s := span{start: start, end: end, kind: "link", url: value}
+		s := span{start: start, end: end, kind: SegLink, url: value}
 		if strings.HasPrefix(value, "@") {
-			s.kind = "mention"
+			s.kind = SegMention
 			s.url = ""
 		}
 		add(s)
@@ -268,13 +268,13 @@ func segmentText(text string, entities []Entity, source string) []Segment {
 	pos := 0
 	for _, s := range textSpans(text, entities) {
 		if s.start > pos {
-			parts = append(parts, Segment{Type: "text", Text: text[pos:s.start], Source: source})
+			parts = append(parts, Segment{Type: SegText, Text: text[pos:s.start], Source: source})
 		}
 		parts = append(parts, Segment{Type: s.kind, Text: text[s.start:s.end], URL: s.url, Source: source})
 		pos = s.end
 	}
 	if pos < len(text) {
-		parts = append(parts, Segment{Type: "text", Text: text[pos:], Source: source})
+		parts = append(parts, Segment{Type: SegText, Text: text[pos:], Source: source})
 	}
 	return parts
 }
