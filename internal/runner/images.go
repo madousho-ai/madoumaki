@@ -138,6 +138,25 @@ func (e *frame) senderImages(ctx context.Context, snap material.Snapshot, s *enr
 	return uses
 }
 
+// recordImages runs right after a record node: a record that stores images keeps its subject message's media
+// even when no decision node sent them to a model.
+func (e *frame) recordImages(ctx context.Context) []string {
+	if e.tr.ImageStore == nil || e.tr.ImageStore.Actual != records.ImageStorageStored || e.session == nil {
+		return nil
+	}
+	snap := e.snap.Subject(e.tr.Subject)
+	if snap.Event != material.EventMessage || snap.Message == nil {
+		return nil
+	}
+	var ids []string
+	for _, u := range messageImages(ctx, snap, e.session) {
+		for _, r := range u.res {
+			ids = append(ids, e.imageEntry(u, r))
+		}
+	}
+	return ids
+}
+
 func (e *frame) eventMessageOrItsReply(m *material.Message) bool {
 	cur := e.snap.Message
 	if cur == nil || m == nil {

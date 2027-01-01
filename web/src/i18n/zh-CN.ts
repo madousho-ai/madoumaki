@@ -1544,11 +1544,10 @@ export default {
       imageStorage: '图片存储',
       storageHint: {
         metadata: '执行记录里只留图片的种类、尺寸和大小，不存图片本身。',
-        stored: '把发给过模型的图存下来，在执行记录里能看到。',
+        stored: '把主体消息里的图片和发给过模型的图存下来，在执行记录里能看到。',
       },
       needsGrant: '需要 Root 允许',
       notGranted: '这个群已经没有存图片的权限，提交时会改成只存元数据。',
-      inactive: '消息源没打开图片，不会存',
     },
     addLabels: {
       labels: '标签',
@@ -2965,7 +2964,6 @@ export default {
     public_pages_inactive: '「提及与链接的资料」关着，t.me 公开页不会去读',
     images_not_allowed: '这个LLM上游不允许图片，不会发图片',
     labels_unrecorded: '图里没有记录节点，标签不会留下',
-    image_storage_inactive: '消息源没打开图片，不会存',
     group_kv_disabled: '这个群的群KV库未开放，执行到这个节点会失败',
     kv_key_free_text: '键里插入了消息正文、名字这类随便写的文字：键会越来越多，文字带空白时执行会失败。键里尽量用 ID',
     decision_unfiltered: '消息源后面没经过条件、快捷条件或分流就到了决策节点：管理员、bot 的消息和每次编辑都会花一次决策调用。建议先放一个快捷条件',

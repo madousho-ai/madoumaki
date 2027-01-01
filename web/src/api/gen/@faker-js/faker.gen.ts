@@ -3595,6 +3595,7 @@ export const fakeStepRecord = (options?: Options): StepRecord => {
     return {
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { downgraded: f.datatype.boolean() },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { image_storage: f.helpers.arrayElement(['metadata', 'stored']) },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { images: f.datatype.boolean() ? f.helpers.multiple(() => f.string.sample()) : null },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { labels: f.datatype.boolean() ? f.helpers.multiple(() => f.string.sample()) : null },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { subject_missing: f.datatype.boolean() },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { would_record: f.datatype.boolean() }

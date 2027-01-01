@@ -143,6 +143,7 @@ func dryStep(tr *records.Trace, node *blueprint.GraphNode, step *records.Step) {
 		rec := &records.StepRecord{WouldRecord: true, Labels: slices.Clone(tr.Labels), ImageStorage: records.ImageStorageMetadata}
 		if step.Record != nil {
 			rec.SubjectMissing = step.Record.SubjectMissing
+			rec.Images = step.Record.Images
 		}
 		if rec.Labels == nil {
 			rec.Labels = []string{}

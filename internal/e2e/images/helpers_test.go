@@ -75,12 +75,6 @@ type groupOpts struct {
 
 func (e *env) group(t *testing.T, o groupOpts) *grp {
 	t.Helper()
-	g := e.ServeGroup(t, testutil.GroupOptions{Owner: o.owner, Members: []int64{memberID}})
-	if !o.stored {
-		e.Root(t).Put(t, "/api/root/groups/"+itoa(g.ID)+"/grants", map[string]any{
-			"references": nil, "public_pages": nil, "images": nil, "personal_channel": nil, "image_storage": false,
-		}).MustStatus(t, http.StatusOK)
-	}
 	storage := "metadata"
 	if o.stored {
 		storage = "stored"
@@ -93,14 +87,33 @@ func (e *env) group(t *testing.T, o groupOpts) *grp {
 		decision = decision.Set("blocks", o.blocks)
 	}
 	graph := bp.ChainFrom(bp.MessageSource().Enrich(nodes.EnrichImages), decision, bp.Record().Set("image_storage", storage))
+	return e.groupWith(t, o, graph)
+}
+
+// groupWith is group with graph as the main blueprint; o.material and o.blocks are not used.
+func (e *env) groupWith(t *testing.T, o groupOpts, graph blueprint.Graph) *grp {
+	t.Helper()
+	g := e.ServeGroup(t, testutil.GroupOptions{Owner: o.owner, Members: []int64{memberID}})
+	if !o.stored {
+		e.denyStorage(t, g.ID)
+	}
 	c := e.Login(t, g.Owner)
 	head := bp.CommitMain(t, e.AppEnv, g.ID, c.TelegramID, graph).Commit
 	return &grp{ServedGroup: g, owner: c, head: head, graph: graph}
 }
 
+// denyStorage gives the group a grant exception without image storage.
+func (e *env) denyStorage(t *testing.T, groupID int64) {
+	t.Helper()
+	e.Root(t).Put(t, "/api/root/groups/"+itoa(groupID)+"/grants", map[string]any{
+		"references": nil, "public_pages": nil, "images": nil, "personal_channel": nil, "image_storage": false,
+	}).MustStatus(t, http.StatusOK)
+}
+
 type recordDetail struct {
 	ID    int64         `json:"id"`
 	Trace records.Trace `json:"trace"`
+	body  []byte
 }
 
 // send pushes m into the group and returns the group's nth execution record.
@@ -115,7 +128,9 @@ func (e *env) send(t *testing.T, g *grp, m models.Message, n int) recordDetail {
 		t.Fatalf("group %d has %d execution records, want %d", g.ID, len(rs), n)
 	}
 	var d recordDetail
-	g.owner.Get(t, testutil.GroupPath(g.ID, "records", itoa(rs[n-1].ID))).MustStatus(t, http.StatusOK).JSON(t, &d)
+	r := g.owner.Get(t, testutil.GroupPath(g.ID, "records", itoa(rs[n-1].ID))).MustStatus(t, http.StatusOK)
+	r.JSON(t, &d)
+	d.body = r.Body
 	return d
 }
 
@@ -281,13 +296,43 @@ func imageEntry(t *testing.T, tr records.Trace, kind string) records.ImageEntry 
 // the execution record.
 func (e *env) dryRun(t *testing.T, g *grp, recordID int64) records.Trace {
 	t.Helper()
+	var v struct {
+		Trace records.Trace `json:"trace"`
+	}
+	if err := json.Unmarshal(e.dryRunBody(t, g, recordID), &v); err != nil {
+		t.Fatal(err)
+	}
+	return v.Trace
+}
+
+func (e *env) dryRunBody(t *testing.T, g *grp, recordID int64) []byte {
+	t.Helper()
 	raw, err := json.Marshal(bp.Body(&g.head).WithMain(g.graph).DryRun(map[string]any{"record_id": recordID}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var v struct {
-		Trace records.Trace `json:"trace"`
+	return g.owner.Post(t, testutil.GroupPath(g.ID, "blueprint-dry-run"), raw).MustStatus(t, http.StatusOK).Body
+}
+
+// recordSteps gives the record key of each main-frame record step of the trace in body, by node ID, as
+// the JSON has it: nil when the step carries no record key.
+func recordSteps(t *testing.T, body []byte) map[string]any {
+	t.Helper()
+	var d struct {
+		Trace struct {
+			Main struct {
+				Steps []map[string]any `json:"steps"`
+			} `json:"main"`
+		} `json:"trace"`
 	}
-	g.owner.Post(t, testutil.GroupPath(g.ID, "blueprint-dry-run"), raw).MustStatus(t, http.StatusOK).JSON(t, &v)
-	return v.Trace
+	if err := json.Unmarshal(body, &d); err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]any{}
+	for _, s := range d.Trace.Main.Steps {
+		if s["kind"] == nodes.KindRecordSink {
+			out[s["node_id"].(string)] = s["record"]
+		}
+	}
+	return out
 }

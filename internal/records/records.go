@@ -191,6 +191,11 @@ func (t Trace) KeptImages() map[string]bool {
 		return kept
 	}
 	Walk(t, func(_ FrameBlueprint, s Step) {
+		if s.Record != nil {
+			for _, id := range s.Record.Images {
+				kept[id] = true
+			}
+		}
 		if s.Decision == nil || s.Decision.Images == nil {
 			return
 		}
@@ -292,13 +297,15 @@ type KVResult struct {
 }
 
 // StepRecord is a record node's step. The first four are only set in a dry run; subject_missing is set in
-// any run, and only when true.
+// any run, and only when true. images lists the trace images the node fetched from the subject message
+// because it stores images.
 type StepRecord struct {
 	WouldRecord    bool     `json:"would_record,omitempty"`
 	Labels         []string `json:"labels,omitempty"`
 	ImageStorage   string   `json:"image_storage,omitempty" enum:"metadata,stored"`
 	Downgraded     bool     `json:"downgraded,omitempty"`
 	SubjectMissing bool     `json:"subject_missing,omitempty"`
+	Images         []string `json:"images,omitempty"`
 }
 
 type StepLabels struct {

@@ -441,6 +441,7 @@ type outStepRecord struct {
 	ImageStorage   string   `json:"image_storage,omitempty"`
 	Downgraded     bool     `json:"downgraded,omitempty"`
 	SubjectMissing bool     `json:"subject_missing,omitempty"`
+	Images         []string `json:"images,omitempty"`
 }
 
 type groupInfo struct {
@@ -1056,6 +1057,11 @@ func (r *row) step(s records.Step) any {
 	}
 	if rc := s.Record; rc != nil {
 		out.Record = &outStepRecord{WouldRecord: rc.WouldRecord, Labels: r.texts(rc.Labels), ImageStorage: rc.ImageStorage, Downgraded: rc.Downgraded, SubjectMissing: rc.SubjectMissing}
+		for _, id := range rc.Images {
+			if !r.dropped[id] {
+				out.Record.Images = append(out.Record.Images, id)
+			}
+		}
 	}
 	if k := s.KV; k != nil {
 		out.KV = r.kv(k)

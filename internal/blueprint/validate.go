@@ -19,46 +19,45 @@ import (
 const MaxGraphErrors = 100
 
 const (
-	CodeSchemaUnsupported    = "schema"
-	CodeTooManyNodes         = "too_many_nodes"
-	CodeIDInvalid            = "id_invalid"
-	CodeIDDuplicate          = "dup_id"
-	CodeNameInvalid          = "name_invalid"
-	CodeNameDuplicate        = "name_duplicate"
-	CodePositionInvalid      = "position_invalid"
-	CodeRefInvalid           = "ref_invalid"
-	CodeRefReserved          = "ref_reserved"
-	CodeRefDuplicate         = "dup_ref"
-	CodeEntryMissing         = "entry_missing"
-	CodeEntryDuplicate       = "entry_dup"
-	CodeKindPlacement        = "kind_placement"
-	CodeEdgeDangling         = "edge_dangling"
-	CodeEdgeEndpointInvalid  = "edge_endpoint_invalid"
-	CodePortDuplicate        = "port_dup"
-	CodeCycle                = "cycle"
-	CodeBlueprintNameDup     = "dup_name"
-	CodeFolderMissing        = "folder_missing"
-	CodeUnreachable          = "unreachable"
-	CodeEventMixed           = "event_mixed"
-	CodeCalleeMissing        = "callee_missing"
-	CodeCalleeEvent          = "callee_event"
-	CodeCalleeBroken         = "callee_broken"
-	CodeUncalled             = "uncalled"
-	CodeLimit                = "limit"
-	CodeReserved             = "reserved"
-	CodeLabelsUnrecorded     = "labels_unrecorded"
-	CodeLLMUpstreamNotFound  = "llm_upstream_not_found"
-	CodePresetNotFound       = "preset_not_found"
-	CodeMessageEmpty         = "message_empty"
-	CodeGrantOff             = "grant_off"
-	CodePublicPagesInactive  = "public_pages_inactive"
-	CodeImageStorageInactive = "image_storage_inactive"
-	CodeGroupKVDisabled      = "group_kv_disabled"
-	CodeKVKeyFreeText        = "kv_key_free_text"
-	CodeMaybeNil             = "maybe_nil"
-	CodeDecisionUnfiltered   = "decision_unfiltered"
-	maxPosition              = 1e6
-	reservedOption           = "uncertain"
+	CodeSchemaUnsupported   = "schema"
+	CodeTooManyNodes        = "too_many_nodes"
+	CodeIDInvalid           = "id_invalid"
+	CodeIDDuplicate         = "dup_id"
+	CodeNameInvalid         = "name_invalid"
+	CodeNameDuplicate       = "name_duplicate"
+	CodePositionInvalid     = "position_invalid"
+	CodeRefInvalid          = "ref_invalid"
+	CodeRefReserved         = "ref_reserved"
+	CodeRefDuplicate        = "dup_ref"
+	CodeEntryMissing        = "entry_missing"
+	CodeEntryDuplicate      = "entry_dup"
+	CodeKindPlacement       = "kind_placement"
+	CodeEdgeDangling        = "edge_dangling"
+	CodeEdgeEndpointInvalid = "edge_endpoint_invalid"
+	CodePortDuplicate       = "port_dup"
+	CodeCycle               = "cycle"
+	CodeBlueprintNameDup    = "dup_name"
+	CodeFolderMissing       = "folder_missing"
+	CodeUnreachable         = "unreachable"
+	CodeEventMixed          = "event_mixed"
+	CodeCalleeMissing       = "callee_missing"
+	CodeCalleeEvent         = "callee_event"
+	CodeCalleeBroken        = "callee_broken"
+	CodeUncalled            = "uncalled"
+	CodeLimit               = "limit"
+	CodeReserved            = "reserved"
+	CodeLabelsUnrecorded    = "labels_unrecorded"
+	CodeLLMUpstreamNotFound = "llm_upstream_not_found"
+	CodePresetNotFound      = "preset_not_found"
+	CodeMessageEmpty        = "message_empty"
+	CodeGrantOff            = "grant_off"
+	CodePublicPagesInactive = "public_pages_inactive"
+	CodeGroupKVDisabled     = "group_kv_disabled"
+	CodeKVKeyFreeText       = "kv_key_free_text"
+	CodeMaybeNil            = "maybe_nil"
+	CodeDecisionUnfiltered  = "decision_unfiltered"
+	maxPosition             = 1e6
+	reservedOption          = "uncertain"
 )
 
 type Warning struct {
@@ -913,9 +912,6 @@ func (c *graphCheck) configWarnings() {
 		c.grantOff(*c.opts.Grants)
 	}
 	c.publicPagesInactive()
-	if c.main {
-		c.imageStorageInactive()
-	}
 	c.labelsUnrecorded()
 	c.kvWarnings()
 	c.decisionUnfiltered()
@@ -1052,19 +1048,6 @@ func (c *graphCheck) grantOff(gs grants.Set) {
 		}
 	}
 	c.warns = append(c.warns, records...)
-}
-
-func (c *graphCheck) imageStorageInactive() {
-	for _, cfg := range c.configs {
-		if sc, ok := cfg.(*nodes.EventSourceConfig); ok && sc.Enrich.Images && slices.Contains(nodes.Events[sc.Event].Enrich, nodes.EnrichImages) {
-			return
-		}
-	}
-	for i, n := range c.g.Nodes {
-		if rc, ok := c.configs[i].(*nodes.RecordSinkConfig); ok && rc.ImageStorage == nodes.ImageStorageStored {
-			c.warn(nodeLoc(n.ID)+"/config/image_storage", CodeImageStorageInactive)
-		}
-	}
 }
 
 func (c *graphCheck) publicPagesInactive() {

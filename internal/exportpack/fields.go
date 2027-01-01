@@ -344,4 +344,5 @@ var fieldTable = map[string]string{
 	"records.StepRecord.image_storage":   hKeep,
 	"records.StepRecord.downgraded":      hKeep,
 	"records.StepRecord.subject_missing": hKeep,
+	"records.StepRecord.images":          hKeep,
 }

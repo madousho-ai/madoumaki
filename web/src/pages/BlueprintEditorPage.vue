@@ -236,7 +236,7 @@ const listedWarnings = computed(() =>
       // 数据输入上没有字符区间的提示由引用输入框自己列出
       !(/^inputs\/[^/]+$/.test(w.path) && (w.from === undefined || w.to === undefined)) &&
       !(selectedNode.value?.type === 'add_labels' && w.code === 'labels_unrecorded') &&
-      !(selectedNode.value?.type === 'record_sink' && w.path === 'config/image_storage' && (w.code === 'grant_off' || w.code === 'image_storage_inactive')),
+      !(selectedNode.value?.type === 'record_sink' && w.path === 'config/image_storage' && w.code === 'grant_off'),
   ),
 )
 const nodeLevelIssues = computed(() => selectedIssues.value.filter((i) => i.path === '' || i.path === 'kind').map((i) => i.code))

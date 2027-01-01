@@ -3636,6 +3636,7 @@ export type StepLabels = {
 export type StepRecord = {
     downgraded?: boolean;
     image_storage?: 'metadata' | 'stored';
+    images?: Array<string> | null;
     labels?: Array<string> | null;
     subject_missing?: boolean;
     would_record?: boolean;

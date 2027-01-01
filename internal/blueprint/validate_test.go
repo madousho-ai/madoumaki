@@ -176,6 +176,18 @@ func TestValidateSetAllowsMoreThanOneRecordNode(t *testing.T) {
 	assertIssues(t, "main issues", issuesOf(res, "main"), []issue{})
 }
 
+// A record node that stores images fetches its subject message's media itself, so it needs no event
+// source with images on.
+func TestValidateSetDoesNotWarnAboutAStoredRecordWithoutImagesOn(t *testing.T) {
+	g := mainGraph([]GraphNode{
+		{ID: "r1", Kind: nodes.KindRecordSink, Name: "记录", Ref: "r1", Config: json.RawMessage(`{"image_storage":"stored"}`)},
+	}, edge("message", "out", "r1"))
+
+	res := validateSet(mainSet(g))
+
+	assertIssues(t, "main issues", issuesOf(res, "main"), []issue{})
+}
+
 func TestValidateSetRejectsReservedRootsAsBlueprintRefs(t *testing.T) {
 	for _, ref := range []string{"evt", "input", "run"} {
 		t.Run(ref, func(t *testing.T) {

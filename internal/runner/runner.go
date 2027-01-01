@@ -523,6 +523,13 @@ func (r *Runner) walk(ctx context.Context, f *frame, node *blueprint.GraphNode, 
 				f.rec.Steps[len(f.rec.Steps)-1].Record = &records.StepRecord{SubjectMissing: true}
 			}
 			f.recordImageStorage(node)
+			if ids := f.recordImages(ctx); len(ids) > 0 {
+				st := &f.rec.Steps[len(f.rec.Steps)-1]
+				if st.Record == nil {
+					st.Record = &records.StepRecord{}
+				}
+				st.Record.Images = ids
+			}
 		}
 		if f.dry {
 			dryStep(f.tr, node, &f.rec.Steps[len(f.rec.Steps)-1])

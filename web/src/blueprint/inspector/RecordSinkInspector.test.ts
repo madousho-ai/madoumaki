@@ -94,26 +94,13 @@ describe('RecordSinkInspector', () => {
     expect(w.emitted('update')!.at(-1)).toEqual([{ image_storage: 'metadata' }])
   })
 
-  it('says nothing will be stored when the event source has images off', () => {
-    const w = mountInspector({ image_storage: 'stored' }, { grants: GRANTS, warnings: [{ code: 'image_storage_inactive', path: 'config/image_storage' }] })
-    expect(w.get('[data-testid="record-inactive"]').text()).toBe('The event source does not have images turned on, so nothing will be stored')
-    expect(mountInspector({ image_storage: 'stored' }, { grants: GRANTS }).find('[data-testid="record-inactive"]').exists()).toBe(false)
-  })
-
   it('shows the permission texts in Chinese', () => {
     i18n.global.locale.value = 'zh-CN'
     const w = mountInspector(
       { image_storage: 'stored' },
-      {
-        grants: DENIED,
-        warnings: [
-          { code: 'grant_off', path: 'config/image_storage', param: 'image_storage' },
-          { code: 'image_storage_inactive', path: 'config/image_storage' },
-        ],
-      },
+      { grants: DENIED, warnings: [{ code: 'grant_off', path: 'config/image_storage', param: 'image_storage' }] },
     )
     expect(w.get('[data-testid="record-grant"]').text()).toBe('需要 Root 允许')
-    expect(w.get('[data-testid="record-inactive"]').text()).toBe('消息源没打开图片，不会存')
     expect(w.get('[data-testid="record-not-granted"]').text()).toContain('提交时会改成只存元数据')
   })
 })

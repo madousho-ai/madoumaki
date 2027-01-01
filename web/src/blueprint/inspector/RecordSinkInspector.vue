@@ -28,14 +28,13 @@ const current = computed<ImageStorage>(() => (props.config.image_storage === 'st
 const granted = computed(() => !props.grants || props.grants.image_storage)
 const storageWarnings = computed(() => fieldIssues(props.warnings, 'config/image_storage'))
 const notGranted = computed(() => storageWarnings.value.some((w) => w.code === 'grant_off'))
-const inactive = computed(() => storageWarnings.value.some((w) => w.code === 'image_storage_inactive'))
 const locked = (v: ImageStorage) => v === 'stored' && !granted.value
 const otherIssues = computed(() => issuesUnder(props.issues, 'config').filter((i) => i.path !== 'config/image_storage'))
 
 const id = useId()
 const storageErrors = computed(() => fieldIssues(props.issues, 'config/image_storage'))
 const describedby = computed(
-  () => [notGranted.value && `${id}-grant`, inactive.value && `${id}-inactive`, storageErrors.value.length && `${id}-error`].filter(Boolean).join(' ') || undefined,
+  () => [notGranted.value && `${id}-grant`, storageErrors.value.length && `${id}-error`].filter(Boolean).join(' ') || undefined,
 )
 
 function pick(v: ImageStorage) {
@@ -101,14 +100,6 @@ function pick(v: ImageStorage) {
           :size="12"
         />{{ t('blueprintEditor.record.notGranted') }}
       </p>
-      <p
-        v-if="inactive"
-        :id="`${id}-inactive`"
-        class="hint bp-inactive"
-        data-testid="record-inactive"
-      >
-        {{ t('blueprintEditor.record.inactive') }}
-      </p>
       <FieldIssues
         :id="`${id}-error`"
         :codes="storageErrors"
@@ -166,21 +157,5 @@ function pick(v: ImageStorage) {
 }
 .bp-record-warn {
   margin-top: 6px;
-}
-.bp-inactive {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  margin: 6px 0 0;
-}
-.bp-inactive::before {
-  content: '';
-  flex: none;
-  width: 10px;
-  height: 7px;
-  margin-top: -3px;
-  border-bottom: 1.5px solid var(--edge-strong);
-  border-left: 1.5px solid var(--edge-strong);
-  border-bottom-left-radius: 3px;
 }
 </style>

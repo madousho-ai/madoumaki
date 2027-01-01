@@ -1548,11 +1548,10 @@ const en: Widen<typeof zhCN> = {
       imageStorage: 'Image storage',
       storageHint: {
         metadata: 'The execution record keeps only the kind, dimensions and size of each image, not the image itself.',
-        stored: 'Stores the images sent to the model, so you can see them in the execution record.',
+        stored: 'Stores the images in the subject message and the images sent to the model, so you can see them in the execution record.',
       },
       needsGrant: 'Needs Root to allow it',
       notGranted: 'This group no longer has permission to store images. It will be switched to metadata only on commit.',
-      inactive: 'The event source does not have images turned on, so nothing will be stored',
     },
     addLabels: {
       labels: 'Labels',
@@ -2969,7 +2968,6 @@ const en: Widen<typeof zhCN> = {
     public_pages_inactive: 'Mentioned and linked profiles are off, so t.me public pages will not be read',
     images_not_allowed: 'This LLM upstream does not allow images, so no images will be sent',
     labels_unrecorded: 'There is no record node in this graph, so the labels will not be kept',
-    image_storage_inactive: 'The event source does not have images turned on, so nothing will be stored',
     group_kv_disabled: "This group's group KV store is not available, so this node will fail when it runs",
     kv_key_free_text: 'The key takes free text such as message text or names: keys will keep growing, and it fails when the text has whitespace. Prefer IDs in keys',
     decision_unfiltered: 'This decision node is reached from the event source without a condition, quick condition or switch: every admin and bot message and every edit will cost an LLM call. Consider a quick condition first',

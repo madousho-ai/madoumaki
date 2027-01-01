@@ -8063,6 +8063,12 @@ components:
             - metadata
             - stored
           type: string
+        images:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
         labels:
           items:
             type: string
