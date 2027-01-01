@@ -5,6 +5,7 @@ import VersionSwitch from './VersionSwitch.vue'
 import VersionBanner from './VersionBanner.vue'
 import MarkdownLink from './MarkdownLink.vue'
 import AskAI from './AskAI.vue'
+import HomeFlow from './HomeFlow.vue'
 import PageActions from './PageActions.vue'
 import ShotZoom from './ShotZoom.vue'
 import './style.css'
@@ -16,6 +17,7 @@ export default {
       'layout-top': () => h(VersionBanner),
       'nav-bar-content-after': () => h(VersionSwitch),
       'home-hero-after': () => h(AskAI),
+      'home-features-after': () => h(HomeFlow),
       'sidebar-nav-after': () => h('div', { class: 'sidebar-version' }, [h(VersionSwitch, { placement: 'side' })]),
       'doc-before': () => h(PageActions),
       'doc-footer-before': () => h(MarkdownLink),
