@@ -922,3 +922,12 @@ html:not(.dark) .shot .dark-only {
   object-fit: contain;
   border-radius: 6px;
 }
+
+/* 默认正文最宽 688px、整页最宽 1440px，参考页的表格列多，总是挤到换行；宽屏上都放宽，窄屏不受影响。 */
+:root:root {
+  --vp-layout-max-width: 110rem;
+}
+
+.VPDoc.has-aside .container .content .content-container {
+  max-width: 60rem;
+}
