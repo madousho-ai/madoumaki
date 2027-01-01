@@ -649,7 +649,7 @@ describe('LLM upstreams of the decision nodes', () => {
     ['empty', []],
     ['null', null],
   ])('says a picked platform upstream has no presets when its preset list is %s, writing an empty model', async (_, presets) => {
-    const { ws, w, ad } = await upstreams({ ...UPSTREAMS, platform: UPSTREAMS.platform.map((p) => (p.id === 4 ? { ...p, presets } : p)) })
+    const { ws, w, ad } = await upstreams({ ...UPSTREAMS, platform: (UPSTREAMS.platform ?? []).map((p) => (p.id === 4 ? { ...p, presets } : p)) })
     await w.get(`[data-testid="import-upstream-${ad}-d1x-select"]`).setValue('platform:4')
     expect(modelControls(w, ad, 'd1x')).toEqual(['no-presets'])
     expect(w.get(`[data-testid="import-upstream-${ad}-d1x-no-presets"]`).text()).toBe(t('blueprintImport.upstream.noPresets'))
