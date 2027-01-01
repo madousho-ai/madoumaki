@@ -71,7 +71,7 @@ For ads, what we're after is a blueprint that stops them whatever trick they try
 
 ### Our own decision model: Sors-2B
 
-[Sors-2B](https://huggingface.co/SakuraYuyuko/Sors-2B) is our decision model, optimized specifically for Telegram. At only 2B parameters it is fast and light, and you can host it yourself. The code, inference server and training recipe are open source at [madousho-ai/sors](https://github.com/madousho-ai/sors). See [Deciding with Sors-2B](https://madoumaki-docs.madousho.ai/guide/sors) in the docs (Chinese) to set it up.
+[Sors-2B](https://huggingface.co/SakuraYuyuko/Sors-2B) is our decision model, optimized specifically for Telegram. At only 2B parameters it is fast and light, and you can host it yourself. The code, inference server and training recipe are open source at [madousho-ai/sors](https://github.com/madousho-ai/sors). See [Self-hosted decision model: Sors-2B](https://madoumaki-docs.madousho.ai/deploy/sors) in the docs (Chinese) to set it up.
 
 ## Group KV store
 

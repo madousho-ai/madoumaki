@@ -19,8 +19,6 @@ const sidebar: DefaultTheme.SidebarItem[] = [
     items: [
       { text: '快速上手', link: '/guide/getting-started' },
       { text: '功能一览', link: '/guide/tour' },
-      { text: '用 Sors-2B 做判断', link: '/guide/sors' },
-      { text: '示例：反广告蓝图', link: '/guide/antispam' },
     ],
   },
   {
@@ -28,7 +26,12 @@ const sidebar: DefaultTheme.SidebarItem[] = [
     items: [
       { text: '用 Docker Compose 部署', link: '/deploy/' },
       { text: '配置项', link: '/deploy/config' },
+      { text: '自建决策模型：Sors-2B', link: '/deploy/sors' },
     ],
+  },
+  {
+    text: '实际应用',
+    items: [{ text: '官方示例：删广告蓝图', link: '/examples/antispam' }],
   },
   {
     text: '参考',

@@ -71,7 +71,7 @@
 
 ### 我们自己的判断模型：Sors-2B
 
-[Sors-2B](https://huggingface.co/SakuraYuyuko/Sors-2B) 是我们专门为 Telegram 场景优化的决策模型。只有 2B 参数，判断快、占用少，可以自己部署。代码、推理服务和训练配方都在 [madousho-ai/sors](https://github.com/madousho-ai/sors) 开源。接入方法见文档的[用 Sors-2B 做判断](https://madoumaki-docs.madousho.ai/guide/sors)。
+[Sors-2B](https://huggingface.co/SakuraYuyuko/Sors-2B) 是我们专门为 Telegram 场景优化的决策模型。只有 2B 参数，判断快、占用少，可以自己部署。代码、推理服务和训练配方都在 [madousho-ai/sors](https://github.com/madousho-ai/sors) 开源。接入方法见文档的[自建决策模型：Sors-2B](https://madoumaki-docs.madousho.ai/deploy/sors)。
 
 ## 群KV库
 

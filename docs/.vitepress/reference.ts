@@ -254,7 +254,7 @@ function sorsQuestions(): string {
     .map(([name, title]) => {
       const q = found.get(name)
       if (!q) throw new Error(`docs: 示例蓝图 antispam-facts 的 JEV 决策节点里没有题 ${name}`)
-      return [`### ${title}`, '问题：', fence(q.instructions), '是：', fence(q.yes), '否：', fence(q.no)].join('\n\n')
+      return [`#### ${title}`, '问题：', fence(q.instructions), '是：', fence(q.yes), '否：', fence(q.no)].join('\n\n')
     })
     .join('\n\n')
 }
