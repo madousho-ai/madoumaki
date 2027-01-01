@@ -925,7 +925,7 @@
             ],
             "name": "回复举报人",
             "config": {
-              "text": "没有检测到广告，这次举报已记录。",
+              "text": "未检测到广告，疑似广告消息已记录。",
               "mention_admins": false,
               "mentions": [],
               "delete_after": 0
@@ -948,7 +948,7 @@
             "config": {
               "labels": [
                 "reported_spam",
-                "ham"
+                "llm-ham"
               ]
             }
           },

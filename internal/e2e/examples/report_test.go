@@ -21,7 +21,7 @@ const (
 	reporterID      = int64(43)
 	otherReporterID = int64(44)
 
-	hamReply  = "没有检测到广告，这次举报已记录。"
+	hamReply  = "未检测到广告，疑似广告消息已记录。"
 	openaiURL = "/openai/v1/chat/completions"
 	jevURL    = "/jev/v1/systemone"
 )
@@ -85,7 +85,7 @@ type reportedEntry struct {
 }
 
 // A member's /report of another member's photo that the LLM finds no ad in: the photo stays, the bot
-// tells the reporter in a reply to the /report, and the photo is recorded as reported_spam, ham, with the
+// tells the reporter in a reply to the /report, and the photo is recorded as reported_spam, llm-ham, with the
 // photo stored.
 func TestTheAntispamFactsReportOfHamRepliesAndRecordsWithoutDeleting(t *testing.T) {
 	t.Parallel()
@@ -111,7 +111,7 @@ func TestTheAntispamFactsReportOfHamRepliesAndRecordsWithoutDeleting(t *testing.
 	testutil.Eq(t, "records", len(f.WaitRecords(t, f.Group.ID, 1, waitFor)), 1)
 
 	rec := testutil.Do[markedRecord](t, f.Owner, http.MethodGet, f.path("records", strconv.FormatInt(rs[0].ID, 10)), nil, http.StatusOK)
-	testutil.Eq(t, "labels", rec.Labels, []string{"reported_spam", "ham"})
+	testutil.Eq(t, "labels", rec.Labels, []string{"reported_spam", "llm-ham"})
 	testutil.Eq(t, "trace subject", rec.Trace.Subject, "reply")
 	w, h, n, key, media := 300, 200, int64(len(src)), "p1-u", 0
 	testutil.Eq(t, "trace images", rec.Trace.Images, []records.ImageEntry{{ID: "i1", Kind: material.KindPhoto, Owner: records.ImageOwnerMessage,
@@ -169,7 +169,7 @@ func TestTheAntispamFactsReportAcceptsEachReportedMessageOnce(t *testing.T) {
 		Records: len(f.allRecords(t)), Labels: labels(), Replies: f.replies(),
 		OpenAICalls: f.LLM.Count(openaiURL), JevCalls: f.LLM.Count(jevURL),
 	}, state{
-		Records: 1, Labels: [][]string{{"reported_spam", "ham"}}, Replies: []botReply{{Text: hamReply, ReplyTo: first}},
+		Records: 1, Labels: [][]string{{"reported_spam", "llm-ham"}}, Replies: []botReply{{Text: hamReply, ReplyTo: first}},
 		OpenAICalls: 1, JevCalls: 2,
 	})
 
@@ -193,7 +193,7 @@ func TestTheAntispamFactsReportAcceptsEachReportedMessageOnce(t *testing.T) {
 		Records: len(f.allRecords(t)), Labels: labels(), Replies: f.replies(),
 		OpenAICalls: f.LLM.Count(openaiURL), JevCalls: f.LLM.Count(jevURL),
 	}, state{
-		Records: 2, Labels: [][]string{{"reported_spam", "ham"}, {"reported_spam", "ham"}},
+		Records: 2, Labels: [][]string{{"reported_spam", "llm-ham"}, {"reported_spam", "llm-ham"}},
 		Replies:     []botReply{{Text: hamReply, ReplyTo: first}, {Text: hamReply, ReplyTo: control}},
 		OpenAICalls: 2, JevCalls: 2,
 	})
