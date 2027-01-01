@@ -1,5 +1,6 @@
-import type { AddLabelsNode, BlueprintEvent, ConditionNode, DecisionNode, DmAdminsNode, EventSourceNode, KvReadNode, KvWriteNode, MuteNode, RecordSinkNode, SendMessageNode } from '../api/gen/types.gen'
+import type { AddLabelsNode, BlueprintEvent, ExecutionRecordItem, ConditionNode, DecisionNode, DmAdminsNode, EventSourceNode, KvReadNode, KvWriteNode, MuteNode, RecordSinkNode, SendMessageNode } from '../api/gen/types.gen'
 import type { NodeKind } from './flow'
+import { newBranchId, type SwitchConfig } from './macro'
 
 export type SourceConfig = NonNullable<EventSourceNode['config']>
 export type DecisionConfig = NonNullable<DecisionNode['config']>
@@ -10,7 +11,8 @@ export type RecordConfig = NonNullable<RecordSinkNode['config']>
 export type ImageStorage = RecordConfig['image_storage']
 export const IMAGE_STORAGE: ImageStorage[] = ['metadata', 'stored']
 export type AddLabelsConfig = NonNullable<AddLabelsNode['config']>
-export type EventKind = NonNullable<SourceConfig['event']>
+export type EventKind = ExecutionRecordItem['event']
+export type Enrich = NonNullable<SourceConfig['enrich']>
 export type MuteConfig = NonNullable<MuteNode['config']>
 export type SendMessageConfig = NonNullable<SendMessageNode['config']>
 export type Mention = SendMessageConfig['mentions'][number]
@@ -41,26 +43,6 @@ export function newQuestion(taken: string[]): Question {
 
 export const EVENTS: EventKind[] = ['message', 'member_join', 'join_request']
 
-export function defaultSourceConfig(event: EventKind): SourceConfig {
-  switch (event) {
-    case 'join_request':
-      return { event, references: false, public_pages: false, personal_channel: false }
-    case 'member_join':
-      return { event, exclude: { bots: true, added_by_admins: true }, sender_profile: true, references: false, public_pages: false, personal_channel: false }
-    default:
-      return {
-        event,
-        edits: false,
-        exclude: { admins: true, bots: true, channel_forwards: true },
-        sender_profile: true,
-        references: false,
-        public_pages: false,
-        images: false,
-        personal_channel: false,
-      }
-  }
-}
-
 export function defaultConfig(kind: NodeKind, event: EventKind, events: BlueprintEvent[] | null | undefined): Record<string, unknown> {
   switch (kind) {
     case 'decision': {
@@ -69,6 +51,9 @@ export function defaultConfig(kind: NodeKind, event: EventKind, events: Blueprin
     }
     case 'condition':
       return { expr: 'true' } satisfies ConditionConfig
+    // 放下就带一条空分支：没有分支的分流节点只有「否则」，什么也分不了；空条件由检查报 required 提醒去填
+    case 'switch':
+      return { branches: [{ id: newBranchId([]), name: '', expr: '' }] } satisfies SwitchConfig
     case 'record_sink':
       return { image_storage: 'metadata' } satisfies RecordConfig
     case 'add_labels':

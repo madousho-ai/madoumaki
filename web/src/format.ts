@@ -16,6 +16,13 @@ export function relativeTime(iso: string, locale: string, now = Date.now()): str
   return ''
 }
 
+// 已经发生的事（提交、合并）：服务器时钟比本机快一点时会显示成「…后」，一分钟内的未来按「现在」算。
+// 到期时间之类本来就在未来的别用这个
+export function relativePast(iso: string, locale: string, now = Date.now()): string {
+  const ahead = Date.parse(iso) - now
+  return relativeTime(ahead > 0 && ahead <= 60_000 ? new Date(now).toISOString() : iso, locale, now)
+}
+
 export function minutesSince(iso: string, now = Date.now()): number {
   return Math.max(0, Math.floor((now - Date.parse(iso)) / 60_000))
 }

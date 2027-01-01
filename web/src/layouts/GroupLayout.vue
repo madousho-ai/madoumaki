@@ -21,7 +21,7 @@ const errorStatus = ref<number | null>(null)
 const refreshFailed = ref(false)
 
 const canViewBlueprints = computed(() => (group.value?.allowed_actions ?? []).includes('group.blueprints.view'))
-const inBlueprints = computed(() => route.name === 'groupBlueprints' || route.name === 'blueprintEditor' || route.name === 'blueprintImport')
+const inBlueprints = computed(() => route.name === 'groupBlueprints' || route.name === 'blueprintEditor')
 const canViewRecords = computed(() => (group.value?.allowed_actions ?? []).includes('group.records.view'))
 const canViewActionLogs = computed(() => (group.value?.allowed_actions ?? []).includes('group.actions.view'))
 const inLLMUpstreams = computed(() => route.name === 'groupLLMUpstreams' || route.name === 'groupUsage')

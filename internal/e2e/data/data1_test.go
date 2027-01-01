@@ -16,15 +16,15 @@ import (
 
 func purgeAfterHour(c *config.Config) { c.Groups.RetentionAfterLeft = time.Hour }
 
-// fillGroup gives the group one of everything a purge deletes or keeps: a blueprint that decides,
-// deletes and records (record, version, action log, usage row), a group LLM upstream, a KV key,
+// fillGroup gives the group one of everything a purge deletes or keeps: a main blueprint that
+// decides, deletes and records (commit, version, record, action log, usage row), a group LLM upstream, a KV key,
 // group settings and delegations, an allowlist entry and Root's exceptions.
 func (e *env) fillGroup(t *testing.T, llm *fakellm.Server) {
 	t.Helper()
 	root := e.Root(t)
 	gid := e.G.ID
 	upID, presetID := e.PlatformUpstream(t, "plat", fakellm.ProtocolJev, llm.JevURL(), fakellm.Key, "jev-latest")
-	e.EnableBlueprint(t, e.Owner, gid, "全套", bp.Chain(bp.Message,
+	bp.CommitMain(t, e, gid, e.Owner.TelegramID, bp.Chain(bp.Message,
 		bp.Decision(bp.Platform(upID, presetID), bp.YesNo("spam", "垃圾?")), bp.Delete(), bp.Record()))
 	e.send(t, 20, "加我赚钱", 1)
 	e.WaitIdle(t)
@@ -47,7 +47,7 @@ func (e *env) fillGroup(t *testing.T, llm *fakellm.Server) {
 }
 
 type groupCounts struct {
-	records, actionLogs, versions, blueprints, folders, groupUpstreams, kvKeys, admins, usage int64
+	records, actionLogs, versions, blueprints, commits, commitItems, bypasses, groupUpstreams, kvKeys, admins, usage int64
 }
 
 func (e *env) counts(t *testing.T) groupCounts {
@@ -56,10 +56,25 @@ func (e *env) counts(t *testing.T) groupCounts {
 	return groupCounts{
 		records: e.count(t, &store.ExecutionRecord{}, gid), actionLogs: e.count(t, &store.ActionLog{}, gid),
 		versions: e.count(t, &store.BlueprintVersion{}, gid), blueprints: e.count(t, &store.Blueprint{}, gid),
-		folders: e.count(t, &store.BlueprintFolder{}, gid), groupUpstreams: e.count(t, &store.GroupLLMUpstream{}, gid),
+		commits: e.count(t, &store.BlueprintCommit{}, gid), commitItems: e.commitItems(t, gid),
+		bypasses: e.count(t, &store.BlueprintBypass{}, gid), groupUpstreams: e.count(t, &store.GroupLLMUpstream{}, gid),
 		kvKeys: e.count(t, &store.GroupKVKey{}, gid), admins: e.count(t, &store.GroupAdmin{}, gid),
 		usage: e.count(t, &store.UsageRecord{}, gid),
 	}
+}
+
+// commitItems counts the commit items of the group's commits or blueprints; the table has no group_id.
+func (e *env) commitItems(t *testing.T, groupID int64) int64 {
+	t.Helper()
+	var n int64
+	if err := e.DB.Model(&store.BlueprintCommitItem{}).
+		Where("commit_id IN (?) OR blueprint_id IN (?)",
+			e.DB.Model(&store.BlueprintCommit{}).Select("id").Where("group_id = ?", groupID),
+			e.DB.Model(&store.Blueprint{}).Select("id").Where("group_id = ?", groupID)).
+		Count(&n).Error; err != nil {
+		t.Fatal(err)
+	}
+	return n
 }
 
 func (e *env) allowlisted(t *testing.T, chatID int64) bool {
@@ -80,7 +95,7 @@ func TestDATA1_PurgeAfterLeft(t *testing.T) {
 	e := start(t, testutil.AppOptions{LLM: llm, Clock: clk, Configure: purgeAfterHour}, testutil.GroupOptions{Members: []int64{20}})
 	e.fillGroup(t, llm)
 	before := e.counts(t)
-	want := groupCounts{records: 1, actionLogs: 1, versions: 1, blueprints: 1, folders: 1, groupUpstreams: 1, kvKeys: 1, admins: 1, usage: 1}
+	want := groupCounts{records: 1, actionLogs: 1, versions: 1, blueprints: 1, commits: 1, commitItems: 1, groupUpstreams: 1, kvKeys: 1, admins: 1, usage: 1}
 	if before != want {
 		t.Fatalf("before purge counts = %+v, want %+v", before, want)
 	}
@@ -110,6 +125,9 @@ func TestDATA1_PurgeAfterLeft(t *testing.T) {
 		t.Errorf("group settings after purge: delete_service_messages=%s mute_channel_as_ban=%v record_export_delegation=%v retention_records=%v; want reset",
 			g.DeleteServiceMessages, g.MuteChannelAsBan, g.RecordExportDelegation, g.RetentionRecords)
 	}
+	if g.HeadCommitID != nil || g.MainBlueprintDisabled {
+		t.Errorf("group after purge: head_commit_id=%v main_blueprint_disabled=%v; want null and false", deref(g.HeadCommitID), g.MainBlueprintDisabled)
+	}
 	if g.UnboundReason == nil || *g.UnboundReason != "group_purged" {
 		t.Errorf("service bot unbound_reason = %v, want group_purged", g.UnboundReason)
 	}
@@ -133,14 +151,19 @@ func TestDATA1_PurgeAfterLeft(t *testing.T) {
 
 	e.addBotBack(t)
 	var layout struct {
-		Folders []struct {
-			IsDefault  bool  `json:"is_default"`
-			Blueprints []any `json:"blueprints"`
-		} `json:"folders"`
+		Head       *struct{} `json:"head"`
+		Folders    []any     `json:"folders"`
+		Blueprints []struct {
+			ID      int64  `json:"id"`
+			Key     string `json:"key"`
+			IsMain  bool   `json:"is_main"`
+			Version int    `json:"version"`
+		} `json:"blueprints"`
 	}
 	e.Owner.Get(t, testutil.GroupPath(e.G.ID, "blueprints")).MustStatus(t, http.StatusOK).JSON(t, &layout)
-	if len(layout.Folders) != 1 || !layout.Folders[0].IsDefault || len(layout.Folders[0].Blueprints) != 0 {
-		t.Errorf("after the bot came back blueprint layout = %+v, want one empty default folder", layout)
+	if layout.Head != nil || len(layout.Folders) != 0 || len(layout.Blueprints) != 1 ||
+		layout.Blueprints[0].ID != 0 || layout.Blueprints[0].Key != "main" || !layout.Blueprints[0].IsMain || layout.Blueprints[0].Version != 0 {
+		t.Errorf("after the bot came back blueprint list = %+v, want no head, no folders and only the never-committed main blueprint (id 0, version 0)", layout)
 	}
 	var sb struct {
 		UnboundReason *string `json:"unbound_reason"`

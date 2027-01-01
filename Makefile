@@ -46,6 +46,8 @@ gen:
 	go run ./cmd/madoumaki reference -o docs/reference/data.json
 	go run ./cmd/madoumaki static -o web/src/mock/static.gen.json
 	pnpm -C web gen
+	# After pnpm -C web gen: openapi-ts empties src/api/gen before writing it.
+	go run ./cmd/madoumaki id-lists -o web/src/api/gen/id-lists.gen.json
 
 test:
 	go test ./...

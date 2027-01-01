@@ -81,9 +81,9 @@ func limitKV(t *testing.T, env *testutil.AppEnv, groupID int64) {
 		map[string]any{"item_limit": nil, "rate": 1, "burst": 1, "disabled": false}).MustStatus(t, http.StatusOK)
 }
 
-// warnChain increments warn:<sender id> and records the execution.
+// warnChain increments warn:<sender id>.
 func warnChain() bp.Node {
-	return bp.KVWrite("incr", "warn:{{ src.sender.id }}").Set("max_wait", 10)
+	return bp.KVWrite("incr", "warn:{{ evt.sender.id }}").Set("max_wait", 10)
 }
 
 var msgSeq sync.Mutex
@@ -119,7 +119,7 @@ func record(t *testing.T, c *testutil.Client, groupID, id int64) recordDetail {
 // kvStep returns the KV step of a record's trace.
 func kvStep(t *testing.T, d recordDetail) records.Step {
 	t.Helper()
-	for _, s := range d.Trace.Steps {
+	for _, s := range d.Trace.Main.Steps {
 		if s.KV != nil {
 			return s
 		}

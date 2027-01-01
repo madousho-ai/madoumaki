@@ -18,21 +18,21 @@ import (
 // ACT-16 (action-nodes).
 func TestACT16_JoinRequests(t *testing.T) {
 	t.Parallel()
-	setup := func(t *testing.T) (*testutil.AppEnv, testutil.ServedGroup, *testutil.Client, int64) {
+	setup := func(t *testing.T) (*testutil.AppEnv, testutil.ServedGroup) {
 		t.Helper()
 		env := testutil.StartApp(t, testutil.AppOptions{})
 		g := env.ServeGroup(t, testutil.GroupOptions{})
 		owner := env.Login(t, g.Owner)
-		id := env.EnableBlueprint(t, owner, g.ID, "requests", bp.Chain(bp.JoinRequest,
-			bp.Condition(`src.applicant.bio == ""`).Else(bp.Approve()),
+		bp.CommitMain(t, env, g.ID, owner.TelegramID, bp.Chain(bp.JoinRequest,
+			bp.Condition(`evt.applicant.bio == ""`).Else(bp.Approve()),
 			bp.Decline()))
-		return env, g, owner, id
+		return env, g
 	}
 	applicant := func(id int64) models.User { return models.User{ID: id, FirstName: "Applicant"} }
 
 	t.Run("empty bio declined, bio approved", func(t *testing.T) {
 		t.Parallel()
-		env, g, _, _ := setup(t)
+		env, g := setup(t)
 		env.TG.PushJoinRequest(g.ChatID, applicant(600), "", nil, 0)
 		env.TG.PushJoinRequest(g.ChatID, applicant(601), "I like cats", nil, 0)
 		env.Settle(t)
@@ -46,20 +46,9 @@ func TestACT16_JoinRequests(t *testing.T) {
 			t.Errorf("approved user %s, want 601", uid)
 		}
 	})
-	t.Run("disabled blueprint", func(t *testing.T) {
-		t.Parallel()
-		env, g, owner, id := setup(t)
-		owner.Patch(t, bpPath(g.ID, id), map[string]any{"enabled": false}).MustStatus(t, http.StatusOK)
-		env.TG.PushJoinRequest(g.ChatID, applicant(600), "", nil, 0)
-		env.TG.PushJoinRequest(g.ChatID, applicant(601), "I like cats", nil, 0)
-		env.Settle(t)
-		if got := callCounts(env.TG, g.ChatID); len(got) != 0 {
-			t.Fatalf("calls %v with the blueprint disabled, want none", got)
-		}
-	})
 	t.Run("same request twice", func(t *testing.T) {
 		t.Parallel()
-		env, g, _, _ := setup(t)
+		env, g := setup(t)
 		date := int(time.Now().Unix())
 		env.TG.PushJoinRequest(g.ChatID, applicant(600), "", nil, date)
 		env.TG.PushJoinRequest(g.ChatID, applicant(600), "", nil, date)
@@ -70,20 +59,19 @@ func TestACT16_JoinRequests(t *testing.T) {
 	})
 }
 
-// ACT-17 (action-nodes; the sender's bio is fetched only when a node reads it).
+// ACT-17 (action-nodes; the sender's bio is fetched only when a node reads it; the sender profile is
+// always looked up, there is no switch to turn it off).
 func TestACT17_BioOnDemand(t *testing.T) {
 	t.Parallel()
 	const sender = int64(500)
 	cases := []struct {
 		name     string
-		profile  bool
 		expr     string
 		getChats int
 		deletes  int
 	}{
-		{"a node reads the sender but not bio", true, `src.sender.name == "u500"`, 0, 1},
-		{"a node reads bio", true, `src.sender.bio == ""`, 1, 0},
-		{"sender profile off", false, `src.sender.bio == ""`, 0, 1},
+		{"a node reads the sender but not bio", `evt.sender.name == "u500"`, 0, 1},
+		{"a node reads bio", `evt.sender.bio == ""`, 1, 0},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -92,8 +80,7 @@ func TestACT17_BioOnDemand(t *testing.T) {
 			g := env.ServeGroup(t, testutil.GroupOptions{Members: []int64{sender}})
 			env.TG.SetUserBio(sender, "buy followers")
 			owner := env.Login(t, g.Owner)
-			src := bp.Source(bp.Message).Set("sender_profile", c.profile)
-			env.EnableBlueprint(t, owner, g.ID, "bio", bp.ChainFrom(src, bp.Condition(c.expr), bp.Delete()))
+			bp.CommitMain(t, env, g.ID, owner.TelegramID, bp.Chain(bp.Message, bp.Condition(c.expr), bp.Delete()))
 
 			env.TG.PushGroupText(g.ChatID, sender, "hi")
 			env.Settle(t)
@@ -149,8 +136,8 @@ func TestACT19_ManyJoinsThenMessage(t *testing.T) {
 	g := env.ServeGroup(t, testutil.GroupOptions{})
 	owner := env.Login(t, g.Owner)
 	setServiceDeletes(t, owner, g.ID, faketg.ServiceJoin)
-	env.EnableBlueprint(t, owner, g.ID, "notice", bp.Chain(bp.Message,
-		bp.Condition(`src.message.text == "hello"`), bp.SendMessage("收到", 0)))
+	bp.CommitMain(t, env, g.ID, owner.TelegramID, bp.Chain(bp.Message,
+		bp.Condition(`evt.message.text == "hello"`), bp.SendMessage("收到", 0)))
 
 	joins := map[string]bool{}
 	for i := range 100 {

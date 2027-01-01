@@ -139,8 +139,19 @@ func RegisterOperations(api huma.API, deps Deps) {
 	ops.RegisterGroupLLMUpstreams(api, deps.LLMUpstreams, deps.Groups)
 	ops.RegisterUsage(api, deps.LLMUpstreams, deps.Retention)
 	ops.RegisterRetention(api, deps.Retention)
-	ops.RegisterBlueprints(api, deps.Blueprints, deps.Records)
-	ops.RegisterRecords(api, deps.Records, deps.Blueprints, deps.UserBots, deps.BotStatus)
+	var checkLimiter ops.RateLimiter
+	if deps.Redis != nil {
+		checkLimiter = kv.NewStore(deps.Redis)
+	}
+	ops.RegisterBlueprints(api, deps.Blueprints, deps.Records, checkLimiter)
+	ops.RegisterBlueprintCommits(api, deps.Blueprints)
+	ops.RegisterBundles(api, deps.Blueprints, deps.GroupKV)
+	var editors blueprint.EditorStore
+	if deps.Redis != nil {
+		editors = kv.NewStore(deps.Redis)
+	}
+	ops.RegisterBlueprintPresence(api, deps.Blueprints, editors)
+	ops.RegisterRecords(api, deps.Records, deps.UserBots, deps.BotStatus)
 	ops.RegisterImages(api, deps.Images)
 	ops.RegisterDryRun(api, deps.DryRun)
 	ops.RegisterRootBlueprints(api, deps.Blueprints, deps.Groups, deps.BotStatus)

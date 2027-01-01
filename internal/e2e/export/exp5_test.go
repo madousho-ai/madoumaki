@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/madousho-ai/madoumaki/internal/testutil"
+	"github.com/madousho-ai/madoumaki/internal/testutil/bp"
 )
 
 // EXP-5: admins export only while the owner delegates it; another group's export ID answers the same
@@ -64,7 +65,7 @@ func TestEXP5_DelegationAndCrossGroup(t *testing.T) {
 	forbidden(t, admin)
 
 	b := e.ServeGroup(t, testutil.GroupOptions{Owner: ownerID, Members: []int64{senderID}})
-	e.EnableBlueprint(t, e.Owner, b.ID, "rec", chainRecord())
+	bp.CommitMain(t, e, b.ID, e.Owner.TelegramID, chainRecord())
 	e.TG.PushGroupText(b.ChatID, senderID, "乙群")
 	e.WaitRecords(t, b.ID, 1, recordWait)
 	var other exportItem

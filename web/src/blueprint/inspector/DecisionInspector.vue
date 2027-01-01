@@ -9,6 +9,8 @@ import { newQuestion, type DecisionConfig, type EventKind, type Question, type Q
 import { fieldIssues, issuesUnder, type Issue } from '../issues'
 import { useIssueText } from '../text'
 import FieldIssues from './FieldIssues.vue'
+import NodeInputs, { type NodeInputValues } from './NodeInputs.vue'
+import type { Scope } from '../expr/complete'
 import { useReveal } from '../context'
 
 const props = defineProps<{
@@ -19,8 +21,10 @@ const props = defineProps<{
   warnings?: Issue[]
   readonly?: boolean
   importing?: boolean
+  inputs?: NodeInputValues
+  scope?: Scope
 }>()
-const emit = defineEmits<{ update: [config: DecisionConfig] }>()
+const emit = defineEmits<{ update: [config: DecisionConfig]; 'update-inputs': [inputs: NodeInputValues] }>()
 const i18n = useI18n()
 const { t } = i18n
 const te = (key: string) => i18n.te(key)
@@ -205,6 +209,17 @@ const reasonText = (reason: string | null) => (reason ? text.warning(reason) : '
 
 <template>
   <div class="bp-fields">
+    <NodeInputs
+      kind="decision"
+      :options="options"
+      :inputs="inputs"
+      :event="event"
+      :scope="scope"
+      :issues="issues"
+      :warnings="warnings"
+      :readonly="readonly"
+      @update-inputs="(v) => emit('update-inputs', v)"
+    />
     <label class="rg-field">
       <span class="label">{{ t('blueprintEditor.decision.llmUpstream') }}</span>
       <select

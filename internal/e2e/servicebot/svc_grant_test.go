@@ -4,6 +4,7 @@ package servicebot
 
 import (
 	"net/http"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -26,7 +27,7 @@ func TestSVC4_OthersBotNeedsLoan(t *testing.T) {
 	joinGroup(t, env, x, b.ChatID, b.Owner)
 	waitGrant(t, env, x.ID, b.ID, false)
 	owner := env.Login(t, b.Owner)
-	env.EnableBlueprint(t, owner, b.ID, "rec", bp.Chain(bp.Message, bp.Record()))
+	bp.CommitMain(t, env, b.ID, owner.TelegramID, bp.Chain(bp.Message, bp.Record()))
 
 	sb := getServiceBot(t, owner, b.ID)
 	if len(sb.Candidates) != 2 || i64(sb.Candidates[1].BotID) != x.ID {
@@ -67,9 +68,11 @@ func TestSVC7_GrantClosedDuringDecision(t *testing.T) {
 	s := serveWithUserBot(t, env, 7007, testutil.GroupOptions{Members: []int64{500}})
 	g, x := s.G, s.X
 	up, preset := env.PlatformUpstream(t, "p", fakellm.ProtocolJev, llm.JevURL(), fakellm.Key, "jev-latest")
-	first := env.EnableBlueprint(t, s.Owner, g.ID, "first", bp.Chain(bp.Message,
-		bp.Decision(bp.Platform(up, preset), bp.YesNo("spam", "is it spam")), bp.Delete().Ref("del"), bp.Record()))
-	second := env.EnableBlueprint(t, s.Owner, g.ID, "second", bp.Chain(bp.Message, bp.Record()))
+	// What was a second blueprint running after the first is the rest of the line after del.
+	bp.CommitMain(t, env, g.ID, s.Owner.TelegramID, bp.Chain(bp.Message,
+		bp.Decision(bp.Platform(up, preset), bp.YesNo("spam", "is it spam")), bp.Delete().Ref("del"), bp.Record(),
+		bp.AddLabels("after").Ref("after"), bp.Record()))
+	mainID := bp.MainID(t, env, g.ID)
 
 	arrived := make(chan struct{}, 1)
 	llm.Script(fakellm.Step{Delay: 300 * time.Millisecond, Arrived: arrived, Body: jevYes})
@@ -92,15 +95,25 @@ func TestSVC7_GrantClosedDuringDecision(t *testing.T) {
 	if rs := recordsOf(t, env, g.ID); len(rs) != 0 {
 		t.Fatalf("records = %s, want none", brief(rs))
 	}
-	traces, _, err := env.Records.ListTraces(ctx(), first, "", 0, 10)
+	traces, _, err := env.Records.ListTraces(ctx(), mainID, "", 0, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(traces) != 1 || traces[0].Outcome != "failed" || traces[0].FailedNode == nil || *traces[0].FailedNode != "del" ||
+	// A service bot changed mid-execution aborts it (contracts/execution.md §3, E12); it was failed
+	// before the overhaul.
+	if len(traces) != 1 || traces[0].Outcome != records.OutcomeAborted || traces[0].FailedNode == nil || *traces[0].FailedNode != "del" ||
 		traces[0].Error == nil || *traces[0].Error != (records.StepError{Category: "service_bot_changed", Reason: "service_bot_changed"}) {
-		t.Fatalf("first blueprint traces %+v, want one failed at del with service_bot_changed", traces)
+		t.Fatalf("main blueprint traces %+v, want one aborted at del with service_bot_changed", traces)
 	}
-	if traces, _, err := env.Records.ListTraces(ctx(), second, "", 0, 10); err != nil || len(traces) != 0 {
-		t.Fatalf("second blueprint traces %+v (err %v), want none: the task must stop", traces, err)
+	tr, err := env.Records.GetTrace(ctx(), mainID, traces[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ran []string
+	for _, st := range tr.Main.Steps {
+		ran = append(ran, st.NodeID)
+	}
+	if want := []string{"message", "d1", "del"}; !slices.Equal(ran, want) {
+		t.Fatalf("steps run %q, want %q: the task must stop at del", ran, want)
 	}
 }

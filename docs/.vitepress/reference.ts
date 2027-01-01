@@ -1,6 +1,6 @@
 import zh from '../../web/src/i18n/zh-CN.ts'
 import data from '../reference/data.json' with { type: 'json' }
-import { decisionFieldDesc, fieldDesc, kvFieldDesc, limitDesc } from '../reference/fields.ts'
+import { decisionFieldDesc, fieldDesc, kvFieldDesc, limitDesc, otherLimitDesc } from '../reference/fields.ts'
 
 type Shape = {
   kind: string
@@ -97,10 +97,21 @@ const portKind: Record<string, string> = {
   exec_in: '执行输入',
   exec_out: '执行输出',
   data_in: '数据输入',
-  var: '输出变量',
 }
 
 const typeName = (t: string) => termOr(`blueprintTerms.type.${t}`, t)
+
+const placement: Record<string, string> = {
+  main: '只能放在主蓝图里',
+  sub: '只能放在子蓝图里',
+  both: '主蓝图、子蓝图都能放',
+}
+
+function where(k: { kind: string; placement: string; macro?: boolean }): string {
+  const p = placement[k.placement]
+  if (!p) throw new Error(`docs: docs/.vitepress/reference.ts 的 placement 里没有 ${k.placement}（节点 ${k.kind}）`)
+  return p + (k.macro ? '，是宏节点' : '')
+}
 
 function nodes(): string {
   return data.node_kinds
@@ -114,7 +125,7 @@ function nodes(): string {
       return [
         `### ${term(`blueprintTerms.kind.${k.kind}`)} {#${k.kind}}`,
         term(`blueprintTerms.kindDesc.${k.kind}`),
-        `代码名 ${code(k.kind)}，蓝图引用名默认以 ${code(k.ref_prefix)} 开头。`,
+        `代码名 ${code(k.kind)}，${where(k)}，蓝图引用名默认以 ${code(k.ref_prefix)} 开头。`,
         table(['端口', '类别', '类型', '必须接'], ports),
       ].join('\n\n')
     })
@@ -125,11 +136,25 @@ function events(): string {
   return data.events
     .map((e) => {
       const rows = e.vars.map((v) => [
-        code(`src.${v.name}`),
+        code(`evt.${v.name}`),
         termOr(`blueprintTerms.port.${v.name}`, v.name),
         typeName(v.type) + (v.nullable ? '，可能为空' : ''),
       ])
       return [`#### ${term(`blueprintTerms.event.${e.event}`)} ${code(e.event)} {#event-${e.event}}`, table(['变量', '是什么', '类型'], rows)].join('\n\n')
+    })
+    .join('\n\n')
+}
+
+function quick(): string {
+  return data.events
+    .filter((e) => e.quick_items.length)
+    .map((e) => {
+      const rows = e.quick_items.map((q) => [
+        term(`blueprintTerms.quick.${q.key}`),
+        code(q.expr),
+        q.default ? '是' : '',
+      ])
+      return [`#### ${term(`blueprintTerms.event.${e.event}`)} {#quick-${e.event}}`, table(['勾选项', '等价的条件表达式', '默认勾上'], rows)].join('\n\n')
     })
     .join('\n\n')
 }
@@ -211,6 +236,7 @@ function functions(): string {
 const blocks: Record<string, () => string> = {
   nodes,
   events,
+  quick,
   types,
   decision,
   'kv-read': () => kvOps(false),
@@ -219,8 +245,30 @@ const blocks: Record<string, () => string> = {
   functions,
 }
 
+const other = data.other_limits as Record<string, number>
+for (const k of Object.keys(other)) if (!otherLimitDesc[k]) throw new Error(`docs: docs/reference/fields.ts 里没有 other_limits.${k} 的说明`)
+for (const k of Object.keys(otherLimitDesc)) if (other[k] === undefined) throw new Error(`docs: data.json 的 other_limits 里没有 ${k}`)
+const otherValue = (k: string) => () => other[k]
+const days = (k: string) => () => other[k] / 86400
+const hours = (k: string) => () => other[k] / 3600
+const mib = (k: string) => () => other[k] / (1 << 20)
+
 const values: Record<string, () => string | number> = {
+  'sub-blueprints-default': otherValue('sub_blueprints_default'),
+  'sub-blueprints-min': otherValue('sub_blueprints_min'),
+  'sub-blueprints-max': otherValue('sub_blueprints_max'),
+  folders: otherValue('folders'),
+  'workspace-mib': mib('workspace_bytes'),
+  'check-rate': otherValue('check_rate'),
+  'check-rate-window': otherValue('check_rate_window'),
+  'traces-per-blueprint': otherValue('traces_per_blueprint'),
+  'trace-ttl-hours': hours('trace_ttl'),
+  'commit-keep-days': days('commit_keep'),
   'node-count': () => data.node_kinds.length,
+  'max-nodes': () => data.limits.nodes,
+  'switch-branches': () => data.limits.switch_branches,
+  'folder-name': () => data.limits.folder_name,
+  'reserved-roots': () => data.reserved_roots.map(code).join('、'),
   'function-count': () => data.expr.functions.length,
   'expr-max-len': () => data.expr.max_len,
   'expr-max-nodes': () => data.expr.max_nodes,

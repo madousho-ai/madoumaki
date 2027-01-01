@@ -106,19 +106,14 @@ var redactionOptions = []string{"group", "user_ids", "names", "profiles", "conta
 var events = []string{"message", "member_join", "join_request"}
 
 type Filter struct {
-	BlueprintID int64      `json:"blueprint_id,omitempty"`
-	Event       string     `json:"event,omitempty"`
-	Labels      []string   `json:"labels,omitempty"`
-	Since       *time.Time `json:"since,omitempty"`
-	Until       *time.Time `json:"until,omitempty"`
+	Event  string     `json:"event,omitempty"`
+	Labels []string   `json:"labels,omitempty"`
+	Since  *time.Time `json:"since,omitempty"`
+	Until  *time.Time `json:"until,omitempty"`
 }
 
 func (f Filter) store() store.RecordFilter {
-	rf := store.RecordFilter{Event: f.Event, Labels: f.Labels, Since: f.Since, Until: f.Until}
-	if f.BlueprintID != 0 {
-		rf.BlueprintID = &f.BlueprintID
-	}
-	return rf
+	return store.RecordFilter{Event: f.Event, Labels: f.Labels, Since: f.Since, Until: f.Until}
 }
 
 type Limit struct {

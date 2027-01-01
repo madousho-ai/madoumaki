@@ -112,11 +112,12 @@ func (s *Service) GroupLimitsFor(ctx context.Context, groupIDs []int64) (map[int
 		GroupID int64
 		N       int
 	}
-	var bc, uc []count
-	if err := db.Model(&store.Blueprint{}).Select("group_id, COUNT(*) AS n").Where("group_id IN ?", groupIDs).Group("group_id").Scan(&bc).Error; err != nil {
+	var uc []count
+	if err := db.Model(&store.GroupLLMUpstream{}).Select("group_id, COUNT(*) AS n").Where("group_id IN ?", groupIDs).Group("group_id").Scan(&uc).Error; err != nil {
 		return nil, err
 	}
-	if err := db.Model(&store.GroupLLMUpstream{}).Select("group_id, COUNT(*) AS n").Where("group_id IN ?", groupIDs).Group("group_id").Scan(&uc).Error; err != nil {
+	bn, err := store.CountSubBlueprintsInHead(ctx, db, groupIDs)
+	if err != nil {
 		return nil, err
 	}
 	bpDefault, err := store.GetBlueprintGroupLimit(ctx, db)
@@ -126,10 +127,6 @@ func (s *Service) GroupLimitsFor(ctx context.Context, groupIDs []int64) (map[int
 	upDefault, _, _, err := store.GetGroupLLMUpstreamLimit(ctx, db)
 	if err != nil {
 		return nil, err
-	}
-	bn := make(map[int64]int, len(bc))
-	for _, c := range bc {
-		bn[c.GroupID] = c.N
 	}
 	un := make(map[int64]int, len(uc))
 	for _, c := range uc {
@@ -149,4 +146,18 @@ func (s *Service) GroupLimitsFor(ctx context.Context, groupIDs []int64) (map[int
 		out[g.ID] = l
 	}
 	return out, nil
+}
+
+// SetMainDisabled only flips the group column: disabling is not part of the blueprint content, so it makes no
+// commit. by is unused because no other group switch keeps an operation log either.
+func (s *Service) SetMainDisabled(ctx context.Context, groupID, by int64, disabled bool) error {
+	_ = by
+	res := s.o.DB.WithContext(ctx).Model(&store.Group{}).Where("id = ?", groupID).UpdateColumn("main_blueprint_disabled", disabled)
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return store.ErrNotFound
+	}
+	return nil
 }

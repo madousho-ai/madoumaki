@@ -2,7 +2,7 @@
 
 import { faker, type Faker } from '@faker-js/faker';
 
-import type { AccessModeBody, ActionFailureItem, ActionFailuresOutputBody, ActionLogItem, ActionLogTarget, ActionMention, ActionRecipient, ActionStep, ActionTarget, AddAllowlistEntryData, AddAllowlistEntryErrors, AddAllowlistEntryResponses, AddAllowlistInputBody, AddedBy, AddLabelsNode, AdmissionRequestItem, AllBlueprintGcPreview, AllBlueprintGcRun, AllowlistGroupRef, AllowlistItem, Answer, AnswerSummary, ApproveAdmissionRequestData, ApproveAdmissionRequestErrors, ApproveAdmissionRequestResponses, ApproveJoinRequestNode, Attempt, BanNode, BlueprintCheck, BlueprintDetail, BlueprintEvent, BlueprintFile, BlueprintFileFolder, BlueprintFileItem, BlueprintFolder, BlueprintGcPreview, BlueprintGcRun, BlueprintGroupLlmUpstream, BlueprintItem, BlueprintLayout, BlueprintLimits, BlueprintLlmUpstreamOptions, BlueprintNodeKind, BlueprintOptions, BlueprintPlatformLlmUpstream, BlueprintPort, BlueprintPresetOption, BlueprintProblem, BlueprintSettings, BlueprintTrace, BlueprintTraceList, BlueprintTraceSummary, BlueprintTurnedOff, BlueprintVar, BlueprintVersion, BlueprintVersionMeta, BotLeaderOutputBody, BotOwnerBody, BotRegistrantBody, BotSettingsBody, BotStatus, Button, CancelRecordExportData, CancelRecordExportErrors, Chat, CheckBlueprintGraphData, CheckBlueprintGraphErrors, CheckBlueprintGraphInputBody, CheckBlueprintGraphResponses, ClearBlueprintTracesData, ClearBlueprintTracesErrors, ClearGroupKvData, ClearGroupKvErrors, ClearGroupKvInputBody, ClearGroupKvResponses, ClearGroupServiceBotData, ClearGroupServiceBotErrors, ClearGroupServiceBotResponses, ClearProfileCacheData, ClearProfileCacheErrors, ClearProfileCacheInputBody, Condition, ConditionInput, ConditionNode, ConditionStep, CreateBlueprintData, CreateBlueprintErrors, CreateBlueprintFolderData, CreateBlueprintFolderErrors, CreateBlueprintFolderInputBody, CreateBlueprintFolderResponses, CreateBlueprintInputBody, CreateBlueprintResponses, CreatedBlueprint, CreateGroupLlmUpstreamData, CreateGroupLlmUpstreamErrors, CreateGroupLlmUpstreamInputBody, CreateGroupLlmUpstreamResponses, CreateLlmUpstreamData, CreateLlmUpstreamErrors, CreateLlmUpstreamInputBody, CreateLlmUpstreamPresetData, CreateLlmUpstreamPresetErrors, CreateLlmUpstreamPresetResponses, CreateLlmUpstreamResponses, CreateLlmUpstreamTemplateData, CreateLlmUpstreamTemplateErrors, CreateLlmUpstreamTemplateResponses, CreateLoginRequestErrors, CreateLoginRequestResponses, CreatePresetInputBody, CreateRecordExportBody, CreateRecordExportData, CreateRecordExportErrors, CreateRecordExportResponses, CreateTemplateInputBody, DecisionImages, DecisionNode, DecisionStep, DeclineJoinRequestNode, DelegationBody, DeleteAllSessionsErrors, DeleteBlueprintData, DeleteBlueprintErrors, DeleteBlueprintFolderData, DeleteBlueprintFolderErrors, DeletedExecutionRecords, DeleteExecutionRecordsData, DeleteExecutionRecordsErrors, DeleteExecutionRecordsFilter, DeleteExecutionRecordsInputBody, DeleteExecutionRecordsResponses, DeleteGroupLlmUpstreamData, DeleteGroupLlmUpstreamErrors, DeleteGroupRetentionCapData, DeleteGroupRetentionCapErrors, DeleteGroupRetentionCapResponses, DeleteLlmUpstreamData, DeleteLlmUpstreamErrors, DeleteLlmUpstreamGroupQuotaData, DeleteLlmUpstreamGroupQuotaErrors, DeleteLlmUpstreamKeyData, DeleteLlmUpstreamKeyErrors, DeleteLlmUpstreamPresetData, DeleteLlmUpstreamPresetErrors, DeleteLlmUpstreamTemplateData, DeleteLlmUpstreamTemplateErrors, DeleteMessageNode, DeleteMyBotData, DeleteMyBotErrors, DeleteRecordExportData, DeleteRecordExportErrors, DeleteSessionData, DeleteSessionErrors, DmAdminsNode, DownloadRecordExportData, DownloadRecordExportErrors, DownloadRecordExportResponses, DryRunButton, DryRunForm, DryRunInputBody, DryRunMessage, DryRunOutputBody, DryRunPerson, DryRunReply, DryRunReplyPerson, DryRunSample, Edge, EditGroupKvData, EditGroupKvErrors, EditGroupKvResponses, EnableSendNodesData, EnableSendNodesErrors, EnableSendNodesInputBody, EnableSendNodesResponses, Enrichment, Entity, ErrorDetail, ErrorModel, EventSourceNode, ExecBot, ExecBotOwner, ExecutionRecordDetail, ExecutionRecordItem, ExecutionRecordRef, ExportBlueprintData, ExportBlueprintErrors, ExportBlueprintFolderData, ExportBlueprintFolderErrors, ExportBlueprintFolderResponses, ExportBlueprintResponses, ExprIssue, Facts, FailedSummary, FailedTracesItem, FailedTracesOutputBody, File, FindExecutionRecordByTraceData, FindExecutionRecordByTraceErrors, FindExecutionRecordByTraceResponses, GetAccessModeErrors, GetAccessModeResponses, GetBlueprintData, GetBlueprintErrors, GetBlueprintOptionsData, GetBlueprintOptionsErrors, GetBlueprintOptionsResponses, GetBlueprintResponses, GetBlueprintSettingsErrors, GetBlueprintSettingsResponses, GetBlueprintTraceData, GetBlueprintTraceErrors, GetBlueprintTraceResponses, GetBlueprintVersionData, GetBlueprintVersionErrors, GetBlueprintVersionResponses, GetBotLeaderErrors, GetBotLeaderResponses, GetBotRegistrantData, GetBotRegistrantErrors, GetBotRegistrantResponses, GetBotSettingsErrors, GetBotSettingsResponses, GetBotStatusErrors, GetBotStatusResponses, GetExecutionRecordData, GetExecutionRecordErrors, GetExecutionRecordResponses, GetGrantDefaultsErrors, GetGrantDefaultsResponses, GetGroupData, GetGroupErrors, GetGroupGrantsData, GetGroupGrantsErrors, GetGroupGrantsResponses, GetGroupImageData, GetGroupImageErrors, GetGroupImageResponses, GetGroupKvData, GetGroupKvEntryData, GetGroupKvEntryErrors, GetGroupKvEntryResponses, GetGroupKvErrors, GetGroupKvLimitsData, GetGroupKvLimitsErrors, GetGroupKvLimitsResponses, GetGroupKvResponses, GetGroupKvSettingsErrors, GetGroupKvSettingsResponses, GetGroupLookupBudgetData, GetGroupLookupBudgetErrors, GetGroupLookupBudgetResponses, GetGroupResponses, GetGroupRetentionData, GetGroupRetentionErrors, GetGroupRetentionResponses, GetGroupServiceBotData, GetGroupServiceBotErrors, GetGroupServiceBotResponses, GetGroupUsageData, GetGroupUsageErrors, GetGroupUsageResponses, GetInstanceBotGrantData, GetInstanceBotGrantErrors, GetInstanceBotGrantResponses, GetLlmUpstreamData, GetLlmUpstreamErrors, GetLlmUpstreamResponses, GetLlmUpstreamSettingsErrors, GetLlmUpstreamSettingsResponses, GetLookupBudgetDefaultsErrors, GetLookupBudgetDefaultsResponses, GetMeErrors, GetMeResponses, GetMyBotData, GetMyBotErrors, GetMyBotImpactData, GetMyBotImpactErrors, GetMyBotImpactResponses, GetMyBotResponses, GetProfileCacheErrors, GetProfileCacheResponses, GetRecordExportSettingsErrors, GetRecordExportSettingsResponses, GetRetentionSettingsErrors, GetRetentionSettingsResponses, GetRootUsageData, GetRootUsageErrors, GetRootUsageResponses, GrantExceptions, GrantSet, Graph, GroupAdminItem, GroupBody, GroupGcResult, GroupGrants, GroupKvBusyFailure, GroupKvBusyFailuresOutputBody, GroupKvClearResponse, GroupKvEditBody, GroupKvEditResponse, GroupKvEntry, GroupKvEntryDetail, GroupKvLimits, GroupKvLimitsRequest, GroupKvLimitValue, GroupKvMember, GroupKvSettings, GroupKvStatus, GroupLimit, GroupLimitsBody, GroupLlmUpstream, GroupLlmUpstreamQuota, GroupLlmUpstreamQuotasOutputBody, GroupLlmUpstreamsBody, GroupLookupBudget, GroupPlatformLlmUpstream, GroupPreset, GroupQuota, GroupQuotaMeter, GroupRecordExports, GroupRetention, GroupSendNodesBody, GroupServiceBotBody, GroupSettingsBody, GroupSettingsInputBody, GroupTemplate, GroupTemplateRef, ImageEntry, ImageStorage, InstanceBotGrantBody, InviteLink, Join, JoinRequest, KickNode, KvReadNode, KvResult, KvStep, KvWriteNode, LayoutFolderInput, ListActionFailuresData, ListActionFailuresErrors, ListActionFailuresResponses, ListActionLogsData, ListActionLogsErrors, ListActionLogsResponses, ListAdmissionRequestsData, ListAdmissionRequestsErrors, ListAdmissionRequestsResponses, ListAllGroupsData, ListAllGroupsErrors, ListAllGroupsResponses, ListAllowlistData, ListAllowlistErrors, ListAllowlistResponses, ListBlueprintsData, ListBlueprintsErrors, ListBlueprintsResponses, ListBlueprintTracesData, ListBlueprintTracesErrors, ListBlueprintTracesResponses, ListBlueprintVersionsData, ListBlueprintVersionsErrors, ListBlueprintVersionsResponses, ListExecutionRecordsData, ListExecutionRecordsErrors, ListExecutionRecordsResponses, ListFailedTracesData, ListFailedTracesErrors, ListFailedTracesResponses, ListGroupKvBusyFailuresData, ListGroupKvBusyFailuresErrors, ListGroupKvBusyFailuresResponses, ListGroupKvEntriesData, ListGroupKvEntriesErrors, ListGroupKvEntriesResponses, ListGroupKvMembersData, ListGroupKvMembersErrors, ListGroupKvMembersResponses, ListGroupLlmUpstreamQuotasData, ListGroupLlmUpstreamQuotasErrors, ListGroupLlmUpstreamQuotasResponses, ListGroupLlmUpstreamsData, ListGroupLlmUpstreamsErrors, ListGroupLlmUpstreamsResponses, ListGroupQuotasOutputBody, ListLlmUpstreamGroupQuotasData, ListLlmUpstreamGroupQuotasErrors, ListLlmUpstreamGroupQuotasResponses, ListLlmUpstreamsErrors, ListLlmUpstreamsOutputBody, ListLlmUpstreamsResponses, ListLlmUpstreamTemplatesErrors, ListLlmUpstreamTemplatesResponses, ListMyBotsErrors, ListMyBotsResponses, ListMyGroupsErrors, ListMyGroupsResponses, ListQuotaFailuresData, ListQuotaFailuresErrors, ListQuotaFailuresResponses, ListRecordExportsData, ListRecordExportsErrors, ListRecordExportsResponses, ListSessionsErrors, ListSessionsResponses, ListTemplatesOutputBody, ListUserBotsData, ListUserBotsErrors, ListUserBotsOutputBody, ListUserBotsResponses, LlmUpstreamDelegationBody, LlmUpstreamEffective, LlmUpstreamGroupQuota, LlmUpstreamLimits, LlmUpstreamPreset, LlmUpstreamQuota, LlmUpstreamRef, LlmUpstreamRetry, LlmUpstreamSettingsBody, LlmUpstreamSettingsBodyWritable, LlmUpstreamTemplate, LlmUpstreamTestResult, LoginRequestBody, LogoutErrors, LookupBudget, LookupBudgetOverride, MeBody, Media, Message, Missing, MuteNode, MyBotChat, MyBotDetail, MyBotGroup, MyBotImpactOutputBody, MyBotItem, MyBotsBody, MyGroupItem, MyGroupsOutputBody, NumberedPageActionLogItem, NumberedPageExecutionRecordItem, NumberedPageGroupKvEntry, NumberedPageGroupKvMember, Origin, PageAdmissionRequestItem, PageAllowlistItem, PageBlueprintVersionMeta, PageRootGroupItem, Person, PlatformLlmUpstream, PlatformLlmUpstreamDetail, PollBody, PollLoginRequestErrors, PollLoginRequestResponses, PortRef, PreviewAccessModeData, PreviewAccessModeErrors, PreviewAccessModeOutputBody, PreviewAccessModeResponses, PreviewAllBlueprintGcErrors, PreviewAllBlueprintGcResponses, PreviewBlueprintGcData, PreviewBlueprintGcErrors, PreviewBlueprintGcResponses, PreviewRecordExportData, PreviewRecordExportErrors, PreviewRecordExportResponses, ProfileCache, ProfileCacheKind, ProfileCacheTtl, ProfileUse, ProgramIdentityBody, ProgramIdentityBodyWritable, ProgramIdentityInput, QuotaFailureItem, QuotaFailureLlmUpstream, QuotaFailuresOutputBody, Read, RecordExportBackend, RecordExportBody, RecordExportDelegationBody, RecordExportLimit, RecordExportListBody, RecordExportPreviewBody, RecordExportQueryBody, RecordExportQuota, RecordExportSettingsBody, RecordExportSettingsBodyWritable, RecordExportSettingsInputBody, RecordExportSubmitter, RecordExportWindow, RecordSinkNode, RefreshBody, RefreshGroupInfoData, RefreshGroupInfoErrors, RefreshGroupInfoResponses, RejectAdmissionRequestData, RejectAdmissionRequestErrors, RemoveAllowlistEntryData, RemoveAllowlistEntryErrors, RestoreAdmissionRequestData, RestoreAdmissionRequestErrors, RetentionCapped, RetentionOwn, RetentionPair, RetentionSettings, RetryMyBotData, RetryMyBotErrors, RootGroupItem, RootGroupKv, RootRef, RootServiceBot, RootUserBotItem, RunAllBlueprintGcErrors, RunAllBlueprintGcResponses, RunBlueprintDryRunData, RunBlueprintDryRunErrors, RunBlueprintDryRunResponses, RunBlueprintGcData, RunBlueprintGcErrors, RunBlueprintGcResponses, SaveBlueprintVersionData, SaveBlueprintVersionErrors, SaveBlueprintVersionInputBody, SaveBlueprintVersionResponses, SavedBlueprintVersion, SendMessageNode, SentImage, ServiceBotBody, ServiceBotCandidate, ServiceBotCurrent, ServiceBotMainBot, ServiceBotOwner, SessionItem, SessionsOutputBody, SetAccessModeData, SetAccessModeErrors, SetAccessModeInputBody, SetAccessModeOutputBody, SetAccessModeResponses, SetBlueprintLayoutData, SetBlueprintLayoutErrors, SetBlueprintLayoutInputBody, SetBlueprintLayoutResponses, SetBlueprintSettingsData, SetBlueprintSettingsErrors, SetBlueprintSettingsResponses, SetBotRegistrantData, SetBotRegistrantErrors, SetBotRegistrantInputBody, SetBotRegistrantResponses, SetBotSettingsData, SetBotSettingsErrors, SetBotSettingsResponses, SetGrantDefaultsData, SetGrantDefaultsErrors, SetGrantDefaultsResponses, SetGroupGrantsData, SetGroupGrantsErrors, SetGroupGrantsResponses, SetGroupKvLimitsData, SetGroupKvLimitsErrors, SetGroupKvLimitsResponses, SetGroupKvSettingsData, SetGroupKvSettingsErrors, SetGroupKvSettingsResponses, SetGroupLimitsData, SetGroupLimitsErrors, SetGroupLimitsInputBody, SetGroupLimitsResponses, SetGroupLookupBudgetData, SetGroupLookupBudgetErrors, SetGroupLookupBudgetResponses, SetGroupRetentionCapData, SetGroupRetentionCapErrors, SetGroupRetentionCapResponses, SetGroupRetentionData, SetGroupRetentionErrors, SetGroupRetentionResponses, SetGroupServiceBotData, SetGroupServiceBotErrors, SetGroupServiceBotResponses, SetGroupSettingsData, SetGroupSettingsErrors, SetGroupSettingsResponses, SetInstanceBotGrantData, SetInstanceBotGrantErrors, SetInstanceBotGrantInputBody, SetInstanceBotGrantResponses, SetLlmUpstreamDelegationData, SetLlmUpstreamDelegationErrors, SetLlmUpstreamDelegationResponses, SetLlmUpstreamGroupQuotaData, SetLlmUpstreamGroupQuotaErrors, SetLlmUpstreamGroupQuotaResponses, SetLlmUpstreamSettingsData, SetLlmUpstreamSettingsErrors, SetLlmUpstreamSettingsInputBody, SetLlmUpstreamSettingsResponses, SetLookupBudgetDefaultsData, SetLookupBudgetDefaultsErrors, SetLookupBudgetDefaultsResponses, SetMyBotGrantData, SetMyBotGrantErrors, SetMyBotGrantInputBody, SetProfileCacheData, SetProfileCacheErrors, SetProfileCacheInputBody, SetProfileCacheResponses, SetRecordExportDelegationData, SetRecordExportDelegationErrors, SetRecordExportDelegationResponses, SetRecordExportSettingsData, SetRecordExportSettingsErrors, SetRecordExportSettingsResponses, SetRetentionSettingsData, SetRetentionSettingsErrors, SetRetentionSettingsResponses, SetSendNodesDelegationData, SetSendNodesDelegationErrors, SetSendNodesDelegationResponses, SetServiceBotDelegationData, SetServiceBotDelegationErrors, SetServiceBotDelegationResponses, SetServiceBotInputBody, SetUserBotDisabledData, SetUserBotDisabledErrors, SetUserBotDisabledInputBody, SetUserBotDisabledResponses, Shape, Snapshot, Step, StepError, StepLabels, StepRecord, StopNode, Subject, Summary, TestGroupLlmUpstreamData, TestGroupLlmUpstreamErrors, TestGroupLlmUpstreamResponses, TestLlmUpstreamData, TestLlmUpstreamErrors, TestLlmUpstreamResponses, TestLlmUpstreamTemplateData, TestLlmUpstreamTemplateErrors, TestLlmUpstreamTemplateResponses, Trace, TraceBot, UnbindMyBotData, UnbindMyBotErrors, UnbindMyBotInputBody, UpdateBlueprintData, UpdateBlueprintErrors, UpdateBlueprintFolderData, UpdateBlueprintFolderErrors, UpdateBlueprintFolderInputBody, UpdateBlueprintFolderResponses, UpdateBlueprintInputBody, UpdateBlueprintResponses, UpdateGroupLlmUpstreamData, UpdateGroupLlmUpstreamErrors, UpdateGroupLlmUpstreamInputBody, UpdateGroupLlmUpstreamResponses, UpdateLlmUpstreamData, UpdateLlmUpstreamErrors, UpdateLlmUpstreamInputBody, UpdateLlmUpstreamPresetData, UpdateLlmUpstreamPresetErrors, UpdateLlmUpstreamPresetResponses, UpdateLlmUpstreamResponses, UpdateLlmUpstreamTemplateData, UpdateLlmUpstreamTemplateErrors, UpdateLlmUpstreamTemplateResponses, UpdatePresetInputBody, UpdateTemplateInputBody, UsageBody, UsageGroup, UsageLlmUpstream, UsageLlmUpstreamRef, UsageRow, UserBotDisabledOutputBody } from '../types.gen';
+import type { AccessModeBody, ActionFailureItem, ActionFailuresOutputBody, ActionLogItem, ActionLogTarget, ActionMention, ActionRecipient, ActionStep, ActionTarget, AddAllowlistEntryData, AddAllowlistEntryErrors, AddAllowlistEntryResponses, AddAllowlistInputBody, AddedBy, AddLabelsNode, AdmissionRequestItem, AllBlueprintGcPreview, AllBlueprintGcRun, AllowlistGroupRef, AllowlistItem, Answer, AnswerSummary, ApproveAdmissionRequestData, ApproveAdmissionRequestErrors, ApproveAdmissionRequestResponses, ApproveJoinRequestNode, Attempt, BanNode, BlueprintBypassBody, BlueprintCheck, BlueprintCommitDetail, BlueprintCommitDiff, BlueprintCommitRef, BlueprintCommitResult, BlueprintDiffItem, BlueprintEdgeDiff, BlueprintEditor, BlueprintEvent, BlueprintFieldChange, BlueprintFolderDiff, BlueprintFolderItem, BlueprintGcPreview, BlueprintGcRun, BlueprintGroupLlmUpstream, BlueprintHistoryEntry, BlueprintImportPreview, BlueprintIssues, BlueprintItem, BlueprintLimits, BlueprintList, BlueprintLlmUpstreamOptions, BlueprintNodeDiff, BlueprintNodeKind, BlueprintOptions, BlueprintPatched, BlueprintPlainInput, BlueprintPlatformLlmUpstream, BlueprintPort, BlueprintPresence, BlueprintPresetOption, BlueprintProblem, BlueprintQuickItem, BlueprintSettings, BlueprintSignature, BlueprintTrace, BlueprintTraceList, BlueprintTraceSummary, BlueprintTurnedOff, BlueprintVar, BotLeaderOutputBody, BotOwnerBody, BotRegistrantBody, BotSettingsBody, BotStatus, Bundle, BundleBlueprint, BundleFolder, BundleFragmentPart, BundleMain, BundleRefBody, Button, Call, CallBlueprintNode, CancelRecordExportData, CancelRecordExportErrors, Chat, CheckBlueprintSetData, CheckBlueprintSetErrors, CheckBlueprintSetResponses, ClearBlueprintTracesData, ClearBlueprintTracesErrors, ClearGroupKvData, ClearGroupKvErrors, ClearGroupKvInputBody, ClearGroupKvResponses, ClearGroupServiceBotData, ClearGroupServiceBotErrors, ClearGroupServiceBotResponses, ClearProfileCacheData, ClearProfileCacheErrors, ClearProfileCacheInputBody, CommitBlueprintsData, CommitBlueprintsErrors, CommitBlueprintsInputBody, CommitBlueprintsResponses, CommittedBlueprint, ConditionNode, ConditionStep, CreateGroupLlmUpstreamData, CreateGroupLlmUpstreamErrors, CreateGroupLlmUpstreamInputBody, CreateGroupLlmUpstreamResponses, CreateLlmUpstreamData, CreateLlmUpstreamErrors, CreateLlmUpstreamInputBody, CreateLlmUpstreamPresetData, CreateLlmUpstreamPresetErrors, CreateLlmUpstreamPresetResponses, CreateLlmUpstreamResponses, CreateLlmUpstreamTemplateData, CreateLlmUpstreamTemplateErrors, CreateLlmUpstreamTemplateResponses, CreateLoginRequestErrors, CreateLoginRequestResponses, CreatePresetInputBody, CreateRecordExportBody, CreateRecordExportData, CreateRecordExportErrors, CreateRecordExportResponses, CreateTemplateInputBody, DecisionImages, DecisionNode, DecisionStep, DeclineJoinRequestNode, DelegationBody, DeleteAllSessionsErrors, DeletedExecutionRecords, DeleteExecutionRecordsData, DeleteExecutionRecordsErrors, DeleteExecutionRecordsFilter, DeleteExecutionRecordsInputBody, DeleteExecutionRecordsResponses, DeleteGroupLlmUpstreamData, DeleteGroupLlmUpstreamErrors, DeleteGroupRetentionCapData, DeleteGroupRetentionCapErrors, DeleteGroupRetentionCapResponses, DeleteLlmUpstreamData, DeleteLlmUpstreamErrors, DeleteLlmUpstreamGroupQuotaData, DeleteLlmUpstreamGroupQuotaErrors, DeleteLlmUpstreamKeyData, DeleteLlmUpstreamKeyErrors, DeleteLlmUpstreamPresetData, DeleteLlmUpstreamPresetErrors, DeleteLlmUpstreamTemplateData, DeleteLlmUpstreamTemplateErrors, DeleteMessageNode, DeleteMyBotData, DeleteMyBotErrors, DeleteRecordExportData, DeleteRecordExportErrors, DeleteSessionData, DeleteSessionErrors, DiffBlueprintCommitData, DiffBlueprintCommitErrors, DiffBlueprintCommitResponses, DmAdminsNode, DownloadRecordExportData, DownloadRecordExportErrors, DownloadRecordExportResponses, DryRunButton, DryRunForm, DryRunInputBody, DryRunMessage, DryRunOutputBody, DryRunPerson, DryRunReply, DryRunReplyPerson, DryRunSample, Edge, EditGroupKvData, EditGroupKvErrors, EditGroupKvResponses, Enrichment, Entity, ErrorDetail, ErrorModel, EventSourceNode, ExecBot, ExecBotOwner, ExecutionRecordDetail, ExecutionRecordItem, ExecutionRecordRef, ExportBlueprintsData, ExportBlueprintsErrors, ExportBlueprintsInputBody, ExportBlueprintsResponses, ExprIssue, FailedSummary, FailedTracesItem, FailedTracesOutputBody, File, FindExecutionRecordByTraceData, FindExecutionRecordByTraceErrors, FindExecutionRecordByTraceResponses, Frame, FrameBlueprint, GetAccessModeErrors, GetAccessModeResponses, GetBlueprintCommitData, GetBlueprintCommitErrors, GetBlueprintCommitResponses, GetBlueprintOptionsData, GetBlueprintOptionsErrors, GetBlueprintOptionsResponses, GetBlueprintSettingsErrors, GetBlueprintSettingsResponses, GetBlueprintTraceData, GetBlueprintTraceErrors, GetBlueprintTraceResponses, GetBotLeaderErrors, GetBotLeaderResponses, GetBotRegistrantData, GetBotRegistrantErrors, GetBotRegistrantResponses, GetBotSettingsErrors, GetBotSettingsResponses, GetBotStatusErrors, GetBotStatusResponses, GetExecutionRecordData, GetExecutionRecordErrors, GetExecutionRecordResponses, GetGrantDefaultsErrors, GetGrantDefaultsResponses, GetGroupData, GetGroupErrors, GetGroupGrantsData, GetGroupGrantsErrors, GetGroupGrantsResponses, GetGroupImageData, GetGroupImageErrors, GetGroupImageResponses, GetGroupKvData, GetGroupKvEntryData, GetGroupKvEntryErrors, GetGroupKvEntryResponses, GetGroupKvErrors, GetGroupKvLimitsData, GetGroupKvLimitsErrors, GetGroupKvLimitsResponses, GetGroupKvResponses, GetGroupKvSettingsErrors, GetGroupKvSettingsResponses, GetGroupLookupBudgetData, GetGroupLookupBudgetErrors, GetGroupLookupBudgetResponses, GetGroupResponses, GetGroupRetentionData, GetGroupRetentionErrors, GetGroupRetentionResponses, GetGroupServiceBotData, GetGroupServiceBotErrors, GetGroupServiceBotResponses, GetGroupUsageData, GetGroupUsageErrors, GetGroupUsageResponses, GetInstanceBotGrantData, GetInstanceBotGrantErrors, GetInstanceBotGrantResponses, GetLlmUpstreamData, GetLlmUpstreamErrors, GetLlmUpstreamResponses, GetLlmUpstreamSettingsErrors, GetLlmUpstreamSettingsResponses, GetLookupBudgetDefaultsErrors, GetLookupBudgetDefaultsResponses, GetMeErrors, GetMeResponses, GetMyBotData, GetMyBotErrors, GetMyBotImpactData, GetMyBotImpactErrors, GetMyBotImpactResponses, GetMyBotResponses, GetProfileCacheErrors, GetProfileCacheResponses, GetRecordExportSettingsErrors, GetRecordExportSettingsResponses, GetRetentionSettingsErrors, GetRetentionSettingsResponses, GetRootUsageData, GetRootUsageErrors, GetRootUsageResponses, GrantExceptions, GrantSet, Graph, GraphInvalidError, GroupAdminItem, GroupBody, GroupGcResult, GroupGrants, GroupKvBusyFailure, GroupKvBusyFailuresOutputBody, GroupKvClearResponse, GroupKvEditBody, GroupKvEditResponse, GroupKvEntry, GroupKvEntryDetail, GroupKvLimits, GroupKvLimitsRequest, GroupKvLimitValue, GroupKvMember, GroupKvSettings, GroupKvStatus, GroupLimit, GroupLimitsBody, GroupLlmUpstream, GroupLlmUpstreamQuota, GroupLlmUpstreamQuotasOutputBody, GroupLlmUpstreamsBody, GroupLookupBudget, GroupPlatformLlmUpstream, GroupPreset, GroupQuota, GroupQuotaMeter, GroupRecordExports, GroupRetention, GroupServiceBotBody, GroupSettingsBody, GroupSettingsInputBody, GroupTemplate, GroupTemplateRef, ImageEntry, ImageStorage, ImportedBlueprintItem, Input, InputGot, InstanceBotGrantBody, InviteLink, Join, JoinRequest, KickNode, KvReadNode, KvResult, KvStep, KvWriteNode, ListActionFailuresData, ListActionFailuresErrors, ListActionFailuresResponses, ListActionLogsData, ListActionLogsErrors, ListActionLogsResponses, ListAdmissionRequestsData, ListAdmissionRequestsErrors, ListAdmissionRequestsResponses, ListAllGroupsData, ListAllGroupsErrors, ListAllGroupsResponses, ListAllowlistData, ListAllowlistErrors, ListAllowlistResponses, ListBlueprintCommitsData, ListBlueprintCommitsErrors, ListBlueprintCommitsResponses, ListBlueprintsData, ListBlueprintsErrors, ListBlueprintsResponses, ListBlueprintTracesData, ListBlueprintTracesErrors, ListBlueprintTracesResponses, ListExecutionRecordsData, ListExecutionRecordsErrors, ListExecutionRecordsResponses, ListFailedTracesData, ListFailedTracesErrors, ListFailedTracesResponses, ListGroupKvBusyFailuresData, ListGroupKvBusyFailuresErrors, ListGroupKvBusyFailuresResponses, ListGroupKvEntriesData, ListGroupKvEntriesErrors, ListGroupKvEntriesResponses, ListGroupKvMembersData, ListGroupKvMembersErrors, ListGroupKvMembersResponses, ListGroupLlmUpstreamQuotasData, ListGroupLlmUpstreamQuotasErrors, ListGroupLlmUpstreamQuotasResponses, ListGroupLlmUpstreamsData, ListGroupLlmUpstreamsErrors, ListGroupLlmUpstreamsResponses, ListGroupQuotasOutputBody, ListLlmUpstreamGroupQuotasData, ListLlmUpstreamGroupQuotasErrors, ListLlmUpstreamGroupQuotasResponses, ListLlmUpstreamsErrors, ListLlmUpstreamsOutputBody, ListLlmUpstreamsResponses, ListLlmUpstreamTemplatesErrors, ListLlmUpstreamTemplatesResponses, ListMyBotsErrors, ListMyBotsResponses, ListMyGroupsErrors, ListMyGroupsResponses, ListQuotaFailuresData, ListQuotaFailuresErrors, ListQuotaFailuresResponses, ListRecordExportsData, ListRecordExportsErrors, ListRecordExportsResponses, ListSessionsErrors, ListSessionsResponses, ListTemplatesOutputBody, ListUserBotsData, ListUserBotsErrors, ListUserBotsOutputBody, ListUserBotsResponses, LlmUpstreamDelegationBody, LlmUpstreamEffective, LlmUpstreamGroupQuota, LlmUpstreamLimits, LlmUpstreamPreset, LlmUpstreamQuota, LlmUpstreamRef, LlmUpstreamRetry, LlmUpstreamSettingsBody, LlmUpstreamSettingsBodyWritable, LlmUpstreamTemplate, LlmUpstreamTestResult, LoginRequestBody, LogoutErrors, LookupBudget, LookupBudgetOverride, MainBlueprintDisabledBody, MeBody, Media, MergeActor, MergeConflictError, MergeConflictItem, MergeHead, MergeRenamed, Message, Missing, MuteNode, MyBotChat, MyBotDetail, MyBotGroup, MyBotImpactOutputBody, MyBotItem, MyBotsBody, MyGroupItem, MyGroupsOutputBody, NumberedPageActionLogItem, NumberedPageExecutionRecordItem, NumberedPageGroupKvEntry, NumberedPageGroupKvMember, Origin, PageAdmissionRequestItem, PageAllowlistItem, PageBlueprintHistoryEntry, PageRootGroupItem, Person, PlatformLlmUpstream, PlatformLlmUpstreamDetail, PollBody, PollLoginRequestErrors, PollLoginRequestResponses, PreviewAccessModeData, PreviewAccessModeErrors, PreviewAccessModeOutputBody, PreviewAccessModeResponses, PreviewAllBlueprintGcErrors, PreviewAllBlueprintGcResponses, PreviewBlueprintGcData, PreviewBlueprintGcErrors, PreviewBlueprintGcResponses, PreviewBlueprintImportData, PreviewBlueprintImportErrors, PreviewBlueprintImportInputBody, PreviewBlueprintImportResponses, PreviewRecordExportData, PreviewRecordExportErrors, PreviewRecordExportResponses, ProfileCache, ProfileCacheKind, ProfileCacheTtl, ProfileUse, ProgramIdentityBody, ProgramIdentityBodyWritable, ProgramIdentityInput, QuickConditionNode, QuotaFailureItem, QuotaFailureLlmUpstream, QuotaFailuresOutputBody, Read, RecordedAt, RecordExportBackend, RecordExportBody, RecordExportDelegationBody, RecordExportLimit, RecordExportListBody, RecordExportPreviewBody, RecordExportQueryBody, RecordExportQuota, RecordExportSettingsBody, RecordExportSettingsBodyWritable, RecordExportSettingsInputBody, RecordExportSubmitter, RecordExportWindow, RecordSinkNode, RefField, RefreshBody, RefreshGroupInfoData, RefreshGroupInfoErrors, RefreshGroupInfoResponses, RefType, RejectAdmissionRequestData, RejectAdmissionRequestErrors, RemoveAllowlistEntryData, RemoveAllowlistEntryErrors, ReportBlueprintPresenceData, ReportBlueprintPresenceErrors, ReportBlueprintPresenceInputBody, ReportBlueprintPresenceResponses, RestoreAdmissionRequestData, RestoreAdmissionRequestErrors, RestoreBlueprintCommitData, RestoreBlueprintCommitErrors, RestoreBlueprintCommitInputBody, RestoreBlueprintCommitResponses, RetentionCapped, RetentionOwn, RetentionPair, RetentionSettings, RetryMyBotData, RetryMyBotErrors, RootGroupItem, RootGroupKv, RootRef, RootServiceBot, RootUserBotItem, RunAllBlueprintGcErrors, RunAllBlueprintGcResponses, RunBlueprintDryRunData, RunBlueprintDryRunErrors, RunBlueprintDryRunResponses, RunBlueprintGcData, RunBlueprintGcErrors, RunBlueprintGcResponses, SendMessageNode, SentImage, ServiceBotBody, ServiceBotCandidate, ServiceBotCurrent, ServiceBotMainBot, ServiceBotOwner, SessionItem, SessionsOutputBody, SetAccessModeData, SetAccessModeErrors, SetAccessModeInputBody, SetAccessModeOutputBody, SetAccessModeResponses, SetBlueprintBypassData, SetBlueprintBypassErrors, SetBlueprintBypassResponses, SetBlueprintSettingsData, SetBlueprintSettingsErrors, SetBlueprintSettingsResponses, SetBotRegistrantData, SetBotRegistrantErrors, SetBotRegistrantInputBody, SetBotRegistrantResponses, SetBotSettingsData, SetBotSettingsErrors, SetBotSettingsResponses, SetGrantDefaultsData, SetGrantDefaultsErrors, SetGrantDefaultsResponses, SetGroupGrantsData, SetGroupGrantsErrors, SetGroupGrantsResponses, SetGroupKvLimitsData, SetGroupKvLimitsErrors, SetGroupKvLimitsResponses, SetGroupKvSettingsData, SetGroupKvSettingsErrors, SetGroupKvSettingsResponses, SetGroupLimitsData, SetGroupLimitsErrors, SetGroupLimitsInputBody, SetGroupLimitsResponses, SetGroupLookupBudgetData, SetGroupLookupBudgetErrors, SetGroupLookupBudgetResponses, SetGroupRetentionCapData, SetGroupRetentionCapErrors, SetGroupRetentionCapResponses, SetGroupRetentionData, SetGroupRetentionErrors, SetGroupRetentionResponses, SetGroupServiceBotData, SetGroupServiceBotErrors, SetGroupServiceBotResponses, SetGroupSettingsData, SetGroupSettingsErrors, SetGroupSettingsResponses, SetInstanceBotGrantData, SetInstanceBotGrantErrors, SetInstanceBotGrantInputBody, SetInstanceBotGrantResponses, SetLlmUpstreamDelegationData, SetLlmUpstreamDelegationErrors, SetLlmUpstreamDelegationResponses, SetLlmUpstreamGroupQuotaData, SetLlmUpstreamGroupQuotaErrors, SetLlmUpstreamGroupQuotaResponses, SetLlmUpstreamSettingsData, SetLlmUpstreamSettingsErrors, SetLlmUpstreamSettingsInputBody, SetLlmUpstreamSettingsResponses, SetLookupBudgetDefaultsData, SetLookupBudgetDefaultsErrors, SetLookupBudgetDefaultsResponses, SetMainBlueprintDisabledData, SetMainBlueprintDisabledErrors, SetMainBlueprintDisabledResponses, SetMyBotGrantData, SetMyBotGrantErrors, SetMyBotGrantInputBody, SetProfileCacheData, SetProfileCacheErrors, SetProfileCacheInputBody, SetProfileCacheResponses, SetRecordExportDelegationData, SetRecordExportDelegationErrors, SetRecordExportDelegationResponses, SetRecordExportSettingsData, SetRecordExportSettingsErrors, SetRecordExportSettingsResponses, SetRetentionSettingsData, SetRetentionSettingsErrors, SetRetentionSettingsResponses, SetServiceBotDelegationData, SetServiceBotDelegationErrors, SetServiceBotDelegationResponses, SetServiceBotInputBody, SetUserBotDisabledData, SetUserBotDisabledErrors, SetUserBotDisabledInputBody, SetUserBotDisabledResponses, Shape, Snapshot, StartNode, Step, StepError, StepInput, StepLabels, StepRecord, StopNode, Subject, Summary, SwitchEval, SwitchNode, TestGroupLlmUpstreamData, TestGroupLlmUpstreamErrors, TestGroupLlmUpstreamResponses, TestLlmUpstreamData, TestLlmUpstreamErrors, TestLlmUpstreamResponses, TestLlmUpstreamTemplateData, TestLlmUpstreamTemplateErrors, TestLlmUpstreamTemplateResponses, Trace, TraceBot, UnbindMyBotData, UnbindMyBotErrors, UnbindMyBotInputBody, UpdateBlueprintData, UpdateBlueprintErrors, UpdateBlueprintInputBody, UpdateBlueprintResponses, UpdateGroupLlmUpstreamData, UpdateGroupLlmUpstreamErrors, UpdateGroupLlmUpstreamInputBody, UpdateGroupLlmUpstreamResponses, UpdateLlmUpstreamData, UpdateLlmUpstreamErrors, UpdateLlmUpstreamInputBody, UpdateLlmUpstreamPresetData, UpdateLlmUpstreamPresetErrors, UpdateLlmUpstreamPresetResponses, UpdateLlmUpstreamResponses, UpdateLlmUpstreamTemplateData, UpdateLlmUpstreamTemplateErrors, UpdateLlmUpstreamTemplateResponses, UpdatePresetInputBody, UpdateTemplateInputBody, UsageBody, UsageGroup, UsageLlmUpstream, UsageLlmUpstreamRef, UsageRow, UserBotDisabledOutputBody, WorkspaceBlueprintBody, WorkspaceBody } from '../types.gen';
 
 export type Options = {
     faker?: Faker;
@@ -90,12 +90,15 @@ export const fakeAddLabelsNode = (options?: Options): AddLabelsNode => {
             } },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { description: f.lorem.sentence() },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { id: f.string.uuid() },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { inputs: !resolveCondition(options?.includeOptional ?? true, f) ? {} as {} : {
+                additionalProp: {
+                    ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { const: undefined },
+                    ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { ref: f.string.sample() }
+                }
+            } },
         kind: 'add_labels',
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { name: f.string.sample() },
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { position: {
-                ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { x: f.number.float() },
-                ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { y: f.number.float() }
-            } },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { pos: [f.number.float(), f.number.float()] },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { ref: f.string.sample() }
     };
 };
@@ -124,6 +127,7 @@ export const fakeAdmissionRequestItem = (options?: Options): AdmissionRequestIte
 export const fakeAllBlueprintGcPreview = (options?: Options): AllBlueprintGcPreview => {
     const f = options?.faker ?? faker;
     return {
+        commits: f.number.int(),
         groups: f.number.int(),
         versions: f.number.int()
     };
@@ -167,12 +171,15 @@ export const fakeApproveJoinRequestNode = (options?: Options): ApproveJoinReques
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { config: {} },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { description: f.lorem.sentence() },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { id: f.string.uuid() },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { inputs: !resolveCondition(options?.includeOptional ?? true, f) ? {} as {} : {
+                additionalProp: {
+                    ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { const: undefined },
+                    ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { ref: f.string.sample() }
+                }
+            } },
         kind: 'approve_join_request',
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { name: f.string.sample() },
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { position: {
-                ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { x: f.number.float() },
-                ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { y: f.number.float() }
-            } },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { pos: [f.number.float(), f.number.float()] },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { ref: f.string.sample() }
     };
 };
@@ -215,19 +222,70 @@ export const fakeBanNode = (options?: Options): BanNode => {
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { config: {} },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { description: f.lorem.sentence() },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { id: f.string.uuid() },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { inputs: !resolveCondition(options?.includeOptional ?? true, f) ? {} as {} : {
+                additionalProp: {
+                    ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { const: undefined },
+                    ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { ref: f.string.sample() }
+                }
+            } },
         kind: 'ban',
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { name: f.string.sample() },
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { position: {
-                ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { x: f.number.float() },
-                ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { y: f.number.float() }
-            } },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { pos: [f.number.float(), f.number.float()] },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { ref: f.string.sample() }
     };
 };
 
-export const fakeBlueprintFileFolder = (options?: Options): BlueprintFileFolder => {
+export const fakeBlueprintBypassBody = (options?: Options): BlueprintBypassBody => {
     const f = options?.faker ?? faker;
     return {
+        bypass: f.datatype.boolean()
+    };
+};
+
+export const fakeBlueprintEdgeDiff = (options?: Options): BlueprintEdgeDiff => {
+    const f = options?.faker ?? faker;
+    return {
+        after: f.datatype.boolean() ? f.string.sample() : null,
+        before: f.datatype.boolean() ? f.string.sample() : null,
+        change: f.helpers.arrayElement([
+            'added',
+            'removed',
+            'changed'
+        ]),
+        from: f.string.sample(),
+        port: f.string.sample()
+    };
+};
+
+export const fakeBlueprintFieldChange = (options?: Options): BlueprintFieldChange => {
+    const f = options?.faker ?? faker;
+    return {
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { after: undefined },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { before: undefined },
+        field: f.string.sample(),
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { order: f.datatype.boolean() },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { position: f.datatype.boolean() }
+    };
+};
+
+export const fakeBlueprintFolderDiff = (options?: Options): BlueprintFolderDiff => {
+    const f = options?.faker ?? faker;
+    return {
+        after: f.datatype.boolean() ? f.string.sample() : null,
+        before: f.datatype.boolean() ? f.string.sample() : null,
+        change: f.helpers.arrayElement([
+            'added',
+            'removed',
+            'changed'
+        ]),
+        key: f.string.sample()
+    };
+};
+
+export const fakeBlueprintFolderItem = (options?: Options): BlueprintFolderItem => {
+    const f = options?.faker ?? faker;
+    return {
+        key: f.string.sample(),
         name: f.string.sample()
     };
 };
@@ -235,6 +293,7 @@ export const fakeBlueprintFileFolder = (options?: Options): BlueprintFileFolder 
 export const fakeBlueprintGcPreview = (options?: Options): BlueprintGcPreview => {
     const f = options?.faker ?? faker;
     return {
+        commits: f.number.int(),
         versions: f.number.int()
     };
 };
@@ -242,7 +301,8 @@ export const fakeBlueprintGcPreview = (options?: Options): BlueprintGcPreview =>
 export const fakeBlueprintGcRun = (options?: Options): BlueprintGcRun => {
     const f = options?.faker ?? faker;
     return {
-        deleted: f.number.int()
+        commits: f.number.int(),
+        versions: f.number.int()
     };
 };
 
@@ -264,48 +324,6 @@ export const fakeBlueprintGroupLlmUpstream = (options?: Options): BlueprintGroup
     };
 };
 
-export const fakeBlueprintItem = (options?: Options): BlueprintItem => {
-    const f = options?.faker ?? faker;
-    return {
-        current_version: f.number.int(),
-        debug_until: f.datatype.boolean() ? f.date.recent().toISOString() : null,
-        description: f.lorem.sentence(),
-        enabled: f.datatype.boolean(),
-        event: f.helpers.arrayElement([
-            'message',
-            'member_join',
-            'join_request'
-        ]),
-        id: f.number.int(),
-        name: f.string.sample(),
-        on_failure: f.helpers.arrayElement(['continue', 'stop']),
-        updated_at: f.date.recent().toISOString()
-    };
-};
-
-export const fakeBlueprintFolder = (options?: Options): BlueprintFolder => {
-    const f = options?.faker ?? faker;
-    return {
-        blueprints: f.datatype.boolean() ? f.helpers.multiple(() => fakeBlueprintItem(options)) : null,
-        enabled: f.datatype.boolean(),
-        id: f.number.int(),
-        is_default: f.datatype.boolean(),
-        name: f.string.sample()
-    };
-};
-
-export const fakeBlueprintLayout = (options?: Options): BlueprintLayout => {
-    const f = options?.faker ?? faker;
-    return {
-        blueprint_count: f.number.int(),
-        blueprint_limit: f.number.int(),
-        blueprint_limit_custom: f.datatype.boolean(),
-        folder_count: f.number.int(),
-        folder_limit: f.number.int(),
-        folders: f.datatype.boolean() ? f.helpers.multiple(() => fakeBlueprintFolder(options)) : null
-    };
-};
-
 export const fakeBlueprintLimits = (options?: Options): BlueprintLimits => {
     const f = options?.faker ?? faker;
     return {
@@ -313,6 +331,7 @@ export const fakeBlueprintLimits = (options?: Options): BlueprintLimits => {
         description: f.number.int(),
         dm_recipients: f.number.int(),
         expr: f.number.int(),
+        folder_name: f.number.int(),
         instructions: f.number.int(),
         kv_max_wait_max: f.number.int(),
         kv_max_wait_min: f.number.int(),
@@ -325,9 +344,72 @@ export const fakeBlueprintLimits = (options?: Options): BlueprintLimits => {
         node_description: f.number.int(),
         nodes: f.number.int(),
         options: f.number.int(),
+        plain_input_help: f.number.int(),
+        plain_input_name: f.number.int(),
+        plain_inputs: f.number.int(),
         questions: f.number.int(),
         ref: f.number.int(),
-        template: f.number.int()
+        switch_branches: f.number.int(),
+        template: f.number.int(),
+        text_const: f.number.int()
+    };
+};
+
+export const fakeBlueprintNodeDiff = (options?: Options): BlueprintNodeDiff => {
+    const f = options?.faker ?? faker;
+    return {
+        change: f.helpers.arrayElement([
+            'added',
+            'removed',
+            'changed'
+        ]),
+        fields: f.datatype.boolean() ? f.helpers.multiple(() => fakeBlueprintFieldChange(options)) : null,
+        id: f.string.uuid(),
+        kind: f.string.sample()
+    };
+};
+
+export const fakeBlueprintDiffItem = (options?: Options): BlueprintDiffItem => {
+    const f = options?.faker ?? faker;
+    return {
+        change: f.helpers.arrayElement([
+            'added',
+            'removed',
+            'changed'
+        ]),
+        edges: f.datatype.boolean() ? f.helpers.multiple(() => fakeBlueprintEdgeDiff(options)) : null,
+        fields: f.datatype.boolean() ? f.helpers.multiple(() => fakeBlueprintFieldChange(options)) : null,
+        key: f.string.sample(),
+        nodes: f.datatype.boolean() ? f.helpers.multiple(() => fakeBlueprintNodeDiff(options)) : null
+    };
+};
+
+export const fakeBlueprintPatched = (options?: Options): BlueprintPatched => {
+    const f = options?.faker ?? faker;
+    return {
+        debug_until: f.datatype.boolean() ? f.date.recent().toISOString() : null,
+        description: f.lorem.sentence(),
+        id: f.number.int(),
+        is_main: f.datatype.boolean(),
+        key: f.string.sample()
+    };
+};
+
+export const fakeBlueprintPlainInput = (options?: Options): BlueprintPlainInput => {
+    const f = options?.faker ?? faker;
+    return {
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { default: undefined },
+        help: f.string.sample(),
+        id: f.string.uuid(),
+        name: f.string.sample(),
+        required: f.datatype.boolean(),
+        type: f.helpers.arrayElement([
+            'message',
+            'participant',
+            'text',
+            'number',
+            'bool'
+        ])
     };
 };
 
@@ -350,7 +432,18 @@ export const fakeBlueprintNodeKind = (options?: Options): BlueprintNodeKind => {
     const f = options?.faker ?? faker;
     return {
         kind: f.string.sample(),
+        macro: f.datatype.boolean(),
+        placement: f.helpers.arrayElement([
+            'main',
+            'sub',
+            'both'
+        ]),
         ports: f.datatype.boolean() ? f.helpers.multiple(() => fakeBlueprintPort(options)) : null,
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { prefill: !resolveCondition(options?.includeOptional ?? true, f) ? {} as {} : {
+                additionalProp: !resolveCondition(options?.includeOptional ?? true, f) ? {} as {} : {
+                    additionalProp: f.string.sample()
+                }
+            } },
         ref_prefix: f.string.sample()
     };
 };
@@ -402,12 +495,44 @@ export const fakeBlueprintProblem = (options?: Options): BlueprintProblem => {
     };
 };
 
+export const fakeBlueprintQuickItem = (options?: Options): BlueprintQuickItem => {
+    const f = options?.faker ?? faker;
+    return {
+        default: f.datatype.boolean(),
+        expr: f.string.sample(),
+        key: f.string.sample()
+    };
+};
+
 export const fakeBlueprintSettings = (options?: Options): BlueprintSettings => {
     const f = options?.faker ?? faker;
     return {
         dry_run_per_minute: f.number.int(),
         group_limit: f.number.int(),
         send_per_minute: f.number.int()
+    };
+};
+
+export const fakeBlueprintSignature = (options?: Options): BlueprintSignature => {
+    const f = options?.faker ?? faker;
+    return {
+        event: f.string.sample(),
+        inputs: f.datatype.boolean() ? f.helpers.multiple(() => fakeBlueprintPlainInput(options)) : null
+    };
+};
+
+export const fakeBlueprintItem = (options?: Options): BlueprintItem => {
+    const f = options?.faker ?? faker;
+    return {
+        debug_until: f.datatype.boolean() ? f.date.recent().toISOString() : null,
+        description: f.lorem.sentence(),
+        folder: f.datatype.boolean() ? f.string.sample() : null,
+        id: f.number.int(),
+        is_main: f.datatype.boolean(),
+        key: f.string.sample(),
+        name: f.string.sample(),
+        signature: fakeBlueprintSignature(options),
+        version: f.number.int()
     };
 };
 
@@ -445,6 +570,7 @@ export const fakeBlueprintEvent = (options?: Options): BlueprintEvent => {
             'member_join',
             'join_request'
         ]),
+        quick_items: f.datatype.boolean() ? f.helpers.multiple(() => fakeBlueprintQuickItem(options)) : null,
         vars: f.datatype.boolean() ? f.helpers.multiple(() => fakeBlueprintVar(options)) : null
     };
 };
@@ -486,11 +612,48 @@ export const fakeBotStatus = (options?: Options): BotStatus => {
     };
 };
 
+export const fakeBundleFolder = (options?: Options): BundleFolder => {
+    const f = options?.faker ?? faker;
+    return {
+        key: f.string.sample(),
+        name: f.string.sample()
+    };
+};
+
+export const fakeBundleRefBody = (options?: Options): BundleRefBody => {
+    const f = options?.faker ?? faker;
+    return {
+        id: f.string.uuid(),
+        key: f.string.alpha({ length: { min: 0, max: 64 } })
+    };
+};
+
 export const fakeButton = (options?: Options): Button => {
     const f = options?.faker ?? faker;
     return {
         text: f.string.sample(),
         url: f.datatype.boolean() ? f.internet.url() : null
+    };
+};
+
+export const fakeCallBlueprintNode = (options?: Options): CallBlueprintNode => {
+    const f = options?.faker ?? faker;
+    return {
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { config: {
+                blueprint: f.string.sample()
+            } },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { description: f.lorem.sentence() },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { id: f.string.uuid() },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { inputs: !resolveCondition(options?.includeOptional ?? true, f) ? {} as {} : {
+                additionalProp: {
+                    ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { const: undefined },
+                    ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { ref: f.string.sample() }
+                }
+            } },
+        kind: 'call_blueprint',
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { name: f.string.sample() },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { pos: [f.number.float(), f.number.float()] },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { ref: f.string.sample() }
     };
 };
 
@@ -513,26 +676,6 @@ export const fakeClearProfileCacheInputBody = (options?: Options): ClearProfileC
     };
 };
 
-export const fakeConditionInput = (options?: Options): ConditionInput => {
-    const f = options?.faker ?? faker;
-    return {
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { field: f.string.sample() },
-        from: f.number.int(),
-        node: f.string.sample(),
-        port: f.string.sample(),
-        to: f.number.int(),
-        type: f.string.sample(),
-        var: f.string.sample()
-    };
-};
-
-export const fakeCondition = (options?: Options): Condition => {
-    const f = options?.faker ?? faker;
-    return {
-        inputs: f.datatype.boolean() ? f.helpers.multiple(() => fakeConditionInput(options)) : null
-    };
-};
-
 export const fakeConditionNode = (options?: Options): ConditionNode => {
     const f = options?.faker ?? faker;
     return {
@@ -541,20 +684,16 @@ export const fakeConditionNode = (options?: Options): ConditionNode => {
             } },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { description: f.lorem.sentence() },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { id: f.string.uuid() },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { inputs: !resolveCondition(options?.includeOptional ?? true, f) ? {} as {} : {
+                additionalProp: {
+                    ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { const: undefined },
+                    ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { ref: f.string.sample() }
+                }
+            } },
         kind: 'condition',
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { name: f.string.sample() },
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { position: {
-                ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { x: f.number.float() },
-                ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { y: f.number.float() }
-            } },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { pos: [f.number.float(), f.number.float()] },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { ref: f.string.sample() }
-    };
-};
-
-export const fakeCreateBlueprintFolderInputBody = (options?: Options): CreateBlueprintFolderInputBody => {
-    const f = options?.faker ?? faker;
-    return {
-        name: f.string.sample()
     };
 };
 
@@ -611,12 +750,15 @@ export const fakeDecisionNode = (options?: Options): DecisionNode => {
             } },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { description: f.lorem.sentence() },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { id: f.string.uuid() },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { inputs: !resolveCondition(options?.includeOptional ?? true, f) ? {} as {} : {
+                additionalProp: {
+                    ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { const: undefined },
+                    ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { ref: f.string.sample() }
+                }
+            } },
         kind: 'decision',
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { name: f.string.sample() },
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { position: {
-                ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { x: f.number.float() },
-                ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { y: f.number.float() }
-            } },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { pos: [f.number.float(), f.number.float()] },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { ref: f.string.sample() }
     };
 };
@@ -627,12 +769,15 @@ export const fakeDeclineJoinRequestNode = (options?: Options): DeclineJoinReques
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { config: {} },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { description: f.lorem.sentence() },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { id: f.string.uuid() },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { inputs: !resolveCondition(options?.includeOptional ?? true, f) ? {} as {} : {
+                additionalProp: {
+                    ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { const: undefined },
+                    ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { ref: f.string.sample() }
+                }
+            } },
         kind: 'decline_join_request',
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { name: f.string.sample() },
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { position: {
-                ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { x: f.number.float() },
-                ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { y: f.number.float() }
-            } },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { pos: [f.number.float(), f.number.float()] },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { ref: f.string.sample() }
     };
 };
@@ -647,7 +792,6 @@ export const fakeDelegationBody = (options?: Options): DelegationBody => {
 export const fakeDeleteExecutionRecordsFilter = (options?: Options): DeleteExecutionRecordsFilter => {
     const f = options?.faker ?? faker;
     return {
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { blueprint_id: f.number.int() },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { event: f.helpers.arrayElement([
                 'message',
                 'member_join',
@@ -674,12 +818,15 @@ export const fakeDeleteMessageNode = (options?: Options): DeleteMessageNode => {
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { config: {} },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { description: f.lorem.sentence() },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { id: f.string.uuid() },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { inputs: !resolveCondition(options?.includeOptional ?? true, f) ? {} as {} : {
+                additionalProp: {
+                    ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { const: undefined },
+                    ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { ref: f.string.sample() }
+                }
+            } },
         kind: 'delete_message',
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { name: f.string.sample() },
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { position: {
-                ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { x: f.number.float() },
-                ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { y: f.number.float() }
-            } },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { pos: [f.number.float(), f.number.float()] },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { ref: f.string.sample() }
     };
 };
@@ -706,12 +853,15 @@ export const fakeDmAdminsNode = (options?: Options): DmAdminsNode => {
             } },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { description: f.lorem.sentence() },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { id: f.string.uuid() },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { inputs: !resolveCondition(options?.includeOptional ?? true, f) ? {} as {} : {
+                additionalProp: {
+                    ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { const: undefined },
+                    ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { ref: f.string.sample() }
+                }
+            } },
         kind: 'dm_admins',
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { name: f.string.sample() },
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { position: {
-                ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { x: f.number.float() },
-                ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { y: f.number.float() }
-            } },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { pos: [f.number.float(), f.number.float()] },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { ref: f.string.sample() }
     };
 };
@@ -795,11 +945,12 @@ export const fakeDryRunSample = (options?: Options): DryRunSample => {
     };
 };
 
-export const fakeEnableSendNodesInputBody = (options?: Options): EnableSendNodesInputBody => {
+export const fakeEdge = (options?: Options): Edge => {
     const f = options?.faker ?? faker;
     return {
-        base_version: f.number.int(),
-        node_ids: f.datatype.boolean() ? f.helpers.multiple(() => f.string.sample()) : null
+        from: f.string.sample(),
+        port: f.string.sample(),
+        to: f.string.sample()
     };
 };
 
@@ -854,32 +1005,24 @@ export const fakeEventSourceNode = (options?: Options): EventSourceNode => {
     const f = options?.faker ?? faker;
     return {
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { config: {
-                ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { edits: f.datatype.boolean() },
-                ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { event: f.helpers.arrayElement([
-                        'message',
-                        'member_join',
-                        'join_request'
-                    ]) },
-                ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { exclude: {
-                        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { added_by_admins: f.datatype.boolean() },
-                        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { admins: f.datatype.boolean() },
-                        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { bots: f.datatype.boolean() },
-                        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { channel_forwards: f.datatype.boolean() }
-                    } },
-                ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { images: f.datatype.boolean() },
-                ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { personal_channel: f.datatype.boolean() },
-                ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { public_pages: f.datatype.boolean() },
-                ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { references: f.datatype.boolean() },
-                ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { sender_profile: f.datatype.boolean() }
+                ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { enrich: {
+                        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { images: f.datatype.boolean() },
+                        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { personal_channel: f.datatype.boolean() },
+                        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { public_pages: f.datatype.boolean() },
+                        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { references: f.datatype.boolean() }
+                    } }
             } },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { description: f.lorem.sentence() },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { id: f.string.uuid() },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { inputs: !resolveCondition(options?.includeOptional ?? true, f) ? {} as {} : {
+                additionalProp: {
+                    ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { const: undefined },
+                    ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { ref: f.string.sample() }
+                }
+            } },
         kind: 'event_source',
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { name: f.string.sample() },
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { position: {
-                ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { x: f.number.float() },
-                ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { y: f.number.float() }
-            } },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { pos: [f.number.float(), f.number.float()] },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { ref: f.string.sample() }
     };
 };
@@ -960,6 +1103,21 @@ export const fakeExecutionRecordRef = (options?: Options): ExecutionRecordRef =>
     };
 };
 
+export const fakeExportBlueprintsInputBody = (options?: Options): ExportBlueprintsInputBody => {
+    const f = options?.faker ?? faker;
+    return {
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { blueprints: f.datatype.boolean() ? f.helpers.multiple(() => f.string.sample(), { count: { min: 0, max: 1001 } }) : null },
+        commit: f.number.int(),
+        kind: f.helpers.arrayElement([
+            'subs',
+            'fragment',
+            'group'
+        ]),
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { kv_prefix: f.string.alpha({ length: { min: 0, max: 64 } }) },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { nodes: f.datatype.boolean() ? f.helpers.multiple(() => f.string.sample(), { count: { min: 0, max: 50 } }) : null }
+    };
+};
+
 export const fakeExprIssue = (options?: Options): ExprIssue => {
     const f = options?.faker ?? faker;
     return {
@@ -972,20 +1130,10 @@ export const fakeExprIssue = (options?: Options): ExprIssue => {
     };
 };
 
-export const fakeFacts = (options?: Options): Facts => {
-    const f = options?.faker ?? faker;
-    return {
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { added_by_admin: f.datatype.boolean() },
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { automatic_forward: f.datatype.boolean() },
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { member_is_bot: f.datatype.boolean() },
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { sender_is_admin: f.datatype.boolean() },
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { sender_is_bot: f.datatype.boolean() }
-    };
-};
-
 export const fakeFailedSummary = (options?: Options): FailedSummary => {
     const f = options?.faker ?? faker;
     return {
+        blueprint: f.string.sample(),
         category: f.string.sample(),
         node: f.string.sample(),
         reason: f.string.sample()
@@ -1019,6 +1167,16 @@ export const fakeFile = (options?: Options): File => {
     };
 };
 
+export const fakeFrameBlueprint = (options?: Options): FrameBlueprint => {
+    const f = options?.faker ?? faker;
+    return {
+        id: f.number.int(),
+        key: f.string.sample(),
+        name: f.string.sample(),
+        version: f.number.int()
+    };
+};
+
 export const fakeGrantExceptions = (options?: Options): GrantExceptions => {
     const f = options?.faker ?? faker;
     return {
@@ -1041,22 +1199,6 @@ export const fakeGrantSet = (options?: Options): GrantSet => {
     };
 };
 
-export const fakeBlueprintOptions = (options?: Options): BlueprintOptions => {
-    const f = options?.faker ?? faker;
-    return {
-        events: f.datatype.boolean() ? f.helpers.multiple(() => fakeBlueprintEvent(options)) : null,
-        grants: fakeGrantSet(options),
-        limits: fakeBlueprintLimits(options),
-        llm_upstreams: fakeBlueprintLlmUpstreamOptions(options),
-        node_kinds: f.datatype.boolean() ? f.helpers.multiple(() => fakeBlueprintNodeKind(options)) : null,
-        send_kinds: f.datatype.boolean() ? f.helpers.multiple(() => f.string.sample()) : null,
-        service_kinds: f.datatype.boolean() ? f.helpers.multiple(() => f.string.sample()) : null,
-        type_groups: !resolveCondition(options?.includeOptional ?? true, f) ? {} as {} : {
-            additionalProp: f.datatype.boolean() ? f.helpers.multiple(() => f.string.sample()) : null
-        }
-    };
-};
-
 export const fakeGroupAdminItem = (options?: Options): GroupAdminItem => {
     const f = options?.faker ?? faker;
     return {
@@ -1070,10 +1212,11 @@ export const fakeGroupAdminItem = (options?: Options): GroupAdminItem => {
 export const fakeGroupGcResult = (options?: Options): GroupGcResult => {
     const f = options?.faker ?? faker;
     return {
-        deleted: f.number.int(),
+        commits: f.number.int(),
         error: 'internal',
         group_id: f.number.int(),
-        title: f.lorem.words()
+        title: f.lorem.words(),
+        versions: f.number.int()
     };
 };
 
@@ -1293,13 +1436,6 @@ export const fakeGroupRecordExports = (options?: Options): GroupRecordExports =>
     };
 };
 
-export const fakeGroupSendNodesBody = (options?: Options): GroupSendNodesBody => {
-    const f = options?.faker ?? faker;
-    return {
-        delegation: f.datatype.boolean()
-    };
-};
-
 export const fakeGroupServiceBotBody = (options?: Options): GroupServiceBotBody => {
     const f = options?.faker ?? faker;
     return {
@@ -1342,7 +1478,6 @@ export const fakeGroupBody = (options?: Options): GroupBody => {
         left_at: f.datatype.boolean() ? f.date.recent().toISOString() : null,
         not_serving_reason: f.datatype.boolean() ? f.string.sample() : null,
         record_exports: fakeGroupRecordExports(options),
-        send_nodes: fakeGroupSendNodesBody(options),
         service_bot: fakeGroupServiceBotBody(options),
         serving: f.datatype.boolean(),
         settings: fakeGroupSettingsBody(options),
@@ -1433,6 +1568,41 @@ export const fakeImageStorage = (options?: Options): ImageStorage => {
     };
 };
 
+export const fakeImportedBlueprintItem = (options?: Options): ImportedBlueprintItem => {
+    const f = options?.faker ?? faker;
+    return {
+        bundle_key: f.string.sample(),
+        id: f.number.int(),
+        key: f.string.sample(),
+        name: f.string.sample()
+    };
+};
+
+export const fakeBlueprintImportPreview = (options?: Options): BlueprintImportPreview => {
+    const f = options?.faker ?? faker;
+    return {
+        imported: f.datatype.boolean() ? f.helpers.multiple(() => fakeImportedBlueprintItem(options)) : null,
+        kv_collisions: f.datatype.boolean() ? f.helpers.multiple(() => f.string.sample()) : null
+    };
+};
+
+export const fakeInput = (options?: Options): Input => {
+    const f = options?.faker ?? faker;
+    return {
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { const: undefined },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { ref: f.string.sample() }
+    };
+};
+
+export const fakeInputGot = (options?: Options): InputGot => {
+    const f = options?.faker ?? faker;
+    return {
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { nil: f.datatype.boolean() },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { snapshot: f.string.sample() },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { value: undefined }
+    };
+};
+
 export const fakeInstanceBotGrantBody = (options?: Options): InstanceBotGrantBody => {
     const f = options?.faker ?? faker;
     return {
@@ -1480,12 +1650,15 @@ export const fakeKickNode = (options?: Options): KickNode => {
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { config: {} },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { description: f.lorem.sentence() },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { id: f.string.uuid() },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { inputs: !resolveCondition(options?.includeOptional ?? true, f) ? {} as {} : {
+                additionalProp: {
+                    ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { const: undefined },
+                    ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { ref: f.string.sample() }
+                }
+            } },
         kind: 'kick',
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { name: f.string.sample() },
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { position: {
-                ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { x: f.number.float() },
-                ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { y: f.number.float() }
-            } },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { pos: [f.number.float(), f.number.float()] },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { ref: f.string.sample() }
     };
 };
@@ -1511,12 +1684,15 @@ export const fakeKvReadNode = (options?: Options): KvReadNode => {
             } },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { description: f.lorem.sentence() },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { id: f.string.uuid() },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { inputs: !resolveCondition(options?.includeOptional ?? true, f) ? {} as {} : {
+                additionalProp: {
+                    ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { const: undefined },
+                    ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { ref: f.string.sample() }
+                }
+            } },
         kind: 'kv_read',
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { name: f.string.sample() },
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { position: {
-                ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { x: f.number.float() },
-                ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { y: f.number.float() }
-            } },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { pos: [f.number.float(), f.number.float()] },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { ref: f.string.sample() }
     };
 };
@@ -1558,12 +1734,15 @@ export const fakeKvWriteNode = (options?: Options): KvWriteNode => {
             } },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { description: f.lorem.sentence() },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { id: f.string.uuid() },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { inputs: !resolveCondition(options?.includeOptional ?? true, f) ? {} as {} : {
+                additionalProp: {
+                    ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { const: undefined },
+                    ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { ref: f.string.sample() }
+                }
+            } },
         kind: 'kv_write',
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { name: f.string.sample() },
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { position: {
-                ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { x: f.number.float() },
-                ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { y: f.number.float() }
-            } },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { pos: [f.number.float(), f.number.float()] },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { ref: f.string.sample() }
     };
 };
@@ -1705,14 +1884,6 @@ export const fakeLlmUpstreamTestResult = (options?: Options): LlmUpstreamTestRes
     };
 };
 
-export const fakeLayoutFolderInput = (options?: Options): LayoutFolderInput => {
-    const f = options?.faker ?? faker;
-    return {
-        blueprint_ids: f.datatype.boolean() ? f.helpers.multiple(() => f.number.int()) : null,
-        id: f.number.int()
-    };
-};
-
 export const fakeLoginRequestBody = (options?: Options): LoginRequestBody => {
     const f = options?.faker ?? faker;
     return {
@@ -1748,6 +1919,13 @@ export const fakeGroupLookupBudget = (options?: Options): GroupLookupBudget => {
     };
 };
 
+export const fakeMainBlueprintDisabledBody = (options?: Options): MainBlueprintDisabledBody => {
+    const f = options?.faker ?? faker;
+    return {
+        disabled: f.datatype.boolean()
+    };
+};
+
 export const fakeMeBody = (options?: Options): MeBody => {
     const f = options?.faker ?? faker;
     return {
@@ -1779,6 +1957,61 @@ export const fakeMedia = (options?: Options): Media => {
     };
 };
 
+export const fakeMergeActor = (options?: Options): MergeActor => {
+    const f = options?.faker ?? faker;
+    return {
+        id: f.number.int(),
+        name: f.string.sample()
+    };
+};
+
+export const fakeMergeConflictItem = (options?: Options): MergeConflictItem => {
+    const f = options?.faker ?? faker;
+    return {
+        base: f.datatype.boolean() ? undefined : null,
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { blueprint: f.string.sample() },
+        by: fakeMergeActor(options),
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { folder: f.string.sample() },
+        id: f.string.uuid(),
+        kind: f.helpers.arrayElement([
+            'value',
+            'order',
+            'deleted',
+            'edge_target',
+            'callee'
+        ]),
+        mine: f.datatype.boolean() ? undefined : null,
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { node: f.string.sample() },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { path: f.string.sample() },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { port: f.string.sample() },
+        theirs: f.datatype.boolean() ? undefined : null
+    };
+};
+
+export const fakeMergeHead = (options?: Options): MergeHead => {
+    const f = options?.faker ?? faker;
+    return {
+        at: f.date.recent().toISOString(),
+        by: fakeMergeActor(options),
+        id: f.number.int()
+    };
+};
+
+export const fakeMergeRenamed = (options?: Options): MergeRenamed => {
+    const f = options?.faker ?? faker;
+    return {
+        blueprint: f.string.sample(),
+        from: f.string.sample(),
+        kind: f.helpers.arrayElement([
+            'id',
+            'ref',
+            'name'
+        ]),
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { node: f.string.sample() },
+        to: f.string.sample()
+    };
+};
+
 export const fakeMissing = (options?: Options): Missing => {
     const f = options?.faker ?? faker;
     return {
@@ -1795,12 +2028,15 @@ export const fakeMuteNode = (options?: Options): MuteNode => {
             } },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { description: f.lorem.sentence() },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { id: f.string.uuid() },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { inputs: !resolveCondition(options?.includeOptional ?? true, f) ? {} as {} : {
+                additionalProp: {
+                    ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { const: undefined },
+                    ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { ref: f.string.sample() }
+                }
+            } },
         kind: 'mute',
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { name: f.string.sample() },
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { position: {
-                ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { x: f.number.float() },
-                ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { y: f.number.float() }
-            } },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { pos: [f.number.float(), f.number.float()] },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { ref: f.string.sample() }
     };
 };
@@ -2049,28 +2285,21 @@ export const fakePollBody = (options?: Options): PollBody => {
     };
 };
 
-export const fakePortRef = (options?: Options): PortRef => {
-    const f = options?.faker ?? faker;
-    return {
-        node: f.string.sample(),
-        port: f.string.sample()
-    };
-};
-
-export const fakeEdge = (options?: Options): Edge => {
-    const f = options?.faker ?? faker;
-    return {
-        from: fakePortRef(options),
-        id: f.string.uuid(),
-        to: fakePortRef(options)
-    };
-};
-
 export const fakePreviewAccessModeOutputBody = (options?: Options): PreviewAccessModeOutputBody => {
     const f = options?.faker ?? faker;
     return {
         added_to_allowlist: f.number.int(),
         instance_bot_groups: f.number.int()
+    };
+};
+
+export const fakePreviewBlueprintImportInputBody = (options?: Options): PreviewBlueprintImportInputBody => {
+    const f = options?.faker ?? faker;
+    return {
+        bundle_id: f.string.alpha({ length: { min: 0, max: 64 } }),
+        keys: f.datatype.boolean() ? f.helpers.multiple(() => f.string.sample(), { count: { min: 0, max: 1001 } }) : null,
+        kv_keys: f.datatype.boolean() ? f.helpers.multiple(() => f.string.sample(), { count: { min: 0, max: 2000 } }) : null,
+        kv_templates: f.datatype.boolean() ? f.helpers.multiple(() => f.string.sample(), { count: { min: 0, max: 2000 } }) : null
     };
 };
 
@@ -2146,6 +2375,31 @@ export const fakeProgramIdentityInput = (options?: Options): ProgramIdentityInpu
         enabled: f.datatype.boolean(),
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { referer: f.string.sample() },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { title: f.lorem.words() }
+    };
+};
+
+export const fakeQuickConditionNode = (options?: Options): QuickConditionNode => {
+    const f = options?.faker ?? faker;
+    return {
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { config: {
+                ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { not_added_by_admin: f.datatype.boolean() },
+                ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { not_admin: f.datatype.boolean() },
+                ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { not_auto_forward: f.datatype.boolean() },
+                ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { not_bot: f.datatype.boolean() },
+                ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { not_edited: f.datatype.boolean() }
+            } },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { description: f.lorem.sentence() },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { id: f.string.uuid() },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { inputs: !resolveCondition(options?.includeOptional ?? true, f) ? {} as {} : {
+                additionalProp: {
+                    ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { const: undefined },
+                    ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { ref: f.string.sample() }
+                }
+            } },
+        kind: 'quick_condition',
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { name: f.string.sample() },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { pos: [f.number.float(), f.number.float()] },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { ref: f.string.sample() }
     };
 };
 
@@ -2410,13 +2664,24 @@ export const fakeRecordSinkNode = (options?: Options): RecordSinkNode => {
             } },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { description: f.lorem.sentence() },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { id: f.string.uuid() },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { inputs: !resolveCondition(options?.includeOptional ?? true, f) ? {} as {} : {
+                additionalProp: {
+                    ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { const: undefined },
+                    ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { ref: f.string.sample() }
+                }
+            } },
         kind: 'record_sink',
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { name: f.string.sample() },
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { position: {
-                ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { x: f.number.float() },
-                ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { y: f.number.float() }
-            } },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { pos: [f.number.float(), f.number.float()] },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { ref: f.string.sample() }
+    };
+};
+
+export const fakeRecordedAt = (options?: Options): RecordedAt => {
+    const f = options?.faker ?? faker;
+    return {
+        blueprint: f.string.sample(),
+        node: f.string.sample()
     };
 };
 
@@ -2430,6 +2695,22 @@ export const fakeRefreshBody = (options?: Options): RefreshBody => {
             'failed'
         ]),
         retry_after_seconds: f.number.int()
+    };
+};
+
+export const fakeReportBlueprintPresenceInputBody = (options?: Options): ReportBlueprintPresenceInputBody => {
+    const f = options?.faker ?? faker;
+    return {
+        dirty: f.datatype.boolean() ? f.helpers.multiple(() => f.string.sample(), { count: { min: 0, max: 1001 } }) : null,
+        open: f.datatype.boolean() ? f.helpers.fromRegExp('^[A-Za-z0-9_-]{1,16}$') : null,
+        tab: f.helpers.fromRegExp('^[A-Za-z0-9_-]{1,32}$')
+    };
+};
+
+export const fakeRestoreBlueprintCommitInputBody = (options?: Options): RestoreBlueprintCommitInputBody => {
+    const f = options?.faker ?? faker;
+    return {
+        seen_head: f.number.int()
     };
 };
 
@@ -2520,12 +2801,78 @@ export const fakeAllowlistItem = (options?: Options): AllowlistItem => {
     };
 };
 
-export const fakeBlueprintVersionMeta = (options?: Options): BlueprintVersionMeta => {
+export const fakeBlueprintCommitRef = (options?: Options): BlueprintCommitRef => {
     const f = options?.faker ?? faker;
     return {
-        saved_at: f.date.recent().toISOString(),
-        saved_by: fakeRootRef(options),
-        version: f.number.int()
+        changed: f.datatype.boolean() ? f.helpers.multiple(() => f.string.sample()) : null,
+        committed_by: fakeRootRef(options),
+        created_at: f.date.recent().toISOString(),
+        id: f.number.int()
+    };
+};
+
+export const fakeBlueprintCommitDiff = (options?: Options): BlueprintCommitDiff => {
+    const f = options?.faker ?? faker;
+    return {
+        blueprints: f.datatype.boolean() ? f.helpers.multiple(() => fakeBlueprintDiffItem(options)) : null,
+        commit: fakeBlueprintCommitRef(options),
+        folders: f.datatype.boolean() ? f.helpers.multiple(() => fakeBlueprintFolderDiff(options)) : null,
+        parent: f.datatype.boolean() ? f.number.int() : null,
+        parent_gone: f.datatype.boolean()
+    };
+};
+
+export const fakeBlueprintEditor = (options?: Options): BlueprintEditor => {
+    const f = options?.faker ?? faker;
+    return {
+        at: f.date.recent().toISOString(),
+        dirty: f.datatype.boolean() ? f.helpers.multiple(() => f.string.sample()) : null,
+        open: f.datatype.boolean() ? f.string.sample() : null,
+        tab: f.string.sample(),
+        user: fakeRootRef(options)
+    };
+};
+
+export const fakeBlueprintHistoryEntry = (options: Options = {}, _callDepth = 0): BlueprintHistoryEntry => {
+    const f = options?.faker ?? faker;
+    return {
+        changed: f.datatype.boolean() ? f.helpers.multiple(() => f.string.sample()) : null,
+        committed_by: fakeRootRef(options),
+        created_at: f.date.recent().toISOString(),
+        id: f.number.int(),
+        kind: f.helpers.arrayElement([
+            'normal',
+            'merge',
+            'mine',
+            'restore',
+            'import'
+        ]),
+        message: f.string.sample(),
+        ..._callDepth > MAX_CALL_DEPTH || !resolveCondition(options?.includeOptional ?? true, f) ? {} : { mine: fakeBlueprintHistoryEntry(options, _callDepth + 1) },
+        restored_from: f.datatype.boolean() ? f.number.int() : null
+    };
+};
+
+export const fakeBlueprintList = (options?: Options): BlueprintList => {
+    const f = options?.faker ?? faker;
+    return {
+        blueprint_count: f.number.int(),
+        blueprint_limit: f.number.int(),
+        blueprint_limit_custom: f.datatype.boolean(),
+        blueprints: f.datatype.boolean() ? f.helpers.multiple(() => fakeBlueprintItem(options)) : null,
+        bypasses: f.datatype.boolean() ? f.helpers.multiple(() => f.string.sample()) : null,
+        folder_limit: f.number.int(),
+        folders: f.datatype.boolean() ? f.helpers.multiple(() => fakeBlueprintFolderItem(options)) : null,
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { head: fakeBlueprintCommitRef(options) },
+        main_disabled: f.datatype.boolean()
+    };
+};
+
+export const fakeBlueprintPresence = (options?: Options): BlueprintPresence => {
+    const f = options?.faker ?? faker;
+    return {
+        editors: f.datatype.boolean() ? f.helpers.multiple(() => fakeBlueprintEditor(options)) : null,
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { head: fakeBlueprintCommitRef(options) }
     };
 };
 
@@ -2654,10 +3001,10 @@ export const fakePageAllowlistItem = (options?: Options): PageAllowlistItem => {
     };
 };
 
-export const fakePageBlueprintVersionMeta = (options?: Options): PageBlueprintVersionMeta => {
+export const fakePageBlueprintHistoryEntry = (options?: Options): PageBlueprintHistoryEntry => {
     const f = options?.faker ?? faker;
     return {
-        items: f.datatype.boolean() ? f.helpers.multiple(() => fakeBlueprintVersionMeta(options)) : null,
+        items: f.datatype.boolean() ? f.helpers.multiple(() => fakeBlueprintHistoryEntry(options)) : null,
         next_cursor: f.datatype.boolean() ? f.string.sample() : null
     };
 };
@@ -2801,16 +3148,6 @@ export const fakeListUserBotsOutputBody = (options?: Options): ListUserBotsOutpu
     };
 };
 
-export const fakeSavedBlueprintVersion = (options?: Options): SavedBlueprintVersion => {
-    const f = options?.faker ?? faker;
-    return {
-        pending_send_nodes: f.datatype.boolean() ? f.helpers.multiple(() => f.string.sample()) : null,
-        turned_off: f.datatype.boolean() ? f.helpers.multiple(() => fakeBlueprintTurnedOff(options)) : null,
-        version: fakeBlueprintVersionMeta(options),
-        warnings: f.datatype.boolean() ? f.helpers.multiple(() => fakeBlueprintProblem(options)) : null
-    };
-};
-
 export const fakeSendMessageNode = (options?: Options): SendMessageNode => {
     const f = options?.faker ?? faker;
     return {
@@ -2825,12 +3162,15 @@ export const fakeSendMessageNode = (options?: Options): SendMessageNode => {
             } },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { description: f.lorem.sentence() },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { id: f.string.uuid() },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { inputs: !resolveCondition(options?.includeOptional ?? true, f) ? {} as {} : {
+                additionalProp: {
+                    ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { const: undefined },
+                    ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { ref: f.string.sample() }
+                }
+            } },
         kind: 'send_message',
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { name: f.string.sample() },
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { position: {
-                ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { x: f.number.float() },
-                ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { y: f.number.float() }
-            } },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { pos: [f.number.float(), f.number.float()] },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { ref: f.string.sample() }
     };
 };
@@ -2963,13 +3303,6 @@ export const fakeSetAccessModeOutputBody = (options?: Options): SetAccessModeOut
     };
 };
 
-export const fakeSetBlueprintLayoutInputBody = (options?: Options): SetBlueprintLayoutInputBody => {
-    const f = options?.faker ?? faker;
-    return {
-        folders: f.datatype.boolean() ? f.helpers.multiple(() => fakeLayoutFolderInput(options)) : null
-    };
-};
-
 export const fakeSetBotRegistrantInputBody = (options?: Options): SetBotRegistrantInputBody => {
     const f = options?.faker ?? faker;
     return {
@@ -3053,6 +3386,78 @@ export const fakeShape = (options: Options = {}, _callDepth = 0): Shape => {
     };
 };
 
+export const fakeBlueprintIssues = (options?: Options): BlueprintIssues => {
+    const f = options?.faker ?? faker;
+    return {
+        errors: f.datatype.boolean() ? f.helpers.multiple(() => fakeBlueprintProblem(options)) : null,
+        node_events: !resolveCondition(options?.includeOptional ?? true, f) ? {} as {} : {
+            additionalProp: f.string.sample()
+        },
+        scope: !resolveCondition(options?.includeOptional ?? true, f) ? {} as {} : {
+            additionalProp: fakeShape(options)
+        },
+        warnings: f.datatype.boolean() ? f.helpers.multiple(() => fakeBlueprintProblem(options)) : null
+    };
+};
+
+export const fakeBlueprintCheck = (options?: Options): BlueprintCheck => {
+    const f = options?.faker ?? faker;
+    return {
+        blueprints: !resolveCondition(options?.includeOptional ?? true, f) ? {} as {} : {
+            additionalProp: fakeBlueprintIssues(options)
+        },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { head: fakeBlueprintCommitRef(options) }
+    };
+};
+
+export const fakeBlueprintCommitResult = (options?: Options): BlueprintCommitResult => {
+    const f = options?.faker ?? faker;
+    return {
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { commit: fakeBlueprintCommitRef(options) },
+        issues: !resolveCondition(options?.includeOptional ?? true, f) ? {} as {} : {
+            additionalProp: fakeBlueprintIssues(options)
+        },
+        turned_off: !resolveCondition(options?.includeOptional ?? true, f) ? {} as {} : {
+            additionalProp: f.datatype.boolean() ? f.helpers.multiple(() => fakeBlueprintTurnedOff(options)) : null
+        }
+    };
+};
+
+export const fakeRefField = (options?: Options): RefField => {
+    const f = options?.faker ?? faker;
+    return {
+        name: f.string.sample(),
+        shape: fakeShape(options)
+    };
+};
+
+export const fakeRefType = (options?: Options): RefType => {
+    const f = options?.faker ?? faker;
+    return {
+        fields: f.datatype.boolean() ? f.helpers.multiple(() => fakeRefField(options)) : null,
+        type: f.string.sample()
+    };
+};
+
+export const fakeBlueprintOptions = (options?: Options): BlueprintOptions => {
+    const f = options?.faker ?? faker;
+    return {
+        events: f.datatype.boolean() ? f.helpers.multiple(() => fakeBlueprintEvent(options)) : null,
+        grants: fakeGrantSet(options),
+        limits: fakeBlueprintLimits(options),
+        llm_upstreams: fakeBlueprintLlmUpstreamOptions(options),
+        node_kinds: f.datatype.boolean() ? f.helpers.multiple(() => fakeBlueprintNodeKind(options)) : null,
+        plain_types: f.datatype.boolean() ? f.helpers.multiple(() => f.string.sample()) : null,
+        reserved_roots: f.datatype.boolean() ? f.helpers.multiple(() => f.string.sample()) : null,
+        schema_version: f.number.int(),
+        service_kinds: f.datatype.boolean() ? f.helpers.multiple(() => f.string.sample()) : null,
+        type_groups: !resolveCondition(options?.includeOptional ?? true, f) ? {} as {} : {
+            additionalProp: f.datatype.boolean() ? f.helpers.multiple(() => f.string.sample()) : null
+        },
+        type_shapes: f.datatype.boolean() ? f.helpers.multiple(() => fakeRefType(options)) : null
+    };
+};
+
 export const fakeSnapshot = (options?: Options): Snapshot => {
     const f = options?.faker ?? faker;
     return {
@@ -3062,6 +3467,51 @@ export const fakeSnapshot = (options?: Options): Snapshot => {
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { join_request: fakeJoinRequest(options) },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { message: fakeMessage(options) },
         v: f.number.int()
+    };
+};
+
+export const fakeStartNode = (options?: Options): StartNode => {
+    const f = options?.faker ?? faker;
+    return {
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { config: {
+                ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { enrich: {
+                        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { images: f.datatype.boolean() },
+                        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { personal_channel: f.datatype.boolean() },
+                        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { public_pages: f.datatype.boolean() },
+                        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { references: f.datatype.boolean() }
+                    } },
+                event: f.helpers.arrayElement([
+                    'message',
+                    'member_join',
+                    'join_request'
+                ]),
+                ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { inputs: f.helpers.multiple(() => ({
+                        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { default: undefined },
+                        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { help: f.string.sample() },
+                        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { id: f.string.uuid() },
+                        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { name: f.string.sample() },
+                        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { required: f.datatype.boolean() },
+                        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { type: f.helpers.arrayElement([
+                                'message',
+                                'participant',
+                                'text',
+                                'number',
+                                'bool'
+                            ]) }
+                    }), { count: { min: 0, max: 20 } }) }
+            } },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { description: f.lorem.sentence() },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { id: f.string.uuid() },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { inputs: !resolveCondition(options?.includeOptional ?? true, f) ? {} as {} : {
+                additionalProp: {
+                    ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { const: undefined },
+                    ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { ref: f.string.sample() }
+                }
+            } },
+        kind: 'start',
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { name: f.string.sample() },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { pos: [f.number.float(), f.number.float()] },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { ref: f.string.sample() }
     };
 };
 
@@ -3094,6 +3544,7 @@ export const fakeBlueprintTraceSummary = (options?: Options): BlueprintTraceSumm
             'member_join',
             'join_request'
         ]),
+        failed_blueprint: f.datatype.boolean() ? f.string.sample() : null,
         failed_node: f.datatype.boolean() ? f.string.sample() : null,
         id: f.string.uuid(),
         kept_for: f.helpers.arrayElement([
@@ -3102,13 +3553,15 @@ export const fakeBlueprintTraceSummary = (options?: Options): BlueprintTraceSumm
             'expired'
         ]),
         outcome: f.helpers.arrayElement([
-            'ended',
+            'ok',
             'failed',
-            'expired'
+            'expired',
+            'aborted'
         ]),
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { queued_ms: f.number.int() },
         recorded: f.datatype.boolean(),
-        started_at: f.date.recent().toISOString()
+        started_at: f.date.recent().toISOString(),
+        task: f.string.sample()
     };
 };
 
@@ -3117,6 +3570,15 @@ export const fakeBlueprintTraceList = (options?: Options): BlueprintTraceList =>
     return {
         items: f.datatype.boolean() ? f.helpers.multiple(() => fakeBlueprintTraceSummary(options)) : null,
         total: f.number.int()
+    };
+};
+
+export const fakeStepInput = (options?: Options): StepInput => {
+    const f = options?.faker ?? faker;
+    return {
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { const: undefined },
+        got: fakeInputGot(options),
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { ref: f.string.sample() }
     };
 };
 
@@ -3131,32 +3593,11 @@ export const fakeStepLabels = (options?: Options): StepLabels => {
 export const fakeStepRecord = (options?: Options): StepRecord => {
     const f = options?.faker ?? faker;
     return {
-        downgraded: f.datatype.boolean(),
-        image_storage: f.helpers.arrayElement(['metadata', 'stored']),
-        labels: f.datatype.boolean() ? f.helpers.multiple(() => f.string.sample()) : null,
-        would_record: f.datatype.boolean()
-    };
-};
-
-export const fakeStep = (options?: Options): Step => {
-    const f = options?.faker ?? faker;
-    return {
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { action: fakeActionStep(options) },
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { condition: fakeConditionStep(options) },
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { decision: fakeDecisionStep(options) },
-        duration_ms: f.number.int(),
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { error: fakeStepError(options) },
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { held: 'owner_enable' },
-        kind: f.string.sample(),
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { kv: fakeKvStep(options) },
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { labels: fakeStepLabels(options) },
-        name: f.string.sample(),
-        node_id: f.string.sample(),
-        port: f.datatype.boolean() ? f.string.sample() : null,
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { record: fakeStepRecord(options) },
-        started_at: f.date.recent().toISOString(),
-        status: f.string.sample(),
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { stop: 'would_stop' }
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { downgraded: f.datatype.boolean() },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { image_storage: f.helpers.arrayElement(['metadata', 'stored']) },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { labels: f.datatype.boolean() ? f.helpers.multiple(() => f.string.sample()) : null },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { subject_missing: f.datatype.boolean() },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { would_record: f.datatype.boolean() }
     };
 };
 
@@ -3166,173 +3607,16 @@ export const fakeStopNode = (options?: Options): StopNode => {
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { config: {} },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { description: f.lorem.sentence() },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { id: f.string.uuid() },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { inputs: !resolveCondition(options?.includeOptional ?? true, f) ? {} as {} : {
+                additionalProp: {
+                    ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { const: undefined },
+                    ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { ref: f.string.sample() }
+                }
+            } },
         kind: 'stop',
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { name: f.string.sample() },
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { position: {
-                ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { x: f.number.float() },
-                ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { y: f.number.float() }
-            } },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { pos: [f.number.float(), f.number.float()] },
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { ref: f.string.sample() }
-    };
-};
-
-export const fakeGraph = (options?: Options): Graph => {
-    const f = options?.faker ?? faker;
-    return {
-        edges: f.datatype.boolean() ? f.helpers.multiple(() => fakeEdge(options)) : null,
-        nodes: f.datatype.boolean() ? f.helpers.multiple(() => f.helpers.arrayElement([
-            fakeEventSourceNode(options),
-            fakeDecisionNode(options),
-            fakeConditionNode(options),
-            fakeAddLabelsNode(options),
-            fakeRecordSinkNode(options),
-            fakeStopNode(options),
-            fakeDeleteMessageNode(options),
-            fakeKickNode(options),
-            fakeBanNode(options),
-            fakeMuteNode(options),
-            fakeApproveJoinRequestNode(options),
-            fakeDeclineJoinRequestNode(options),
-            fakeSendMessageNode(options),
-            fakeDmAdminsNode(options),
-            fakeKvReadNode(options),
-            fakeKvWriteNode(options)
-        ]) as any) : null,
-        schema: f.number.int()
-    };
-};
-
-export const fakeBlueprintCheck = (options?: Options): BlueprintCheck => {
-    const f = options?.faker ?? faker;
-    return {
-        errors: f.datatype.boolean() ? f.helpers.multiple(() => fakeBlueprintProblem(options)) : null,
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { graph: fakeGraph(options) },
-        ref_inputs: !resolveCondition(options?.includeOptional ?? true, f) ? {} as {} : {
-            additionalProp: fakeCondition(options)
-        },
-        scope: !resolveCondition(options?.includeOptional ?? true, f) ? {} as {} : {
-            additionalProp: fakeShape(options)
-        },
-        warnings: f.datatype.boolean() ? f.helpers.multiple(() => fakeBlueprintProblem(options)) : null
-    };
-};
-
-export const fakeBlueprintDetail = (options?: Options): BlueprintDetail => {
-    const f = options?.faker ?? faker;
-    return {
-        created_at: f.date.recent().toISOString(),
-        created_by: fakeRootRef(options),
-        current_version: f.number.int(),
-        debug_until: f.datatype.boolean() ? f.date.recent().toISOString() : null,
-        description: f.lorem.sentence(),
-        enabled: f.datatype.boolean(),
-        event: f.helpers.arrayElement([
-            'message',
-            'member_join',
-            'join_request'
-        ]),
-        folder_id: f.number.int(),
-        graph: fakeGraph(options),
-        id: f.number.int(),
-        name: f.string.sample(),
-        on_failure: f.helpers.arrayElement(['continue', 'stop']),
-        pending_send_nodes: f.datatype.boolean() ? f.helpers.multiple(() => f.string.sample()) : null,
-        updated_at: f.date.recent().toISOString(),
-        version: fakeBlueprintVersionMeta(options),
-        warnings: f.datatype.boolean() ? f.helpers.multiple(() => fakeBlueprintProblem(options)) : null
-    };
-};
-
-export const fakeBlueprintFileItem = (options?: Options): BlueprintFileItem => {
-    const f = options?.faker ?? faker;
-    return {
-        description: f.lorem.sentence(),
-        graph: fakeGraph(options),
-        name: f.string.sample(),
-        on_failure: f.helpers.arrayElement(['continue', 'stop'])
-    };
-};
-
-export const fakeBlueprintFile = (options?: Options): BlueprintFile => {
-    const f = options?.faker ?? faker;
-    return {
-        blueprints: f.datatype.boolean() ? f.helpers.multiple(() => fakeBlueprintFileItem(options)) : null,
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { folder: fakeBlueprintFileFolder(options) },
-        format: 'madoumaki.blueprints',
-        version: 1
-    };
-};
-
-export const fakeBlueprintVersion = (options?: Options): BlueprintVersion => {
-    const f = options?.faker ?? faker;
-    return {
-        graph: fakeGraph(options),
-        pending_send_nodes: f.datatype.boolean() ? f.helpers.multiple(() => f.string.sample()) : null,
-        saved_at: f.date.recent().toISOString(),
-        saved_by: fakeRootRef(options),
-        version: f.number.int()
-    };
-};
-
-export const fakeCheckBlueprintGraphInputBody = (options?: Options): CheckBlueprintGraphInputBody => ({
-    graph: fakeGraph(options)
-});
-
-export const fakeCreateBlueprintInputBody = (options?: Options): CreateBlueprintInputBody => {
-    const f = options?.faker ?? faker;
-    return {
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { description: f.lorem.sentence() },
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { event: f.string.sample() },
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { folder_id: f.number.int() },
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { graph: fakeGraph(options) },
-        name: f.string.sample(),
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { on_failure: f.helpers.arrayElement(['continue', 'stop']) },
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { source_name: f.string.sample() }
-    };
-};
-
-export const fakeCreatedBlueprint = (options?: Options): CreatedBlueprint => {
-    const f = options?.faker ?? faker;
-    return {
-        created_at: f.date.recent().toISOString(),
-        created_by: fakeRootRef(options),
-        current_version: f.number.int(),
-        debug_until: f.datatype.boolean() ? f.date.recent().toISOString() : null,
-        description: f.lorem.sentence(),
-        enabled: f.datatype.boolean(),
-        event: f.helpers.arrayElement([
-            'message',
-            'member_join',
-            'join_request'
-        ]),
-        folder_id: f.number.int(),
-        graph: fakeGraph(options),
-        id: f.number.int(),
-        name: f.string.sample(),
-        on_failure: f.helpers.arrayElement(['continue', 'stop']),
-        pending_send_nodes: f.datatype.boolean() ? f.helpers.multiple(() => f.string.sample()) : null,
-        turned_off: f.datatype.boolean() ? f.helpers.multiple(() => fakeBlueprintTurnedOff(options)) : null,
-        updated_at: f.date.recent().toISOString(),
-        version: fakeBlueprintVersionMeta(options),
-        warnings: f.datatype.boolean() ? f.helpers.multiple(() => fakeBlueprintProblem(options)) : null
-    };
-};
-
-export const fakeDryRunInputBody = (options?: Options): DryRunInputBody => {
-    const f = options?.faker ?? faker;
-    return {
-        graph: fakeGraph(options),
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { images: f.datatype.boolean() ? f.helpers.multiple(() => f.string.sample(), { count: { min: 0, max: 4 } }) : null },
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { run_at: f.number.int({ min: 1 }) },
-        sample: fakeDryRunSample(options)
-    };
-};
-
-export const fakeSaveBlueprintVersionInputBody = (options?: Options): SaveBlueprintVersionInputBody => {
-    const f = options?.faker ?? faker;
-    return {
-        base_version: f.number.int(),
-        graph: fakeGraph(options)
     };
 };
 
@@ -3358,9 +3642,8 @@ export const fakeSummary = (options?: Options): Summary => {
 export const fakeExecutionRecordItem = (options?: Options): ExecutionRecordItem => {
     const f = options?.faker ?? faker;
     return {
-        blueprint_id: f.number.int(),
-        blueprint_name: f.string.sample(),
         bot: fakeExecBot(options),
+        commit_id: f.number.int(),
         created_at: f.date.recent().toISOString(),
         edited: f.datatype.boolean(),
         event: f.helpers.arrayElement([
@@ -3371,8 +3654,7 @@ export const fakeExecutionRecordItem = (options?: Options): ExecutionRecordItem 
         id: f.number.int(),
         labels: f.datatype.boolean() ? f.helpers.multiple(() => f.string.sample()) : null,
         summary: fakeSummary(options),
-        trigger: f.string.sample(),
-        version: f.number.int()
+        trigger: f.string.sample()
     };
 };
 
@@ -3384,82 +3666,145 @@ export const fakeNumberedPageExecutionRecordItem = (options?: Options): Numbered
     };
 };
 
+export const fakeSwitchEval = (options?: Options): SwitchEval => {
+    const f = options?.faker ?? faker;
+    return {
+        branch: f.string.sample(),
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { error: fakeExprIssue(options) },
+        reads: f.datatype.boolean() ? f.helpers.multiple(() => fakeRead(options)) : null,
+        value: f.datatype.boolean() ? f.datatype.boolean() : null
+    };
+};
+
+export const fakeSwitchNode = (options?: Options): SwitchNode => {
+    const f = options?.faker ?? faker;
+    return {
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { config: {
+                branches: f.helpers.multiple(() => ({
+                    ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { expr: f.string.sample() },
+                    ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { id: f.string.uuid() },
+                    ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { name: f.string.sample() }
+                }))
+            } },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { description: f.lorem.sentence() },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { id: f.string.uuid() },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { inputs: !resolveCondition(options?.includeOptional ?? true, f) ? {} as {} : {
+                additionalProp: {
+                    ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { const: undefined },
+                    ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { ref: f.string.sample() }
+                }
+            } },
+        kind: 'switch',
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { name: f.string.sample() },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { pos: [f.number.float(), f.number.float()] },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { ref: f.string.sample() }
+    };
+};
+
+export const fakeGraph = (options?: Options): Graph => {
+    const f = options?.faker ?? faker;
+    return {
+        edges: f.datatype.boolean() ? f.helpers.multiple(() => fakeEdge(options)) : null,
+        nodes: f.datatype.boolean() ? f.helpers.multiple(() => f.helpers.arrayElement([
+            fakeEventSourceNode(options),
+            fakeStartNode(options),
+            fakeCallBlueprintNode(options),
+            fakeStopNode(options),
+            fakeSwitchNode(options),
+            fakeQuickConditionNode(options),
+            fakeConditionNode(options),
+            fakeDecisionNode(options),
+            fakeRecordSinkNode(options),
+            fakeAddLabelsNode(options),
+            fakeDeleteMessageNode(options),
+            fakeKickNode(options),
+            fakeBanNode(options),
+            fakeMuteNode(options),
+            fakeApproveJoinRequestNode(options),
+            fakeDeclineJoinRequestNode(options),
+            fakeSendMessageNode(options),
+            fakeDmAdminsNode(options),
+            fakeKvReadNode(options),
+            fakeKvWriteNode(options)
+        ]) as any) : null,
+        schema: f.number.int()
+    };
+};
+
+export const fakeBundleBlueprint = (options?: Options): BundleBlueprint => {
+    const f = options?.faker ?? faker;
+    return {
+        description: f.lorem.sentence(),
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { folder: f.string.sample() },
+        graph: fakeGraph(options),
+        key: f.string.sample(),
+        name: f.string.sample()
+    };
+};
+
+export const fakeBundleFragmentPart = (options?: Options): BundleFragmentPart => {
+    const f = options?.faker ?? faker;
+    return {
+        event: f.datatype.boolean() ? f.string.sample() : null,
+        graph: fakeGraph(options)
+    };
+};
+
+export const fakeBundleMain = (options?: Options): BundleMain => {
+    const f = options?.faker ?? faker;
+    return {
+        description: f.lorem.sentence(),
+        graph: fakeGraph(options),
+        name: f.string.sample()
+    };
+};
+
+export const fakeBundle = (options?: Options): Bundle => {
+    const f = options?.faker ?? faker;
+    return {
+        blueprints: f.datatype.boolean() ? f.helpers.multiple(() => fakeBundleBlueprint(options)) : null,
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { folders: f.datatype.boolean() ? f.helpers.multiple(() => fakeBundleFolder(options)) : null },
+        format: f.string.sample(),
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { fragment: fakeBundleFragmentPart(options) },
+        id: f.string.uuid(),
+        kind: f.helpers.arrayElement([
+            'subs',
+            'fragment',
+            'group'
+        ]),
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { kv_prefix: f.string.sample() },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { main: fakeBundleMain(options) },
+        version: f.number.int()
+    };
+};
+
+export const fakeCommittedBlueprint = (options?: Options): CommittedBlueprint => {
+    const f = options?.faker ?? faker;
+    return {
+        folder: f.datatype.boolean() ? f.string.sample() : null,
+        graph: fakeGraph(options),
+        id: f.number.int(),
+        is_main: f.datatype.boolean(),
+        key: f.string.sample(),
+        name: f.string.sample(),
+        version: f.number.int()
+    };
+};
+
+export const fakeBlueprintCommitDetail = (options?: Options): BlueprintCommitDetail => {
+    const f = options?.faker ?? faker;
+    return {
+        blueprints: f.datatype.boolean() ? f.helpers.multiple(() => fakeCommittedBlueprint(options)) : null,
+        commit: fakeBlueprintCommitRef(options),
+        folders: f.datatype.boolean() ? f.helpers.multiple(() => fakeBlueprintFolderItem(options)) : null
+    };
+};
+
 export const fakeTraceBot = (options?: Options): TraceBot => {
     const f = options?.faker ?? faker;
     return {
         id: f.number.int(),
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { owner_tg_id: f.number.int() }
-    };
-};
-
-export const fakeTrace = (options?: Options): Trace => {
-    const f = options?.faker ?? faker;
-    return {
-        blueprint_id: f.number.int(),
-        blueprint_name: f.string.sample(),
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { bot: fakeTraceBot(options) },
-        duration_ms: f.number.int(),
-        edit_date: f.datatype.boolean() ? f.date.recent().toISOString() : null,
-        edited: f.datatype.boolean(),
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { enrichment: fakeEnrichment(options) },
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { error: fakeStepError(options) },
-        event: f.string.sample(),
-        facts: fakeFacts(options),
-        group_id: f.number.int(),
-        id: f.string.uuid(),
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { image_storage: fakeImageStorage(options) },
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { images: f.datatype.boolean() ? f.helpers.multiple(() => fakeImageEntry(options)) : null },
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { kept_for: f.string.sample() },
-        labels: f.datatype.boolean() ? f.helpers.multiple(() => f.string.sample()) : null,
-        outcome: f.string.sample(),
-        profiles: f.datatype.boolean() ? f.helpers.multiple(() => fakeProfileUse(options)) : null,
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { queued_ms: f.number.int() },
-        recorded: f.datatype.boolean() ? f.string.sample() : null,
-        snapshot: fakeSnapshot(options),
-        started_at: f.date.recent().toISOString(),
-        steps: f.datatype.boolean() ? f.helpers.multiple(() => fakeStep(options)) : null,
-        stopped_folder: f.datatype.boolean(),
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { subject: f.helpers.arrayElement(['event', 'reply']) },
-        task_id: f.string.sample(),
-        trigger: f.helpers.arrayElement(['auto', 'dry_run']),
-        v: f.number.int(),
-        version: f.number.int(),
-        version_id: f.number.int()
-    };
-};
-
-export const fakeBlueprintTrace = (options?: Options): BlueprintTrace => {
-    const f = options?.faker ?? faker;
-    return {
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { graph: fakeGraph(options) },
-        trace: fakeTrace(options)
-    };
-};
-
-export const fakeDryRunOutputBody = (options?: Options): DryRunOutputBody => ({
-    trace: fakeTrace(options)
-});
-
-export const fakeExecutionRecordDetail = (options?: Options): ExecutionRecordDetail => {
-    const f = options?.faker ?? faker;
-    return {
-        blueprint_id: f.number.int(),
-        blueprint_name: f.string.sample(),
-        bot: fakeExecBot(options),
-        created_at: f.date.recent().toISOString(),
-        edited: f.datatype.boolean(),
-        event: f.helpers.arrayElement([
-            'message',
-            'member_join',
-            'join_request'
-        ]),
-        graph: fakeGraph(options),
-        id: f.number.int(),
-        labels: f.datatype.boolean() ? f.helpers.multiple(() => f.string.sample()) : null,
-        summary: fakeSummary(options),
-        trace: fakeTrace(options),
-        trigger: f.string.sample(),
-        version: f.number.int()
     };
 };
 
@@ -3470,22 +3815,11 @@ export const fakeUnbindMyBotInputBody = (options?: Options): UnbindMyBotInputBod
     };
 };
 
-export const fakeUpdateBlueprintFolderInputBody = (options?: Options): UpdateBlueprintFolderInputBody => {
-    const f = options?.faker ?? faker;
-    return {
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { enabled: f.datatype.boolean() },
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { name: f.string.sample() }
-    };
-};
-
 export const fakeUpdateBlueprintInputBody = (options?: Options): UpdateBlueprintInputBody => {
     const f = options?.faker ?? faker;
     return {
         ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { debug: f.datatype.boolean() },
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { description: f.lorem.sentence() },
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { enabled: f.datatype.boolean() },
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { name: f.string.sample() },
-        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { on_failure: f.string.sample() }
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { description: f.lorem.sentence() }
     };
 };
 
@@ -3593,6 +3927,102 @@ export const fakeUserBotDisabledOutputBody = (options?: Options): UserBotDisable
     };
 };
 
+export const fakeWorkspaceBlueprintBody = (options?: Options): WorkspaceBlueprintBody => {
+    const f = options?.faker ?? faker;
+    return {
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { bundle: fakeBundleRefBody(options) },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { description: f.lorem.sentence() },
+        folder: f.datatype.boolean() ? f.string.sample() : null,
+        graph: fakeGraph(options),
+        name: f.string.sample()
+    };
+};
+
+export const fakeCommitBlueprintsInputBody = (options?: Options): CommitBlueprintsInputBody => {
+    const f = options?.faker ?? faker;
+    return {
+        base: f.datatype.boolean() ? f.number.int() : null,
+        blueprints: !resolveCondition(options?.includeOptional ?? true, f) ? {} as {} : {
+            additionalProp: fakeWorkspaceBlueprintBody(options)
+        },
+        deleted: f.datatype.boolean() ? f.helpers.multiple(() => f.string.sample()) : null,
+        folders: !resolveCondition(options?.includeOptional ?? true, f) ? {} as {} : {
+            additionalProp: f.string.sample()
+        },
+        message: f.string.sample()
+    };
+};
+
+export const fakeDryRunInputBody = (options?: Options): DryRunInputBody => {
+    const f = options?.faker ?? faker;
+    return {
+        base: f.datatype.boolean() ? f.number.int() : null,
+        blueprints: !resolveCondition(options?.includeOptional ?? true, f) ? {} as {} : {
+            additionalProp: fakeWorkspaceBlueprintBody(options)
+        },
+        deleted: f.datatype.boolean() ? f.helpers.multiple(() => f.string.sample()) : null,
+        folders: !resolveCondition(options?.includeOptional ?? true, f) ? {} as {} : {
+            additionalProp: f.string.sample()
+        },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { images: f.datatype.boolean() ? f.helpers.multiple(() => f.string.sample(), { count: { min: 0, max: 4 } }) : null },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { inputs: !resolveCondition(options?.includeOptional ?? true, f) ? {} as {} : {
+                additionalProp: fakeInput(options)
+            } },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { run_at: f.number.int({ min: 1 }) },
+        sample: fakeDryRunSample(options),
+        target: f.string.sample()
+    };
+};
+
+export const fakeWorkspaceBody = (options?: Options): WorkspaceBody => {
+    const f = options?.faker ?? faker;
+    return {
+        base: f.datatype.boolean() ? f.number.int() : null,
+        blueprints: !resolveCondition(options?.includeOptional ?? true, f) ? {} as {} : {
+            additionalProp: fakeWorkspaceBlueprintBody(options)
+        },
+        deleted: f.datatype.boolean() ? f.helpers.multiple(() => f.string.sample()) : null,
+        folders: !resolveCondition(options?.includeOptional ?? true, f) ? {} as {} : {
+            additionalProp: f.string.sample()
+        }
+    };
+};
+
+export const fakeGraphInvalidError = (options?: Options): GraphInvalidError => {
+    const f = options?.faker ?? faker;
+    return {
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { detail: f.string.sample() },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { errors: f.datatype.boolean() ? f.helpers.multiple(() => fakeErrorDetail(options)) : null },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { instance: f.internet.url() },
+        issues: !resolveCondition(options?.includeOptional ?? true, f) ? {} as {} : {
+            additionalProp: fakeBlueprintIssues(options)
+        },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { status: f.number.int() },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { title: f.lorem.words() },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { type: resolveCondition(options?.useDefault ?? false, f) ? 'about:blank' : f.internet.url() },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { workspace: fakeWorkspaceBody(options) }
+    };
+};
+
+export const fakeMergeConflictError = (options?: Options): MergeConflictError => {
+    const f = options?.faker ?? faker;
+    return {
+        conflicts: f.datatype.boolean() ? f.helpers.multiple(() => fakeMergeConflictItem(options)) : null,
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { detail: f.string.sample() },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { errors: f.datatype.boolean() ? f.helpers.multiple(() => fakeErrorDetail(options)) : null },
+        head: fakeMergeHead(options),
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { instance: f.internet.url() },
+        issues: !resolveCondition(options?.includeOptional ?? true, f) ? {} as {} : {
+            additionalProp: fakeBlueprintIssues(options)
+        },
+        renamed: f.datatype.boolean() ? f.helpers.multiple(() => fakeMergeRenamed(options)) : null,
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { status: f.number.int() },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { title: f.lorem.words() },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { type: resolveCondition(options?.useDefault ?? false, f) ? 'about:blank' : f.internet.url() },
+        workspace: fakeWorkspaceBody(options)
+    };
+};
+
 export const fakeProgramIdentityBodyWritable = (options?: Options): ProgramIdentityBodyWritable => {
     const f = options?.faker ?? faker;
     return {
@@ -3625,6 +4055,124 @@ export const fakeRecordExportSettingsBodyWritable = (options?: Options): RecordE
         ttl_days: f.number.int(),
         window_end: f.string.sample(),
         window_start: f.string.sample()
+    };
+};
+
+export const fakeBlueprintTrace = (options?: Options): BlueprintTrace => ({
+    trace: fakeTrace(options)
+});
+
+export const fakeCall = (options: Options = {}, _callDepth = 0): Call => {
+    const f = options?.faker ?? faker;
+    return {
+        end: f.helpers.arrayElement([
+            'returned',
+            'stopped',
+            'failed',
+            'bypassed',
+            'aborted'
+        ]),
+        ..._callDepth > MAX_CALL_DEPTH || !resolveCondition(options?.includeOptional ?? true, f) ? {} : { frame: fakeFrame(options, _callDepth + 1) }
+    };
+};
+
+export const fakeDryRunOutputBody = (options?: Options): DryRunOutputBody => ({
+    trace: fakeTrace(options)
+});
+
+export const fakeExecutionRecordDetail = (options?: Options): ExecutionRecordDetail => {
+    const f = options?.faker ?? faker;
+    return {
+        bot: fakeExecBot(options),
+        commit_id: f.number.int(),
+        created_at: f.date.recent().toISOString(),
+        edited: f.datatype.boolean(),
+        event: f.helpers.arrayElement([
+            'message',
+            'member_join',
+            'join_request'
+        ]),
+        id: f.number.int(),
+        labels: f.datatype.boolean() ? f.helpers.multiple(() => f.string.sample()) : null,
+        summary: fakeSummary(options),
+        trace: fakeTrace(options),
+        trigger: f.string.sample()
+    };
+};
+
+export const fakeFrame = (options: Options = {}, _callDepth = 0): Frame => {
+    const f = options?.faker ?? faker;
+    return {
+        blueprint: fakeFrameBlueprint(options),
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { enrich: fakeEnrichment(options) },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { inputs: !resolveCondition(options?.includeOptional ?? true, f) ? {} as {} : {
+                additionalProp: fakeInputGot(options)
+            } },
+        steps: _callDepth > MAX_CALL_DEPTH ? null : f.datatype.boolean() ? _callDepth > MAX_CALL_DEPTH ? [] : f.helpers.multiple(() => fakeStep(options, _callDepth + 1)) : null
+    };
+};
+
+export const fakeStep = (options: Options = {}, _callDepth = 0): Step => {
+    const f = options?.faker ?? faker;
+    return {
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { action: fakeActionStep(options) },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { branch: f.string.sample() },
+        ..._callDepth > MAX_CALL_DEPTH || !resolveCondition(options?.includeOptional ?? true, f) ? {} : { call: fakeCall(options, _callDepth + 1) },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { condition: fakeConditionStep(options) },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { decision: fakeDecisionStep(options) },
+        duration_ms: f.number.int(),
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { error: fakeStepError(options) },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { evals: f.datatype.boolean() ? f.helpers.multiple(() => fakeSwitchEval(options)) : null },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { inputs: !resolveCondition(options?.includeOptional ?? true, f) ? {} as {} : {
+                additionalProp: fakeStepInput(options)
+            } },
+        kind: f.string.sample(),
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { kv: fakeKvStep(options) },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { labels: fakeStepLabels(options) },
+        name: f.string.sample(),
+        node_id: f.string.sample(),
+        port: f.datatype.boolean() ? f.string.sample() : null,
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { record: fakeStepRecord(options) },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { result: f.helpers.arrayElement([
+                '',
+                'yes',
+                'no'
+            ]) },
+        started_at: f.date.recent().toISOString(),
+        status: f.string.sample(),
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { stop: 'would_stop' },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { unmet: f.datatype.boolean() ? f.helpers.multiple(() => f.string.sample()) : null }
+    };
+};
+
+export const fakeTrace = (options?: Options): Trace => {
+    const f = options?.faker ?? faker;
+    return {
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { bot: fakeTraceBot(options) },
+        commit: f.datatype.boolean() ? f.number.int() : null,
+        dry_run: f.datatype.boolean(),
+        duration_ms: f.number.int(),
+        edit_date: f.datatype.boolean() ? f.date.recent().toISOString() : null,
+        edited: f.datatype.boolean(),
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { error: fakeStepError(options) },
+        event: f.string.sample(),
+        group_id: f.number.int(),
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { image_store: fakeImageStorage(options) },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { images: f.datatype.boolean() ? f.helpers.multiple(() => fakeImageEntry(options)) : null },
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { kept_for: f.string.sample() },
+        labels: f.datatype.boolean() ? f.helpers.multiple(() => f.string.sample()) : null,
+        main: fakeFrame(options),
+        outcome: f.string.sample(),
+        profiles: f.datatype.boolean() ? f.helpers.multiple(() => fakeProfileUse(options)) : null,
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { queued_ms: f.number.int() },
+        recorded: f.datatype.boolean() ? f.helpers.multiple(() => fakeRecordedAt(options)) : null,
+        snapshot: fakeSnapshot(options),
+        started_at: f.date.recent().toISOString(),
+        ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { subject: f.helpers.arrayElement(['event', 'reply']) },
+        task: f.string.sample(),
+        trigger: f.helpers.arrayElement(['auto', 'dry_run']),
+        v: f.number.int(),
+        workspace: f.datatype.boolean()
     };
 };
 
@@ -3755,144 +4303,211 @@ export const fakeListActionLogsResponse500 = (options?: Options): ListActionLogs
 
 export const fakeListActionLogsResponse503 = (options?: Options): ListActionLogsErrors[503] => fakeErrorModel(options);
 
-export const fakeCheckBlueprintGraphRequest = (options?: Options): Omit<CheckBlueprintGraphData, 'url'> => {
+export const fakeCheckBlueprintSetRequest = (options?: Options): Omit<CheckBlueprintSetData, 'url'> => {
     const f = options?.faker ?? faker;
     return {
-        body: fakeCheckBlueprintGraphInputBody(options),
+        body: fakeWorkspaceBody(options),
         path: {
             group_id: f.number.int()
         }
     };
 };
 
-export const fakeCheckBlueprintGraphResponse200 = (options?: Options): CheckBlueprintGraphResponses[200] => fakeBlueprintCheck(options);
+export const fakeCheckBlueprintSetResponse200 = (options?: Options): CheckBlueprintSetResponses[200] => fakeBlueprintCheck(options);
 
-export const fakeCheckBlueprintGraphResponse400 = (options?: Options): CheckBlueprintGraphErrors[400] => fakeErrorModel(options);
+export const fakeCheckBlueprintSetResponse400 = (options?: Options): CheckBlueprintSetErrors[400] => fakeErrorModel(options);
 
-export const fakeCheckBlueprintGraphResponse401 = (options?: Options): CheckBlueprintGraphErrors[401] => fakeErrorModel(options);
+export const fakeCheckBlueprintSetResponse401 = (options?: Options): CheckBlueprintSetErrors[401] => fakeErrorModel(options);
 
-export const fakeCheckBlueprintGraphResponse403 = (options?: Options): CheckBlueprintGraphErrors[403] => fakeErrorModel(options);
+export const fakeCheckBlueprintSetResponse403 = (options?: Options): CheckBlueprintSetErrors[403] => fakeErrorModel(options);
 
-export const fakeCheckBlueprintGraphResponse404 = (options?: Options): CheckBlueprintGraphErrors[404] => fakeErrorModel(options);
+export const fakeCheckBlueprintSetResponse404 = (options?: Options): CheckBlueprintSetErrors[404] => fakeErrorModel(options);
 
-export const fakeCheckBlueprintGraphResponse409 = (options?: Options): CheckBlueprintGraphErrors[409] => fakeErrorModel(options);
+export const fakeCheckBlueprintSetResponse409 = (options?: Options): CheckBlueprintSetErrors[409] => fakeErrorModel(options);
 
-export const fakeCheckBlueprintGraphResponse422 = (options?: Options): CheckBlueprintGraphErrors[422] => fakeErrorModel(options);
+export const fakeCheckBlueprintSetResponse410 = (options?: Options): CheckBlueprintSetErrors[410] => fakeErrorModel(options);
 
-export const fakeCheckBlueprintGraphResponse500 = (options?: Options): CheckBlueprintGraphErrors[500] => fakeErrorModel(options);
+export const fakeCheckBlueprintSetResponse413 = (options?: Options): CheckBlueprintSetErrors[413] => fakeErrorModel(options);
 
-export const fakeCheckBlueprintGraphResponse503 = (options?: Options): CheckBlueprintGraphErrors[503] => fakeErrorModel(options);
+export const fakeCheckBlueprintSetResponse422 = (options?: Options): CheckBlueprintSetErrors[422] => fakeErrorModel(options);
 
-export const fakeCreateBlueprintFolderRequest = (options?: Options): Omit<CreateBlueprintFolderData, 'url'> => {
+export const fakeCheckBlueprintSetResponse429 = (options?: Options): CheckBlueprintSetErrors[429] => fakeErrorModel(options);
+
+export const fakeCheckBlueprintSetResponse500 = (options?: Options): CheckBlueprintSetErrors[500] => fakeErrorModel(options);
+
+export const fakeCheckBlueprintSetResponse503 = (options?: Options): CheckBlueprintSetErrors[503] => fakeErrorModel(options);
+
+export const fakeListBlueprintCommitsRequest = (options?: Options): Omit<ListBlueprintCommitsData, 'url'> => {
     const f = options?.faker ?? faker;
     return {
-        body: fakeCreateBlueprintFolderInputBody(options),
+        path: {
+            group_id: f.number.int()
+        },
+        query: {
+            ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { cursor: f.string.sample() },
+            ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { limit: resolveCondition(options?.useDefault ?? false, f) ? 50 : f.number.int({ min: 1, max: 100 }) }
+        }
+    };
+};
+
+export const fakeListBlueprintCommitsResponse200 = (options?: Options): ListBlueprintCommitsResponses[200] => fakePageBlueprintHistoryEntry(options);
+
+export const fakeListBlueprintCommitsResponse400 = (options?: Options): ListBlueprintCommitsErrors[400] => fakeErrorModel(options);
+
+export const fakeListBlueprintCommitsResponse401 = (options?: Options): ListBlueprintCommitsErrors[401] => fakeErrorModel(options);
+
+export const fakeListBlueprintCommitsResponse403 = (options?: Options): ListBlueprintCommitsErrors[403] => fakeErrorModel(options);
+
+export const fakeListBlueprintCommitsResponse404 = (options?: Options): ListBlueprintCommitsErrors[404] => fakeErrorModel(options);
+
+export const fakeListBlueprintCommitsResponse422 = (options?: Options): ListBlueprintCommitsErrors[422] => fakeErrorModel(options);
+
+export const fakeListBlueprintCommitsResponse500 = (options?: Options): ListBlueprintCommitsErrors[500] => fakeErrorModel(options);
+
+export const fakeListBlueprintCommitsResponse503 = (options?: Options): ListBlueprintCommitsErrors[503] => fakeErrorModel(options);
+
+export const fakeCommitBlueprintsRequest = (options?: Options): Omit<CommitBlueprintsData, 'url'> => {
+    const f = options?.faker ?? faker;
+    return {
+        body: fakeCommitBlueprintsInputBody(options),
         path: {
             group_id: f.number.int()
         }
     };
 };
 
-export const fakeCreateBlueprintFolderResponse201 = (options?: Options): CreateBlueprintFolderResponses[201] => fakeBlueprintFolder(options);
+export const fakeCommitBlueprintsResponse200 = (options?: Options): CommitBlueprintsResponses[200] => fakeBlueprintCommitResult(options);
 
-export const fakeCreateBlueprintFolderResponse400 = (options?: Options): CreateBlueprintFolderErrors[400] => fakeErrorModel(options);
+export const fakeCommitBlueprintsResponse201 = (options?: Options): CommitBlueprintsResponses[201] => fakeBlueprintCommitResult(options);
 
-export const fakeCreateBlueprintFolderResponse401 = (options?: Options): CreateBlueprintFolderErrors[401] => fakeErrorModel(options);
+export const fakeCommitBlueprintsResponse400 = (options?: Options): CommitBlueprintsErrors[400] => fakeErrorModel(options);
 
-export const fakeCreateBlueprintFolderResponse403 = (options?: Options): CreateBlueprintFolderErrors[403] => fakeErrorModel(options);
+export const fakeCommitBlueprintsResponse401 = (options?: Options): CommitBlueprintsErrors[401] => fakeErrorModel(options);
 
-export const fakeCreateBlueprintFolderResponse404 = (options?: Options): CreateBlueprintFolderErrors[404] => fakeErrorModel(options);
+export const fakeCommitBlueprintsResponse403 = (options?: Options): CommitBlueprintsErrors[403] => fakeErrorModel(options);
 
-export const fakeCreateBlueprintFolderResponse409 = (options?: Options): CreateBlueprintFolderErrors[409] => fakeErrorModel(options);
+export const fakeCommitBlueprintsResponse404 = (options?: Options): CommitBlueprintsErrors[404] => fakeErrorModel(options);
 
-export const fakeCreateBlueprintFolderResponse422 = (options?: Options): CreateBlueprintFolderErrors[422] => fakeErrorModel(options);
+export const fakeCommitBlueprintsResponse409 = (options?: Options): CommitBlueprintsErrors[409] => fakeMergeConflictError(options);
 
-export const fakeCreateBlueprintFolderResponse500 = (options?: Options): CreateBlueprintFolderErrors[500] => fakeErrorModel(options);
+export const fakeCommitBlueprintsResponse410 = (options?: Options): CommitBlueprintsErrors[410] => fakeErrorModel(options);
 
-export const fakeCreateBlueprintFolderResponse503 = (options?: Options): CreateBlueprintFolderErrors[503] => fakeErrorModel(options);
+export const fakeCommitBlueprintsResponse413 = (options?: Options): CommitBlueprintsErrors[413] => fakeErrorModel(options);
 
-export const fakeDeleteBlueprintFolderRequest = (options?: Options): Omit<DeleteBlueprintFolderData, 'url'> => {
+export const fakeCommitBlueprintsResponse422 = (options?: Options): CommitBlueprintsErrors[422] => fakeGraphInvalidError(options);
+
+export const fakeCommitBlueprintsResponse500 = (options?: Options): CommitBlueprintsErrors[500] => fakeErrorModel(options);
+
+export const fakeCommitBlueprintsResponse503 = (options?: Options): CommitBlueprintsErrors[503] => fakeErrorModel(options);
+
+export const fakeGetBlueprintCommitRequest = (options?: Options): Omit<GetBlueprintCommitData, 'url'> => {
     const f = options?.faker ?? faker;
     return {
         path: {
             group_id: f.number.int(),
-            folder_id: f.number.int()
+            commit_id: f.number.int()
         }
     };
 };
 
-export const fakeDeleteBlueprintFolderResponse400 = (options?: Options): DeleteBlueprintFolderErrors[400] => fakeErrorModel(options);
+export const fakeGetBlueprintCommitResponse200 = (options?: Options): GetBlueprintCommitResponses[200] => fakeBlueprintCommitDetail(options);
 
-export const fakeDeleteBlueprintFolderResponse401 = (options?: Options): DeleteBlueprintFolderErrors[401] => fakeErrorModel(options);
+export const fakeGetBlueprintCommitResponse400 = (options?: Options): GetBlueprintCommitErrors[400] => fakeErrorModel(options);
 
-export const fakeDeleteBlueprintFolderResponse403 = (options?: Options): DeleteBlueprintFolderErrors[403] => fakeErrorModel(options);
+export const fakeGetBlueprintCommitResponse401 = (options?: Options): GetBlueprintCommitErrors[401] => fakeErrorModel(options);
 
-export const fakeDeleteBlueprintFolderResponse404 = (options?: Options): DeleteBlueprintFolderErrors[404] => fakeErrorModel(options);
+export const fakeGetBlueprintCommitResponse403 = (options?: Options): GetBlueprintCommitErrors[403] => fakeErrorModel(options);
 
-export const fakeDeleteBlueprintFolderResponse409 = (options?: Options): DeleteBlueprintFolderErrors[409] => fakeErrorModel(options);
+export const fakeGetBlueprintCommitResponse404 = (options?: Options): GetBlueprintCommitErrors[404] => fakeErrorModel(options);
 
-export const fakeDeleteBlueprintFolderResponse422 = (options?: Options): DeleteBlueprintFolderErrors[422] => fakeErrorModel(options);
+export const fakeGetBlueprintCommitResponse422 = (options?: Options): GetBlueprintCommitErrors[422] => fakeErrorModel(options);
 
-export const fakeDeleteBlueprintFolderResponse500 = (options?: Options): DeleteBlueprintFolderErrors[500] => fakeErrorModel(options);
+export const fakeGetBlueprintCommitResponse500 = (options?: Options): GetBlueprintCommitErrors[500] => fakeErrorModel(options);
 
-export const fakeDeleteBlueprintFolderResponse503 = (options?: Options): DeleteBlueprintFolderErrors[503] => fakeErrorModel(options);
+export const fakeGetBlueprintCommitResponse503 = (options?: Options): GetBlueprintCommitErrors[503] => fakeErrorModel(options);
 
-export const fakeUpdateBlueprintFolderRequest = (options?: Options): Omit<UpdateBlueprintFolderData, 'url'> => {
-    const f = options?.faker ?? faker;
-    return {
-        body: fakeUpdateBlueprintFolderInputBody(options),
-        path: {
-            group_id: f.number.int(),
-            folder_id: f.number.int()
-        }
-    };
-};
-
-export const fakeUpdateBlueprintFolderResponse200 = (options?: Options): UpdateBlueprintFolderResponses[200] => fakeBlueprintFolder(options);
-
-export const fakeUpdateBlueprintFolderResponse400 = (options?: Options): UpdateBlueprintFolderErrors[400] => fakeErrorModel(options);
-
-export const fakeUpdateBlueprintFolderResponse401 = (options?: Options): UpdateBlueprintFolderErrors[401] => fakeErrorModel(options);
-
-export const fakeUpdateBlueprintFolderResponse403 = (options?: Options): UpdateBlueprintFolderErrors[403] => fakeErrorModel(options);
-
-export const fakeUpdateBlueprintFolderResponse404 = (options?: Options): UpdateBlueprintFolderErrors[404] => fakeErrorModel(options);
-
-export const fakeUpdateBlueprintFolderResponse409 = (options?: Options): UpdateBlueprintFolderErrors[409] => fakeErrorModel(options);
-
-export const fakeUpdateBlueprintFolderResponse422 = (options?: Options): UpdateBlueprintFolderErrors[422] => fakeErrorModel(options);
-
-export const fakeUpdateBlueprintFolderResponse500 = (options?: Options): UpdateBlueprintFolderErrors[500] => fakeErrorModel(options);
-
-export const fakeUpdateBlueprintFolderResponse503 = (options?: Options): UpdateBlueprintFolderErrors[503] => fakeErrorModel(options);
-
-export const fakeExportBlueprintFolderRequest = (options?: Options): Omit<ExportBlueprintFolderData, 'url'> => {
+export const fakeDiffBlueprintCommitRequest = (options?: Options): Omit<DiffBlueprintCommitData, 'url'> => {
     const f = options?.faker ?? faker;
     return {
         path: {
             group_id: f.number.int(),
-            folder_id: f.number.int()
+            commit_id: f.number.int()
         }
     };
 };
 
-export const fakeExportBlueprintFolderResponse200 = (options?: Options): ExportBlueprintFolderResponses[200] => fakeBlueprintFile(options);
+export const fakeDiffBlueprintCommitResponse200 = (options?: Options): DiffBlueprintCommitResponses[200] => fakeBlueprintCommitDiff(options);
 
-export const fakeExportBlueprintFolderResponse400 = (options?: Options): ExportBlueprintFolderErrors[400] => fakeErrorModel(options);
+export const fakeDiffBlueprintCommitResponse400 = (options?: Options): DiffBlueprintCommitErrors[400] => fakeErrorModel(options);
 
-export const fakeExportBlueprintFolderResponse401 = (options?: Options): ExportBlueprintFolderErrors[401] => fakeErrorModel(options);
+export const fakeDiffBlueprintCommitResponse401 = (options?: Options): DiffBlueprintCommitErrors[401] => fakeErrorModel(options);
 
-export const fakeExportBlueprintFolderResponse403 = (options?: Options): ExportBlueprintFolderErrors[403] => fakeErrorModel(options);
+export const fakeDiffBlueprintCommitResponse403 = (options?: Options): DiffBlueprintCommitErrors[403] => fakeErrorModel(options);
 
-export const fakeExportBlueprintFolderResponse404 = (options?: Options): ExportBlueprintFolderErrors[404] => fakeErrorModel(options);
+export const fakeDiffBlueprintCommitResponse404 = (options?: Options): DiffBlueprintCommitErrors[404] => fakeErrorModel(options);
 
-export const fakeExportBlueprintFolderResponse409 = (options?: Options): ExportBlueprintFolderErrors[409] => fakeErrorModel(options);
+export const fakeDiffBlueprintCommitResponse422 = (options?: Options): DiffBlueprintCommitErrors[422] => fakeErrorModel(options);
 
-export const fakeExportBlueprintFolderResponse422 = (options?: Options): ExportBlueprintFolderErrors[422] => fakeErrorModel(options);
+export const fakeDiffBlueprintCommitResponse500 = (options?: Options): DiffBlueprintCommitErrors[500] => fakeErrorModel(options);
 
-export const fakeExportBlueprintFolderResponse500 = (options?: Options): ExportBlueprintFolderErrors[500] => fakeErrorModel(options);
+export const fakeDiffBlueprintCommitResponse503 = (options?: Options): DiffBlueprintCommitErrors[503] => fakeErrorModel(options);
 
-export const fakeExportBlueprintFolderResponse503 = (options?: Options): ExportBlueprintFolderErrors[503] => fakeErrorModel(options);
+export const fakeRestoreBlueprintCommitRequest = (options?: Options): Omit<RestoreBlueprintCommitData, 'url'> => {
+    const f = options?.faker ?? faker;
+    return {
+        body: fakeRestoreBlueprintCommitInputBody(options),
+        path: {
+            group_id: f.number.int(),
+            commit_id: f.number.int()
+        }
+    };
+};
+
+export const fakeRestoreBlueprintCommitResponse200 = (options?: Options): RestoreBlueprintCommitResponses[200] => fakeBlueprintCommitResult(options);
+
+export const fakeRestoreBlueprintCommitResponse201 = (options?: Options): RestoreBlueprintCommitResponses[201] => fakeBlueprintCommitResult(options);
+
+export const fakeRestoreBlueprintCommitResponse400 = (options?: Options): RestoreBlueprintCommitErrors[400] => fakeErrorModel(options);
+
+export const fakeRestoreBlueprintCommitResponse401 = (options?: Options): RestoreBlueprintCommitErrors[401] => fakeErrorModel(options);
+
+export const fakeRestoreBlueprintCommitResponse403 = (options?: Options): RestoreBlueprintCommitErrors[403] => fakeErrorModel(options);
+
+export const fakeRestoreBlueprintCommitResponse404 = (options?: Options): RestoreBlueprintCommitErrors[404] => fakeErrorModel(options);
+
+export const fakeRestoreBlueprintCommitResponse409 = (options?: Options): RestoreBlueprintCommitErrors[409] => fakeErrorModel(options);
+
+export const fakeRestoreBlueprintCommitResponse422 = (options?: Options): RestoreBlueprintCommitErrors[422] => fakeGraphInvalidError(options);
+
+export const fakeRestoreBlueprintCommitResponse500 = (options?: Options): RestoreBlueprintCommitErrors[500] => fakeErrorModel(options);
+
+export const fakeRestoreBlueprintCommitResponse503 = (options?: Options): RestoreBlueprintCommitErrors[503] => fakeErrorModel(options);
+
+export const fakeExportBlueprintsRequest = (options?: Options): Omit<ExportBlueprintsData, 'url'> => {
+    const f = options?.faker ?? faker;
+    return {
+        body: fakeExportBlueprintsInputBody(options),
+        path: {
+            group_id: f.number.int()
+        }
+    };
+};
+
+export const fakeExportBlueprintsResponse200 = (options?: Options): ExportBlueprintsResponses[200] => fakeBundle(options);
+
+export const fakeExportBlueprintsResponse400 = (options?: Options): ExportBlueprintsErrors[400] => fakeErrorModel(options);
+
+export const fakeExportBlueprintsResponse401 = (options?: Options): ExportBlueprintsErrors[401] => fakeErrorModel(options);
+
+export const fakeExportBlueprintsResponse403 = (options?: Options): ExportBlueprintsErrors[403] => fakeErrorModel(options);
+
+export const fakeExportBlueprintsResponse404 = (options?: Options): ExportBlueprintsErrors[404] => fakeErrorModel(options);
+
+export const fakeExportBlueprintsResponse422 = (options?: Options): ExportBlueprintsErrors[422] => fakeErrorModel(options);
+
+export const fakeExportBlueprintsResponse500 = (options?: Options): ExportBlueprintsErrors[500] => fakeErrorModel(options);
+
+export const fakeExportBlueprintsResponse503 = (options?: Options): ExportBlueprintsErrors[503] => fakeErrorModel(options);
 
 export const fakePreviewBlueprintGcRequest = (options?: Options): Omit<PreviewBlueprintGcData, 'url'> => {
     const f = options?.faker ?? faker;
@@ -3948,33 +4563,31 @@ export const fakeRunBlueprintGcResponse500 = (options?: Options): RunBlueprintGc
 
 export const fakeRunBlueprintGcResponse503 = (options?: Options): RunBlueprintGcErrors[503] => fakeErrorModel(options);
 
-export const fakeSetBlueprintLayoutRequest = (options?: Options): Omit<SetBlueprintLayoutData, 'url'> => {
+export const fakePreviewBlueprintImportRequest = (options?: Options): Omit<PreviewBlueprintImportData, 'url'> => {
     const f = options?.faker ?? faker;
     return {
-        body: fakeSetBlueprintLayoutInputBody(options),
+        body: fakePreviewBlueprintImportInputBody(options),
         path: {
             group_id: f.number.int()
         }
     };
 };
 
-export const fakeSetBlueprintLayoutResponse200 = (options?: Options): SetBlueprintLayoutResponses[200] => fakeBlueprintLayout(options);
+export const fakePreviewBlueprintImportResponse200 = (options?: Options): PreviewBlueprintImportResponses[200] => fakeBlueprintImportPreview(options);
 
-export const fakeSetBlueprintLayoutResponse400 = (options?: Options): SetBlueprintLayoutErrors[400] => fakeErrorModel(options);
+export const fakePreviewBlueprintImportResponse400 = (options?: Options): PreviewBlueprintImportErrors[400] => fakeErrorModel(options);
 
-export const fakeSetBlueprintLayoutResponse401 = (options?: Options): SetBlueprintLayoutErrors[401] => fakeErrorModel(options);
+export const fakePreviewBlueprintImportResponse401 = (options?: Options): PreviewBlueprintImportErrors[401] => fakeErrorModel(options);
 
-export const fakeSetBlueprintLayoutResponse403 = (options?: Options): SetBlueprintLayoutErrors[403] => fakeErrorModel(options);
+export const fakePreviewBlueprintImportResponse403 = (options?: Options): PreviewBlueprintImportErrors[403] => fakeErrorModel(options);
 
-export const fakeSetBlueprintLayoutResponse404 = (options?: Options): SetBlueprintLayoutErrors[404] => fakeErrorModel(options);
+export const fakePreviewBlueprintImportResponse404 = (options?: Options): PreviewBlueprintImportErrors[404] => fakeErrorModel(options);
 
-export const fakeSetBlueprintLayoutResponse409 = (options?: Options): SetBlueprintLayoutErrors[409] => fakeErrorModel(options);
+export const fakePreviewBlueprintImportResponse422 = (options?: Options): PreviewBlueprintImportErrors[422] => fakeErrorModel(options);
 
-export const fakeSetBlueprintLayoutResponse422 = (options?: Options): SetBlueprintLayoutErrors[422] => fakeErrorModel(options);
+export const fakePreviewBlueprintImportResponse500 = (options?: Options): PreviewBlueprintImportErrors[500] => fakeErrorModel(options);
 
-export const fakeSetBlueprintLayoutResponse500 = (options?: Options): SetBlueprintLayoutErrors[500] => fakeErrorModel(options);
-
-export const fakeSetBlueprintLayoutResponse503 = (options?: Options): SetBlueprintLayoutErrors[503] => fakeErrorModel(options);
+export const fakePreviewBlueprintImportResponse503 = (options?: Options): PreviewBlueprintImportErrors[503] => fakeErrorModel(options);
 
 export const fakeGetBlueprintOptionsRequest = (options?: Options): Omit<GetBlueprintOptionsData, 'url'> => {
     const f = options?.faker ?? faker;
@@ -4003,6 +4616,30 @@ export const fakeGetBlueprintOptionsResponse500 = (options?: Options): GetBluepr
 
 export const fakeGetBlueprintOptionsResponse503 = (options?: Options): GetBlueprintOptionsErrors[503] => fakeErrorModel(options);
 
+export const fakeReportBlueprintPresenceRequest = (options?: Options): Omit<ReportBlueprintPresenceData, 'url'> => {
+    const f = options?.faker ?? faker;
+    return {
+        body: fakeReportBlueprintPresenceInputBody(options),
+        path: {
+            group_id: f.number.int()
+        }
+    };
+};
+
+export const fakeReportBlueprintPresenceResponse200 = (options?: Options): ReportBlueprintPresenceResponses[200] => fakeBlueprintPresence(options);
+
+export const fakeReportBlueprintPresenceResponse400 = (options?: Options): ReportBlueprintPresenceErrors[400] => fakeErrorModel(options);
+
+export const fakeReportBlueprintPresenceResponse401 = (options?: Options): ReportBlueprintPresenceErrors[401] => fakeErrorModel(options);
+
+export const fakeReportBlueprintPresenceResponse403 = (options?: Options): ReportBlueprintPresenceErrors[403] => fakeErrorModel(options);
+
+export const fakeReportBlueprintPresenceResponse404 = (options?: Options): ReportBlueprintPresenceErrors[404] => fakeErrorModel(options);
+
+export const fakeReportBlueprintPresenceResponse422 = (options?: Options): ReportBlueprintPresenceErrors[422] => fakeErrorModel(options);
+
+export const fakeReportBlueprintPresenceResponse500 = (options?: Options): ReportBlueprintPresenceErrors[500] => fakeErrorModel(options);
+
 export const fakeListBlueprintsRequest = (options?: Options): Omit<ListBlueprintsData, 'url'> => {
     const f = options?.faker ?? faker;
     return {
@@ -4012,7 +4649,7 @@ export const fakeListBlueprintsRequest = (options?: Options): Omit<ListBlueprint
     };
 };
 
-export const fakeListBlueprintsResponse200 = (options?: Options): ListBlueprintsResponses[200] => fakeBlueprintLayout(options);
+export const fakeListBlueprintsResponse200 = (options?: Options): ListBlueprintsResponses[200] => fakeBlueprintList(options);
 
 export const fakeListBlueprintsResponse400 = (options?: Options): ListBlueprintsErrors[400] => fakeErrorModel(options);
 
@@ -4030,88 +4667,6 @@ export const fakeListBlueprintsResponse500 = (options?: Options): ListBlueprints
 
 export const fakeListBlueprintsResponse503 = (options?: Options): ListBlueprintsErrors[503] => fakeErrorModel(options);
 
-export const fakeCreateBlueprintRequest = (options?: Options): Omit<CreateBlueprintData, 'url'> => {
-    const f = options?.faker ?? faker;
-    return {
-        body: fakeCreateBlueprintInputBody(options),
-        path: {
-            group_id: f.number.int()
-        }
-    };
-};
-
-export const fakeCreateBlueprintResponse201 = (options?: Options): CreateBlueprintResponses[201] => fakeCreatedBlueprint(options);
-
-export const fakeCreateBlueprintResponse400 = (options?: Options): CreateBlueprintErrors[400] => fakeErrorModel(options);
-
-export const fakeCreateBlueprintResponse401 = (options?: Options): CreateBlueprintErrors[401] => fakeErrorModel(options);
-
-export const fakeCreateBlueprintResponse403 = (options?: Options): CreateBlueprintErrors[403] => fakeErrorModel(options);
-
-export const fakeCreateBlueprintResponse404 = (options?: Options): CreateBlueprintErrors[404] => fakeErrorModel(options);
-
-export const fakeCreateBlueprintResponse409 = (options?: Options): CreateBlueprintErrors[409] => fakeErrorModel(options);
-
-export const fakeCreateBlueprintResponse422 = (options?: Options): CreateBlueprintErrors[422] => fakeErrorModel(options);
-
-export const fakeCreateBlueprintResponse500 = (options?: Options): CreateBlueprintErrors[500] => fakeErrorModel(options);
-
-export const fakeCreateBlueprintResponse503 = (options?: Options): CreateBlueprintErrors[503] => fakeErrorModel(options);
-
-export const fakeDeleteBlueprintRequest = (options?: Options): Omit<DeleteBlueprintData, 'url'> => {
-    const f = options?.faker ?? faker;
-    return {
-        path: {
-            group_id: f.number.int(),
-            blueprint_id: f.number.int()
-        }
-    };
-};
-
-export const fakeDeleteBlueprintResponse400 = (options?: Options): DeleteBlueprintErrors[400] => fakeErrorModel(options);
-
-export const fakeDeleteBlueprintResponse401 = (options?: Options): DeleteBlueprintErrors[401] => fakeErrorModel(options);
-
-export const fakeDeleteBlueprintResponse403 = (options?: Options): DeleteBlueprintErrors[403] => fakeErrorModel(options);
-
-export const fakeDeleteBlueprintResponse404 = (options?: Options): DeleteBlueprintErrors[404] => fakeErrorModel(options);
-
-export const fakeDeleteBlueprintResponse409 = (options?: Options): DeleteBlueprintErrors[409] => fakeErrorModel(options);
-
-export const fakeDeleteBlueprintResponse422 = (options?: Options): DeleteBlueprintErrors[422] => fakeErrorModel(options);
-
-export const fakeDeleteBlueprintResponse500 = (options?: Options): DeleteBlueprintErrors[500] => fakeErrorModel(options);
-
-export const fakeDeleteBlueprintResponse503 = (options?: Options): DeleteBlueprintErrors[503] => fakeErrorModel(options);
-
-export const fakeGetBlueprintRequest = (options?: Options): Omit<GetBlueprintData, 'url'> => {
-    const f = options?.faker ?? faker;
-    return {
-        path: {
-            group_id: f.number.int(),
-            blueprint_id: f.number.int()
-        }
-    };
-};
-
-export const fakeGetBlueprintResponse200 = (options?: Options): GetBlueprintResponses[200] => fakeBlueprintDetail(options);
-
-export const fakeGetBlueprintResponse400 = (options?: Options): GetBlueprintErrors[400] => fakeErrorModel(options);
-
-export const fakeGetBlueprintResponse401 = (options?: Options): GetBlueprintErrors[401] => fakeErrorModel(options);
-
-export const fakeGetBlueprintResponse403 = (options?: Options): GetBlueprintErrors[403] => fakeErrorModel(options);
-
-export const fakeGetBlueprintResponse404 = (options?: Options): GetBlueprintErrors[404] => fakeErrorModel(options);
-
-export const fakeGetBlueprintResponse409 = (options?: Options): GetBlueprintErrors[409] => fakeErrorModel(options);
-
-export const fakeGetBlueprintResponse422 = (options?: Options): GetBlueprintErrors[422] => fakeErrorModel(options);
-
-export const fakeGetBlueprintResponse500 = (options?: Options): GetBlueprintErrors[500] => fakeErrorModel(options);
-
-export const fakeGetBlueprintResponse503 = (options?: Options): GetBlueprintErrors[503] => fakeErrorModel(options);
-
 export const fakeUpdateBlueprintRequest = (options?: Options): Omit<UpdateBlueprintData, 'url'> => {
     const f = options?.faker ?? faker;
     return {
@@ -4123,7 +4678,7 @@ export const fakeUpdateBlueprintRequest = (options?: Options): Omit<UpdateBluepr
     };
 };
 
-export const fakeUpdateBlueprintResponse200 = (options?: Options): UpdateBlueprintResponses[200] => fakeBlueprintDetail(options);
+export const fakeUpdateBlueprintResponse200 = (options?: Options): UpdateBlueprintResponses[200] => fakeBlueprintPatched(options);
 
 export const fakeUpdateBlueprintResponse400 = (options?: Options): UpdateBlueprintErrors[400] => fakeErrorModel(options);
 
@@ -4140,94 +4695,6 @@ export const fakeUpdateBlueprintResponse422 = (options?: Options): UpdateBluepri
 export const fakeUpdateBlueprintResponse500 = (options?: Options): UpdateBlueprintErrors[500] => fakeErrorModel(options);
 
 export const fakeUpdateBlueprintResponse503 = (options?: Options): UpdateBlueprintErrors[503] => fakeErrorModel(options);
-
-export const fakeRunBlueprintDryRunRequest = (options?: Options): Omit<RunBlueprintDryRunData, 'url'> => {
-    const f = options?.faker ?? faker;
-    return {
-        body: fakeDryRunInputBody(options),
-        path: {
-            group_id: f.number.int(),
-            blueprint_id: f.number.int()
-        }
-    };
-};
-
-export const fakeRunBlueprintDryRunResponse200 = (options?: Options): RunBlueprintDryRunResponses[200] => fakeDryRunOutputBody(options);
-
-export const fakeRunBlueprintDryRunResponse400 = (options?: Options): RunBlueprintDryRunErrors[400] => fakeErrorModel(options);
-
-export const fakeRunBlueprintDryRunResponse401 = (options?: Options): RunBlueprintDryRunErrors[401] => fakeErrorModel(options);
-
-export const fakeRunBlueprintDryRunResponse403 = (options?: Options): RunBlueprintDryRunErrors[403] => fakeErrorModel(options);
-
-export const fakeRunBlueprintDryRunResponse404 = (options?: Options): RunBlueprintDryRunErrors[404] => fakeErrorModel(options);
-
-export const fakeRunBlueprintDryRunResponse413 = (options?: Options): RunBlueprintDryRunErrors[413] => fakeErrorModel(options);
-
-export const fakeRunBlueprintDryRunResponse422 = (options?: Options): RunBlueprintDryRunErrors[422] => fakeErrorModel(options);
-
-export const fakeRunBlueprintDryRunResponse429 = (options?: Options): RunBlueprintDryRunErrors[429] => fakeErrorModel(options);
-
-export const fakeRunBlueprintDryRunResponse500 = (options?: Options): RunBlueprintDryRunErrors[500] => fakeErrorModel(options);
-
-export const fakeRunBlueprintDryRunResponse503 = (options?: Options): RunBlueprintDryRunErrors[503] => fakeErrorModel(options);
-
-export const fakeExportBlueprintRequest = (options?: Options): Omit<ExportBlueprintData, 'url'> => {
-    const f = options?.faker ?? faker;
-    return {
-        path: {
-            group_id: f.number.int(),
-            blueprint_id: f.number.int()
-        }
-    };
-};
-
-export const fakeExportBlueprintResponse200 = (options?: Options): ExportBlueprintResponses[200] => fakeBlueprintFile(options);
-
-export const fakeExportBlueprintResponse400 = (options?: Options): ExportBlueprintErrors[400] => fakeErrorModel(options);
-
-export const fakeExportBlueprintResponse401 = (options?: Options): ExportBlueprintErrors[401] => fakeErrorModel(options);
-
-export const fakeExportBlueprintResponse403 = (options?: Options): ExportBlueprintErrors[403] => fakeErrorModel(options);
-
-export const fakeExportBlueprintResponse404 = (options?: Options): ExportBlueprintErrors[404] => fakeErrorModel(options);
-
-export const fakeExportBlueprintResponse409 = (options?: Options): ExportBlueprintErrors[409] => fakeErrorModel(options);
-
-export const fakeExportBlueprintResponse422 = (options?: Options): ExportBlueprintErrors[422] => fakeErrorModel(options);
-
-export const fakeExportBlueprintResponse500 = (options?: Options): ExportBlueprintErrors[500] => fakeErrorModel(options);
-
-export const fakeExportBlueprintResponse503 = (options?: Options): ExportBlueprintErrors[503] => fakeErrorModel(options);
-
-export const fakeEnableSendNodesRequest = (options?: Options): Omit<EnableSendNodesData, 'url'> => {
-    const f = options?.faker ?? faker;
-    return {
-        body: fakeEnableSendNodesInputBody(options),
-        path: {
-            group_id: f.number.int(),
-            blueprint_id: f.number.int()
-        }
-    };
-};
-
-export const fakeEnableSendNodesResponse201 = (options?: Options): EnableSendNodesResponses[201] => fakeSavedBlueprintVersion(options);
-
-export const fakeEnableSendNodesResponse400 = (options?: Options): EnableSendNodesErrors[400] => fakeErrorModel(options);
-
-export const fakeEnableSendNodesResponse401 = (options?: Options): EnableSendNodesErrors[401] => fakeErrorModel(options);
-
-export const fakeEnableSendNodesResponse403 = (options?: Options): EnableSendNodesErrors[403] => fakeErrorModel(options);
-
-export const fakeEnableSendNodesResponse404 = (options?: Options): EnableSendNodesErrors[404] => fakeErrorModel(options);
-
-export const fakeEnableSendNodesResponse409 = (options?: Options): EnableSendNodesErrors[409] => fakeErrorModel(options);
-
-export const fakeEnableSendNodesResponse422 = (options?: Options): EnableSendNodesErrors[422] => fakeErrorModel(options);
-
-export const fakeEnableSendNodesResponse500 = (options?: Options): EnableSendNodesErrors[500] => fakeErrorModel(options);
-
-export const fakeEnableSendNodesResponse503 = (options?: Options): EnableSendNodesErrors[503] => fakeErrorModel(options);
 
 export const fakeClearBlueprintTracesRequest = (options?: Options): Omit<ClearBlueprintTracesData, 'url'> => {
     const f = options?.faker ?? faker;
@@ -4291,125 +4758,6 @@ export const fakeListBlueprintTracesResponse422 = (options?: Options): ListBluep
 export const fakeListBlueprintTracesResponse500 = (options?: Options): ListBlueprintTracesErrors[500] => fakeErrorModel(options);
 
 export const fakeListBlueprintTracesResponse503 = (options?: Options): ListBlueprintTracesErrors[503] => fakeErrorModel(options);
-
-export const fakeGetBlueprintTraceRequest = (options?: Options): Omit<GetBlueprintTraceData, 'url'> => {
-    const f = options?.faker ?? faker;
-    return {
-        path: {
-            group_id: f.number.int(),
-            blueprint_id: f.number.int(),
-            trace_id: f.string.sample()
-        }
-    };
-};
-
-export const fakeGetBlueprintTraceResponse200 = (options?: Options): GetBlueprintTraceResponses[200] => fakeBlueprintTrace(options);
-
-export const fakeGetBlueprintTraceResponse400 = (options?: Options): GetBlueprintTraceErrors[400] => fakeErrorModel(options);
-
-export const fakeGetBlueprintTraceResponse401 = (options?: Options): GetBlueprintTraceErrors[401] => fakeErrorModel(options);
-
-export const fakeGetBlueprintTraceResponse403 = (options?: Options): GetBlueprintTraceErrors[403] => fakeErrorModel(options);
-
-export const fakeGetBlueprintTraceResponse404 = (options?: Options): GetBlueprintTraceErrors[404] => fakeErrorModel(options);
-
-export const fakeGetBlueprintTraceResponse409 = (options?: Options): GetBlueprintTraceErrors[409] => fakeErrorModel(options);
-
-export const fakeGetBlueprintTraceResponse422 = (options?: Options): GetBlueprintTraceErrors[422] => fakeErrorModel(options);
-
-export const fakeGetBlueprintTraceResponse500 = (options?: Options): GetBlueprintTraceErrors[500] => fakeErrorModel(options);
-
-export const fakeGetBlueprintTraceResponse503 = (options?: Options): GetBlueprintTraceErrors[503] => fakeErrorModel(options);
-
-export const fakeListBlueprintVersionsRequest = (options?: Options): Omit<ListBlueprintVersionsData, 'url'> => {
-    const f = options?.faker ?? faker;
-    return {
-        path: {
-            group_id: f.number.int(),
-            blueprint_id: f.number.int()
-        },
-        query: {
-            ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { cursor: f.string.sample() },
-            ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { limit: resolveCondition(options?.useDefault ?? false, f) ? 50 : f.number.int({ min: 1, max: 100 }) }
-        }
-    };
-};
-
-export const fakeListBlueprintVersionsResponse200 = (options?: Options): ListBlueprintVersionsResponses[200] => fakePageBlueprintVersionMeta(options);
-
-export const fakeListBlueprintVersionsResponse400 = (options?: Options): ListBlueprintVersionsErrors[400] => fakeErrorModel(options);
-
-export const fakeListBlueprintVersionsResponse401 = (options?: Options): ListBlueprintVersionsErrors[401] => fakeErrorModel(options);
-
-export const fakeListBlueprintVersionsResponse403 = (options?: Options): ListBlueprintVersionsErrors[403] => fakeErrorModel(options);
-
-export const fakeListBlueprintVersionsResponse404 = (options?: Options): ListBlueprintVersionsErrors[404] => fakeErrorModel(options);
-
-export const fakeListBlueprintVersionsResponse409 = (options?: Options): ListBlueprintVersionsErrors[409] => fakeErrorModel(options);
-
-export const fakeListBlueprintVersionsResponse422 = (options?: Options): ListBlueprintVersionsErrors[422] => fakeErrorModel(options);
-
-export const fakeListBlueprintVersionsResponse500 = (options?: Options): ListBlueprintVersionsErrors[500] => fakeErrorModel(options);
-
-export const fakeListBlueprintVersionsResponse503 = (options?: Options): ListBlueprintVersionsErrors[503] => fakeErrorModel(options);
-
-export const fakeSaveBlueprintVersionRequest = (options?: Options): Omit<SaveBlueprintVersionData, 'url'> => {
-    const f = options?.faker ?? faker;
-    return {
-        body: fakeSaveBlueprintVersionInputBody(options),
-        path: {
-            group_id: f.number.int(),
-            blueprint_id: f.number.int()
-        }
-    };
-};
-
-export const fakeSaveBlueprintVersionResponse201 = (options?: Options): SaveBlueprintVersionResponses[201] => fakeSavedBlueprintVersion(options);
-
-export const fakeSaveBlueprintVersionResponse400 = (options?: Options): SaveBlueprintVersionErrors[400] => fakeErrorModel(options);
-
-export const fakeSaveBlueprintVersionResponse401 = (options?: Options): SaveBlueprintVersionErrors[401] => fakeErrorModel(options);
-
-export const fakeSaveBlueprintVersionResponse403 = (options?: Options): SaveBlueprintVersionErrors[403] => fakeErrorModel(options);
-
-export const fakeSaveBlueprintVersionResponse404 = (options?: Options): SaveBlueprintVersionErrors[404] => fakeErrorModel(options);
-
-export const fakeSaveBlueprintVersionResponse409 = (options?: Options): SaveBlueprintVersionErrors[409] => fakeErrorModel(options);
-
-export const fakeSaveBlueprintVersionResponse422 = (options?: Options): SaveBlueprintVersionErrors[422] => fakeErrorModel(options);
-
-export const fakeSaveBlueprintVersionResponse500 = (options?: Options): SaveBlueprintVersionErrors[500] => fakeErrorModel(options);
-
-export const fakeSaveBlueprintVersionResponse503 = (options?: Options): SaveBlueprintVersionErrors[503] => fakeErrorModel(options);
-
-export const fakeGetBlueprintVersionRequest = (options?: Options): Omit<GetBlueprintVersionData, 'url'> => {
-    const f = options?.faker ?? faker;
-    return {
-        path: {
-            group_id: f.number.int(),
-            blueprint_id: f.number.int(),
-            version: f.number.int()
-        }
-    };
-};
-
-export const fakeGetBlueprintVersionResponse200 = (options?: Options): GetBlueprintVersionResponses[200] => fakeBlueprintVersion(options);
-
-export const fakeGetBlueprintVersionResponse400 = (options?: Options): GetBlueprintVersionErrors[400] => fakeErrorModel(options);
-
-export const fakeGetBlueprintVersionResponse401 = (options?: Options): GetBlueprintVersionErrors[401] => fakeErrorModel(options);
-
-export const fakeGetBlueprintVersionResponse403 = (options?: Options): GetBlueprintVersionErrors[403] => fakeErrorModel(options);
-
-export const fakeGetBlueprintVersionResponse404 = (options?: Options): GetBlueprintVersionErrors[404] => fakeErrorModel(options);
-
-export const fakeGetBlueprintVersionResponse409 = (options?: Options): GetBlueprintVersionErrors[409] => fakeErrorModel(options);
-
-export const fakeGetBlueprintVersionResponse422 = (options?: Options): GetBlueprintVersionErrors[422] => fakeErrorModel(options);
-
-export const fakeGetBlueprintVersionResponse500 = (options?: Options): GetBlueprintVersionErrors[500] => fakeErrorModel(options);
-
-export const fakeGetBlueprintVersionResponse503 = (options?: Options): GetBlueprintVersionErrors[503] => fakeErrorModel(options);
 
 export const fakeListFailedTracesRequest = (options?: Options): Omit<ListFailedTracesData, 'url'> => {
     const f = options?.faker ?? faker;
@@ -4843,6 +5191,63 @@ export const fakeTestGroupLlmUpstreamResponse500 = (options?: Options): TestGrou
 
 export const fakeTestGroupLlmUpstreamResponse503 = (options?: Options): TestGroupLlmUpstreamErrors[503] => fakeErrorModel(options);
 
+export const fakeSetMainBlueprintDisabledRequest = (options?: Options): Omit<SetMainBlueprintDisabledData, 'url'> => {
+    const f = options?.faker ?? faker;
+    return {
+        body: fakeMainBlueprintDisabledBody(options),
+        path: {
+            group_id: f.number.int()
+        }
+    };
+};
+
+export const fakeSetMainBlueprintDisabledResponse200 = (options?: Options): SetMainBlueprintDisabledResponses[200] => fakeMainBlueprintDisabledBody(options);
+
+export const fakeSetMainBlueprintDisabledResponse400 = (options?: Options): SetMainBlueprintDisabledErrors[400] => fakeErrorModel(options);
+
+export const fakeSetMainBlueprintDisabledResponse401 = (options?: Options): SetMainBlueprintDisabledErrors[401] => fakeErrorModel(options);
+
+export const fakeSetMainBlueprintDisabledResponse403 = (options?: Options): SetMainBlueprintDisabledErrors[403] => fakeErrorModel(options);
+
+export const fakeSetMainBlueprintDisabledResponse404 = (options?: Options): SetMainBlueprintDisabledErrors[404] => fakeErrorModel(options);
+
+export const fakeSetMainBlueprintDisabledResponse409 = (options?: Options): SetMainBlueprintDisabledErrors[409] => fakeErrorModel(options);
+
+export const fakeSetMainBlueprintDisabledResponse422 = (options?: Options): SetMainBlueprintDisabledErrors[422] => fakeErrorModel(options);
+
+export const fakeSetMainBlueprintDisabledResponse500 = (options?: Options): SetMainBlueprintDisabledErrors[500] => fakeErrorModel(options);
+
+export const fakeSetMainBlueprintDisabledResponse503 = (options?: Options): SetMainBlueprintDisabledErrors[503] => fakeErrorModel(options);
+
+export const fakeSetBlueprintBypassRequest = (options?: Options): Omit<SetBlueprintBypassData, 'url'> => {
+    const f = options?.faker ?? faker;
+    return {
+        body: fakeBlueprintBypassBody(options),
+        path: {
+            group_id: f.number.int(),
+            node_id: f.string.alpha({ length: { min: 0, max: 16 } })
+        }
+    };
+};
+
+export const fakeSetBlueprintBypassResponse200 = (options?: Options): SetBlueprintBypassResponses[200] => fakeBlueprintBypassBody(options);
+
+export const fakeSetBlueprintBypassResponse400 = (options?: Options): SetBlueprintBypassErrors[400] => fakeErrorModel(options);
+
+export const fakeSetBlueprintBypassResponse401 = (options?: Options): SetBlueprintBypassErrors[401] => fakeErrorModel(options);
+
+export const fakeSetBlueprintBypassResponse403 = (options?: Options): SetBlueprintBypassErrors[403] => fakeErrorModel(options);
+
+export const fakeSetBlueprintBypassResponse404 = (options?: Options): SetBlueprintBypassErrors[404] => fakeErrorModel(options);
+
+export const fakeSetBlueprintBypassResponse409 = (options?: Options): SetBlueprintBypassErrors[409] => fakeErrorModel(options);
+
+export const fakeSetBlueprintBypassResponse422 = (options?: Options): SetBlueprintBypassErrors[422] => fakeErrorModel(options);
+
+export const fakeSetBlueprintBypassResponse500 = (options?: Options): SetBlueprintBypassErrors[500] => fakeErrorModel(options);
+
+export const fakeSetBlueprintBypassResponse503 = (options?: Options): SetBlueprintBypassErrors[503] => fakeErrorModel(options);
+
 export const fakeListQuotaFailuresRequest = (options?: Options): Omit<ListQuotaFailuresData, 'url'> => {
     const f = options?.faker ?? faker;
     return {
@@ -5085,7 +5490,6 @@ export const fakeListExecutionRecordsRequest = (options?: Options): Omit<ListExe
             group_id: f.number.int()
         },
         query: {
-            ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { blueprint_id: f.number.int() },
             ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { event: f.helpers.arrayElement([
                     'message',
                     'member_join',
@@ -5094,6 +5498,8 @@ export const fakeListExecutionRecordsRequest = (options?: Options): Omit<ListExe
             ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { label: f.datatype.boolean() ? f.helpers.multiple(() => f.string.sample(), { count: { min: 0, max: 10 } }) : null },
             ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { since: f.date.recent().toISOString() },
             ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { until: f.date.recent().toISOString() },
+            ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { through_blueprint: f.number.int({ min: 1 }) },
+            ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { recorded_in_blueprint: f.number.int({ min: 1 }) },
             ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { page: resolveCondition(options?.useDefault ?? false, f) ? 1 : f.number.int({ min: 1, max: 1000000 }) },
             ...!resolveCondition(options?.includeOptional ?? true, f) ? {} : { limit: resolveCondition(options?.useDefault ?? false, f) ? 50 : f.number.int({ min: 1, max: 100 }) }
         }
@@ -5168,32 +5574,6 @@ export const fakeDeleteExecutionRecordsResponse500 = (options?: Options): Delete
 
 export const fakeDeleteExecutionRecordsResponse503 = (options?: Options): DeleteExecutionRecordsErrors[503] => fakeErrorModel(options);
 
-export const fakeGetExecutionRecordRequest = (options?: Options): Omit<GetExecutionRecordData, 'url'> => {
-    const f = options?.faker ?? faker;
-    return {
-        path: {
-            group_id: f.number.int(),
-            record_id: f.number.int()
-        }
-    };
-};
-
-export const fakeGetExecutionRecordResponse200 = (options?: Options): GetExecutionRecordResponses[200] => fakeExecutionRecordDetail(options);
-
-export const fakeGetExecutionRecordResponse400 = (options?: Options): GetExecutionRecordErrors[400] => fakeErrorModel(options);
-
-export const fakeGetExecutionRecordResponse401 = (options?: Options): GetExecutionRecordErrors[401] => fakeErrorModel(options);
-
-export const fakeGetExecutionRecordResponse403 = (options?: Options): GetExecutionRecordErrors[403] => fakeErrorModel(options);
-
-export const fakeGetExecutionRecordResponse404 = (options?: Options): GetExecutionRecordErrors[404] => fakeErrorModel(options);
-
-export const fakeGetExecutionRecordResponse422 = (options?: Options): GetExecutionRecordErrors[422] => fakeErrorModel(options);
-
-export const fakeGetExecutionRecordResponse500 = (options?: Options): GetExecutionRecordErrors[500] => fakeErrorModel(options);
-
-export const fakeGetExecutionRecordResponse503 = (options?: Options): GetExecutionRecordErrors[503] => fakeErrorModel(options);
-
 export const fakeRefreshGroupInfoRequest = (options?: Options): Omit<RefreshGroupInfoData, 'url'> => {
     const f = options?.faker ?? faker;
     return {
@@ -5267,30 +5647,6 @@ export const fakeSetGroupRetentionResponse422 = (options?: Options): SetGroupRet
 export const fakeSetGroupRetentionResponse500 = (options?: Options): SetGroupRetentionErrors[500] => fakeErrorModel(options);
 
 export const fakeSetGroupRetentionResponse503 = (options?: Options): SetGroupRetentionErrors[503] => fakeErrorModel(options);
-
-export const fakeSetSendNodesDelegationRequest = (options?: Options): Omit<SetSendNodesDelegationData, 'url'> => {
-    const f = options?.faker ?? faker;
-    return {
-        body: fakeDelegationBody(options),
-        path: {
-            group_id: f.number.int()
-        }
-    };
-};
-
-export const fakeSetSendNodesDelegationResponse200 = (options?: Options): SetSendNodesDelegationResponses[200] => fakeDelegationBody(options);
-
-export const fakeSetSendNodesDelegationResponse401 = (options?: Options): SetSendNodesDelegationErrors[401] => fakeErrorModel(options);
-
-export const fakeSetSendNodesDelegationResponse403 = (options?: Options): SetSendNodesDelegationErrors[403] => fakeErrorModel(options);
-
-export const fakeSetSendNodesDelegationResponse404 = (options?: Options): SetSendNodesDelegationErrors[404] => fakeErrorModel(options);
-
-export const fakeSetSendNodesDelegationResponse422 = (options?: Options): SetSendNodesDelegationErrors[422] => fakeErrorModel(options);
-
-export const fakeSetSendNodesDelegationResponse500 = (options?: Options): SetSendNodesDelegationErrors[500] => fakeErrorModel(options);
-
-export const fakeSetSendNodesDelegationResponse503 = (options?: Options): SetSendNodesDelegationErrors[503] => fakeErrorModel(options);
 
 export const fakeClearGroupServiceBotRequest = (options?: Options): Omit<ClearGroupServiceBotData, 'url'> => {
     const f = options?.faker ?? faker;
@@ -7085,3 +7441,90 @@ export const fakeDeleteSessionResponse422 = (options?: Options): DeleteSessionEr
 export const fakeDeleteSessionResponse500 = (options?: Options): DeleteSessionErrors[500] => fakeErrorModel(options);
 
 export const fakeDeleteSessionResponse503 = (options?: Options): DeleteSessionErrors[503] => fakeErrorModel(options);
+
+export const fakeRunBlueprintDryRunRequest = (options?: Options): Omit<RunBlueprintDryRunData, 'url'> => {
+    const f = options?.faker ?? faker;
+    return {
+        body: fakeDryRunInputBody(options),
+        path: {
+            group_id: f.number.int()
+        }
+    };
+};
+
+export const fakeRunBlueprintDryRunResponse200 = (options?: Options): RunBlueprintDryRunResponses[200] => fakeDryRunOutputBody(options);
+
+export const fakeRunBlueprintDryRunResponse400 = (options?: Options): RunBlueprintDryRunErrors[400] => fakeErrorModel(options);
+
+export const fakeRunBlueprintDryRunResponse401 = (options?: Options): RunBlueprintDryRunErrors[401] => fakeErrorModel(options);
+
+export const fakeRunBlueprintDryRunResponse403 = (options?: Options): RunBlueprintDryRunErrors[403] => fakeErrorModel(options);
+
+export const fakeRunBlueprintDryRunResponse404 = (options?: Options): RunBlueprintDryRunErrors[404] => fakeErrorModel(options);
+
+export const fakeRunBlueprintDryRunResponse410 = (options?: Options): RunBlueprintDryRunErrors[410] => fakeErrorModel(options);
+
+export const fakeRunBlueprintDryRunResponse413 = (options?: Options): RunBlueprintDryRunErrors[413] => fakeErrorModel(options);
+
+export const fakeRunBlueprintDryRunResponse422 = (options?: Options): RunBlueprintDryRunErrors[422] => fakeGraphInvalidError(options);
+
+export const fakeRunBlueprintDryRunResponse429 = (options?: Options): RunBlueprintDryRunErrors[429] => fakeErrorModel(options);
+
+export const fakeRunBlueprintDryRunResponse500 = (options?: Options): RunBlueprintDryRunErrors[500] => fakeErrorModel(options);
+
+export const fakeRunBlueprintDryRunResponse503 = (options?: Options): RunBlueprintDryRunErrors[503] => fakeErrorModel(options);
+
+export const fakeGetBlueprintTraceRequest = (options?: Options): Omit<GetBlueprintTraceData, 'url'> => {
+    const f = options?.faker ?? faker;
+    return {
+        path: {
+            group_id: f.number.int(),
+            blueprint_id: f.number.int(),
+            trace_id: f.string.sample()
+        }
+    };
+};
+
+export const fakeGetBlueprintTraceResponse200 = (options?: Options): GetBlueprintTraceResponses[200] => fakeBlueprintTrace(options);
+
+export const fakeGetBlueprintTraceResponse400 = (options?: Options): GetBlueprintTraceErrors[400] => fakeErrorModel(options);
+
+export const fakeGetBlueprintTraceResponse401 = (options?: Options): GetBlueprintTraceErrors[401] => fakeErrorModel(options);
+
+export const fakeGetBlueprintTraceResponse403 = (options?: Options): GetBlueprintTraceErrors[403] => fakeErrorModel(options);
+
+export const fakeGetBlueprintTraceResponse404 = (options?: Options): GetBlueprintTraceErrors[404] => fakeErrorModel(options);
+
+export const fakeGetBlueprintTraceResponse409 = (options?: Options): GetBlueprintTraceErrors[409] => fakeErrorModel(options);
+
+export const fakeGetBlueprintTraceResponse422 = (options?: Options): GetBlueprintTraceErrors[422] => fakeErrorModel(options);
+
+export const fakeGetBlueprintTraceResponse500 = (options?: Options): GetBlueprintTraceErrors[500] => fakeErrorModel(options);
+
+export const fakeGetBlueprintTraceResponse503 = (options?: Options): GetBlueprintTraceErrors[503] => fakeErrorModel(options);
+
+export const fakeGetExecutionRecordRequest = (options?: Options): Omit<GetExecutionRecordData, 'url'> => {
+    const f = options?.faker ?? faker;
+    return {
+        path: {
+            group_id: f.number.int(),
+            record_id: f.number.int()
+        }
+    };
+};
+
+export const fakeGetExecutionRecordResponse200 = (options?: Options): GetExecutionRecordResponses[200] => fakeExecutionRecordDetail(options);
+
+export const fakeGetExecutionRecordResponse400 = (options?: Options): GetExecutionRecordErrors[400] => fakeErrorModel(options);
+
+export const fakeGetExecutionRecordResponse401 = (options?: Options): GetExecutionRecordErrors[401] => fakeErrorModel(options);
+
+export const fakeGetExecutionRecordResponse403 = (options?: Options): GetExecutionRecordErrors[403] => fakeErrorModel(options);
+
+export const fakeGetExecutionRecordResponse404 = (options?: Options): GetExecutionRecordErrors[404] => fakeErrorModel(options);
+
+export const fakeGetExecutionRecordResponse422 = (options?: Options): GetExecutionRecordErrors[422] => fakeErrorModel(options);
+
+export const fakeGetExecutionRecordResponse500 = (options?: Options): GetExecutionRecordErrors[500] => fakeErrorModel(options);
+
+export const fakeGetExecutionRecordResponse503 = (options?: Options): GetExecutionRecordErrors[503] => fakeErrorModel(options);

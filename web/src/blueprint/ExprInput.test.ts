@@ -12,7 +12,7 @@ function mountInput(props: { modelValue: string } & Record<string, unknown>) {
 describe('ExprInput', () => {
   it('mounts an editable editor with the expression, labelled and highlighted', async () => {
     const wrapper = mountInput({
-      modelValue: 'd1.money.prob >= 0.5 and src.reply_sender != nil',
+      modelValue: 'd1.money.prob >= 0.5 and evt.reply_sender != nil',
       labelledby: 'lbl',
       describedby: 'hint',
       invalid: true,
@@ -22,7 +22,7 @@ describe('ExprInput', () => {
     })
     await flushPromises()
     const content = wrapper.get('.cm-content')
-    expect(content.text()).toBe('d1.money.prob >= 0.5 and src.reply_sender != nil')
+    expect(content.text()).toBe('d1.money.prob >= 0.5 and evt.reply_sender != nil')
     expect(content.attributes('contenteditable')).toBe('true')
     expect(content.attributes('aria-labelledby')).toBe('lbl')
     expect(content.attributes('aria-describedby')).toBe('hint')

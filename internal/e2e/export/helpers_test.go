@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/madousho-ai/madoumaki/internal/testutil"
+	"github.com/madousho-ai/madoumaki/internal/testutil/bp"
 )
 
 const recordWait = 10 * time.Second
@@ -71,10 +72,10 @@ func (e *env) setSettings(t *testing.T, s settings) {
 	}).MustStatus(t, http.StatusOK)
 }
 
-// recordAll enables a blueprint that records every message, as the owner.
-func (e *env) recordAll(t *testing.T) int64 {
+// recordAll commits a main blueprint that records every message, as the owner.
+func (e *env) recordAll(t *testing.T) {
 	t.Helper()
-	return e.EnableBlueprint(t, e.Owner, e.G.ID, "rec", chainRecord())
+	bp.CommitMain(t, e, e.G.ID, e.Owner.TelegramID, chainRecord())
 }
 
 // send pushes a text from a member and waits until the group has want records.

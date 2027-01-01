@@ -32,3 +32,24 @@ func (c *Clock) Set(at time.Time) {
 	c.offset = time.Until(at)
 	c.mu.Unlock()
 }
+
+// FrozenClock stands still until the test moves it, so times a service writes are known exactly;
+// Clock follows real time and cannot give that. Hand its Now to a service's Options.Clock.
+type FrozenClock struct {
+	mu  sync.Mutex
+	now time.Time
+}
+
+func NewFrozenClock(at time.Time) *FrozenClock { return &FrozenClock{now: at} }
+
+func (c *FrozenClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *FrozenClock) Set(at time.Time) {
+	c.mu.Lock()
+	c.now = at
+	c.mu.Unlock()
+}

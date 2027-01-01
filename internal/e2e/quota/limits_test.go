@@ -42,8 +42,8 @@ func TestQUO4_RateLimitPause(t *testing.T) {
 		f := start(t, testutil.AppOptions{}, testutil.GroupOptions{})
 		up := f.platform(t, "plat", fakellm.ProtocolJev)
 		b := f.serve(t, 11)
-		f.enable(t, "a", spamChain(up))
-		f.env.EnableBlueprint(t, f.env.Login(t, 11), b.ID, "b", spamChain(up))
+		bp.CommitMain(t, f.env, f.g.ID, f.owner.TelegramID, spamChain(up))
+		bp.CommitMain(t, f.env, b.ID, f.env.Login(t, 11).TelegramID, spamChain(up))
 		a1, b1 := arrived(), arrived()
 		f.llm.Script(fakellm.Step{Status: 429, Header: http.Header{"Retry-After": {"2"}}, Body: busy, Arrived: a1},
 			fakellm.Step{Status: 400, Body: busy, Arrived: b1})
@@ -73,8 +73,8 @@ func TestQUO4_RateLimitPause(t *testing.T) {
 		up := f.platform(t, "plat", fakellm.ProtocolJev)
 		f.patchUpstream(t, up.ID, map[string]any{"retry": map[string]any{"timeout_ms": nil, "max_retries": 1, "retry_backoff_ms": nil}})
 		b := f.serve(t, 11)
-		f.enable(t, "a", spamChain(up))
-		f.env.EnableBlueprint(t, f.env.Login(t, 11), b.ID, "b", spamChain(up))
+		bp.CommitMain(t, f.env, f.g.ID, f.owner.TelegramID, spamChain(up))
+		bp.CommitMain(t, f.env, b.ID, f.env.Login(t, 11).TelegramID, spamChain(up))
 		a1, b1, a2 := arrived(), arrived(), arrived()
 		f.llm.Script(fakellm.Step{Status: 503, Header: http.Header{"Retry-After": {"2"}}, Body: busy, Arrived: a1},
 			fakellm.Step{Status: 400, Body: busy, Arrived: b1},
@@ -101,8 +101,8 @@ func TestQUO4_RateLimitPause(t *testing.T) {
 		ownerB := f.env.Login(t, 11)
 		ownB := ownerB.Post(t, testutil.GroupPath(b.ID, "llm-upstreams"), map[string]any{"template_id": tpl, "name": "own", "key": fakellm.Key}).
 			MustStatus(t, http.StatusCreated).ID(t)
-		f.enable(t, "a", spamChain(bp.Upstream{Group: true, ID: ownA, ModelID: "jev-latest"}))
-		f.env.EnableBlueprint(t, ownerB, b.ID, "b", spamChain(bp.Upstream{Group: true, ID: ownB, ModelID: "jev-latest"}))
+		bp.CommitMain(t, f.env, f.g.ID, f.owner.TelegramID, spamChain(bp.Upstream{Group: true, ID: ownA, ModelID: "jev-latest"}))
+		bp.CommitMain(t, f.env, b.ID, ownerB.TelegramID, spamChain(bp.Upstream{Group: true, ID: ownB, ModelID: "jev-latest"}))
 		a1, b1 := arrived(), arrived()
 		f.llm.Script(fakellm.Step{Status: 429, Header: http.Header{"Retry-After": {"2"}}, Body: busy, Arrived: a1},
 			fakellm.Step{Status: 400, Body: busy, Arrived: b1})
@@ -169,7 +169,7 @@ func TestQUO5_ConcurrencyLimit(t *testing.T) {
 		f := start(t, testutil.AppOptions{LLM: llm, ExtraLLMHosts: []string{front.Listener.Addr().String()}}, testutil.GroupOptions{})
 		id, preset := f.env.PlatformUpstream(t, "plat", fakellm.ProtocolJev, front.URL+"/jev", fakellm.Key, "jev-latest")
 		f.patchUpstream(t, id, limits(1, nil))
-		f.enable(t, "spam", spamChain(bp.Platform(id, preset)))
+		bp.CommitMain(t, f.env, f.g.ID, f.owner.TelegramID, spamChain(bp.Platform(id, preset)))
 
 		f.pushMessage(t, 5001, "one")
 		f.pushMessage(t, 5002, "two")
@@ -186,7 +186,7 @@ func TestQUO5_ConcurrencyLimit(t *testing.T) {
 		f := start(t, testutil.AppOptions{TuneRunner: func(o *runner.Options) { o.TaskTimeout = time.Second }}, testutil.GroupOptions{})
 		up := f.platform(t, "plat", fakellm.ProtocolJev)
 		f.patchUpstream(t, up.ID, limits(1, nil))
-		bpID := f.enable(t, "spam", spamChain(up))
+		bpID := bp.CommitMain(t, f.env, f.g.ID, f.owner.TelegramID, spamChain(up)).Main
 		if err := f.env.Valkey.Set(context.Background(), kv.LLMSlotKey(up.ID, 1), "held by the test", time.Minute).Err(); err != nil {
 			t.Fatal(err)
 		}
@@ -206,7 +206,7 @@ func TestQUO5_ConcurrencyLimit(t *testing.T) {
 		f := start(t, testutil.AppOptions{}, testutil.GroupOptions{})
 		up := f.platform(t, "plat", fakellm.ProtocolJev)
 		f.patchUpstream(t, up.ID, limits(1, 100))
-		bpID := f.enable(t, "spam", spamChain(up))
+		bpID := bp.CommitMain(t, f.env, f.g.ID, f.owner.TelegramID, spamChain(up)).Main
 		// A rate counter of the wrong type makes the gate script fail the way an unreachable Valkey does, while
 		// the task queue on the same Valkey keeps working.
 		if err := f.env.Valkey.HSet(context.Background(), kv.LLMRateKey(up.ID), "x", "y").Err(); err != nil {

@@ -101,12 +101,12 @@ func traces(t *testing.T, c *testutil.Client, groupID, blueprintID int64) []reco
 
 func step(t *testing.T, tr records.Trace, nodeID string) records.Step {
 	t.Helper()
-	for _, s := range tr.Steps {
+	for _, s := range tr.Main.Steps {
 		if s.NodeID == nodeID {
 			return s
 		}
 	}
-	t.Fatalf("trace %s has no step %s; steps %+v", tr.ID, nodeID, tr.Steps)
+	t.Fatalf("trace %s has no step %s in the main blueprint; steps %+v", tr.Task, nodeID, tr.Main.Steps)
 	return records.Step{}
 }
 

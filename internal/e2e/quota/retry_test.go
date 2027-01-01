@@ -11,6 +11,7 @@ import (
 	"github.com/madousho-ai/madoumaki/internal/config"
 	"github.com/madousho-ai/madoumaki/internal/records"
 	"github.com/madousho-ai/madoumaki/internal/testutil"
+	"github.com/madousho-ai/madoumaki/internal/testutil/bp"
 	"github.com/madousho-ai/madoumaki/internal/testutil/fakellm"
 )
 
@@ -27,7 +28,7 @@ func TestQUO1_RetryThenSucceed(t *testing.T) {
 	f := start(t, testutil.AppOptions{Configure: retrying}, testutil.GroupOptions{})
 	up := f.platform(t, "plat", fakellm.ProtocolJev)
 	f.patchUpstream(t, up.ID, map[string]any{"quota": callsQuota("week", 10)})
-	f.enable(t, "spam", spamChain(up))
+	bp.CommitMain(t, f.env, f.g.ID, f.owner.TelegramID, spamChain(up))
 	f.llm.Script(fakellm.Step{Status: 503, Body: busy}, fakellm.Step{Status: 503, Body: busy})
 
 	f.pushMessage(t, 5001, "加我赚钱")
@@ -81,7 +82,7 @@ func TestQUO2_NoRetryOnClientErrors(t *testing.T) {
 		t.Run(c.reason, func(t *testing.T) {
 			t.Parallel()
 			f := start(t, testutil.AppOptions{Configure: retrying}, testutil.GroupOptions{})
-			bpID := f.enable(t, "spam", spamChain(f.platform(t, "plat", fakellm.ProtocolJev)))
+			bpID := bp.CommitMain(t, f.env, f.g.ID, f.owner.TelegramID, spamChain(f.platform(t, "plat", fakellm.ProtocolJev))).Main
 			f.llm.Script(fakellm.Step{Status: c.status, Body: busy})
 
 			f.pushMessage(t, 5001, "加我赚钱")
@@ -110,7 +111,7 @@ func TestQUO3_RetryStops(t *testing.T) {
 	t.Run("retries exhausted", func(t *testing.T) {
 		t.Parallel()
 		f := start(t, testutil.AppOptions{Configure: retrying}, testutil.GroupOptions{})
-		bpID := f.enable(t, "spam", spamChain(f.platform(t, "plat", fakellm.ProtocolJev)))
+		bpID := bp.CommitMain(t, f.env, f.g.ID, f.owner.TelegramID, spamChain(f.platform(t, "plat", fakellm.ProtocolJev))).Main
 		f.llm.Script(fakellm.Step{Status: 503, Body: busy}, fakellm.Step{Status: 503, Body: busy}, fakellm.Step{Status: 503, Body: busy})
 
 		f.pushMessage(t, 5001, "加我赚钱")
@@ -130,7 +131,7 @@ func TestQUO3_RetryStops(t *testing.T) {
 	t.Run("wait exceeds deadline", func(t *testing.T) {
 		t.Parallel()
 		f := start(t, testutil.AppOptions{Configure: retrying}, testutil.GroupOptions{})
-		bpID := f.enable(t, "spam", spamChain(f.platform(t, "plat", fakellm.ProtocolJev)))
+		bpID := bp.CommitMain(t, f.env, f.g.ID, f.owner.TelegramID, spamChain(f.platform(t, "plat", fakellm.ProtocolJev))).Main
 		f.llm.Script(fakellm.Step{Status: 429, Header: http.Header{"Retry-After": {"3600"}}, Body: busy})
 
 		f.pushMessage(t, 5001, "加我赚钱")

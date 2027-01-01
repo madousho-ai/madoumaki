@@ -83,6 +83,14 @@ describe('router guard', () => {
     expect(editor.meta.requiresAuth).toBe(true)
   })
 
+  // 子蓝图的地址也要进带树、状态条、正在编辑和历史的外壳；两条指同一个组件，切换时外壳不重挂
+  it('opens the main blueprint and a sub blueprint in the same blueprints page', async () => {
+    const load = async (path: string) => (await (router.resolve(path).matched.at(-1)!.components!.default as () => Promise<{ default: unknown }>)()).default
+    const page = (await import('./pages/GroupBlueprintsPage.vue')).default
+    expect(await load('/groups/12/blueprints')).toBe(page)
+    expect(await load('/groups/12/blueprints/k3f9a2')).toBe(page)
+  })
+
   it('has the execution records list and detail inside a group', () => {
     const list = router.resolve('/groups/12/records')
     expect(list.name).toBe('groupRecords')

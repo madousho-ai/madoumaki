@@ -66,11 +66,6 @@ func (f *fixture) groupUpstream(t *testing.T, templateID int64, name, key string
 		MustStatus(t, http.StatusCreated).ID(t)
 }
 
-func (f *fixture) enable(t *testing.T, name string, g blueprint.Graph) int64 {
-	t.Helper()
-	return f.env.EnableBlueprint(t, f.owner, f.g.ID, name, g)
-}
-
 // spamChain is decision (question money) -> answer yes -> delete -> record.
 func spamChain(up bp.Upstream) blueprint.Graph {
 	return bp.Chain(bp.Message,
@@ -157,12 +152,12 @@ func decisionRequests(s *fakellm.Server) []fakellm.Request {
 
 func stepOf(t *testing.T, tr records.Trace, nodeID string) records.Step {
 	t.Helper()
-	for _, s := range tr.Steps {
+	for _, s := range tr.Main.Steps {
 		if s.NodeID == nodeID {
 			return s
 		}
 	}
-	t.Fatalf("trace %s has no step for node %s; steps %+v", tr.ID, nodeID, tr.Steps)
+	t.Fatalf("trace %s has no step for node %s; steps %+v", tr.Task, nodeID, tr.Main.Steps)
 	return records.Step{}
 }
 

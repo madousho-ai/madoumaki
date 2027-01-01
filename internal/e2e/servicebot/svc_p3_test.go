@@ -138,7 +138,7 @@ func TestSVC17_MigrationAndForeignChat(t *testing.T) {
 		oldID, newID := int64(-5000000000-7090), testutil.NewChatID()
 		s := serveWithUserBot(t, env, 7090, testutil.GroupOptions{ChatID: oldID, Members: []int64{500}})
 		g, x := s.G, s.X
-		env.EnableBlueprint(t, s.Owner, g.ID, "rec", bp.Chain(bp.Message, bp.Record()))
+		bp.CommitMain(t, env, g.ID, s.Owner.TelegramID, bp.Chain(bp.Message, bp.Record()))
 		env.TG.Migrate(oldID, newID, false)
 		row := env.WaitGroup(t, newID, nil)
 		if row.ID != g.ID {

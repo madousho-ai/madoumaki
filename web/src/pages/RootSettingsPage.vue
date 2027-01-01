@@ -241,7 +241,9 @@ const limitDirty = computed(
 )
 const shownKinds = computed(() => (kinds.value ?? []).filter((k) => SHOWN_KINDS.includes(k.kind)))
 const ttlUnitOptions = (kind: string) => TTL_UNITS.map((u) => ({ value: u, label: t(`rootSettings.ttlUnit.${u}`), testid: `ttl-unit-${kind}-${u}` }))
-const resultTotal = computed(() => (results.value ?? []).reduce((n, r) => n + r.deleted, 0))
+const resultCommits = computed(() => (results.value ?? []).reduce((n, r) => n + r.commits, 0))
+const resultVersions = computed(() => (results.value ?? []).reduce((n, r) => n + r.versions, 0))
+const previewEmpty = computed(() => !preview.value?.commits && !preview.value?.versions)
 const resultFailed = computed(() => (results.value ?? []).filter((r) => r.error).length)
 
 function failed(err: unknown) {
@@ -807,14 +809,14 @@ async function loadPreview() {
 
 async function askRun() {
   const p = preview.value
-  if (!p?.versions) return
+  if (!p || previewEmpty.value) return
   try {
     await confirm({
       tone: 'danger',
       title: t('rootSettings.gcTitle'),
       content: () =>
         h('div', { class: 'dialog-body' }, [
-          h('p', t('rootSettings.gcConfirm', { groups: p.groups, versions: p.versions })),
+          h('p', t('rootSettings.gcConfirm', { groups: p.groups, commits: p.commits, versions: p.versions })),
           h('p', { class: 'dialog-warn' }, t('blueprints.gcIrreversible')),
         ]),
       positiveText: t('rootSettings.gcRun'),
@@ -1962,9 +1964,13 @@ onMounted(() => {
           </template>
           <template v-else-if="preview">
             <span class="gc-figure"><b class="mono">{{ preview.groups }}</b>{{ t('rootSettings.gcGroups') }}</span>
+            <span
+              class="gc-figure"
+              data-testid="gc-preview-commits"
+            ><b class="mono">{{ preview.commits }}</b>{{ t('rootSettings.gcCommits') }}</span>
             <span class="gc-figure"><b class="mono">{{ preview.versions }}</b>{{ t('rootSettings.gcVersions') }}</span>
             <span
-              v-if="!preview.versions"
+              v-if="previewEmpty"
               class="muted"
             >{{ t('blueprints.gcNothing') }}</span>
           </template>
@@ -1985,7 +1991,7 @@ onMounted(() => {
               size="small"
               class="rg-danger"
               :loading="running"
-              :disabled="!preview?.versions || running"
+              :disabled="!preview || previewEmpty || running"
               data-testid="gc-run"
               @click="askRun"
             >
@@ -1998,7 +2004,7 @@ onMounted(() => {
             class="gc-summary"
             data-testid="gc-summary"
           >
-            {{ t('rootSettings.gcResult', { n: resultTotal, groups: results.length }) }}
+            {{ t('rootSettings.gcResult', { commits: resultCommits, versions: resultVersions, groups: results.length }) }}
             <span
               v-if="resultFailed"
               class="badge compact tone-red"
@@ -2021,7 +2027,13 @@ onMounted(() => {
                     scope="col"
                     class="end"
                   >
-                    {{ t('rootSettings.gcDeleted') }}
+                    {{ t('rootSettings.gcCommitsDeleted') }}
+                  </th>
+                  <th
+                    scope="col"
+                    class="end"
+                  >
+                    {{ t('rootSettings.gcVersionsDeleted') }}
                   </th>
                   <th scope="col">
                     {{ t('rootSettings.gcStatus') }}
@@ -2043,9 +2055,17 @@ onMounted(() => {
                   </td>
                   <td
                     class="end mono"
-                    :data-label="t('rootSettings.gcDeleted')"
+                    :data-label="t('rootSettings.gcCommitsDeleted')"
+                    :data-testid="`gc-result-${r.group_id}-commits`"
                   >
-                    {{ r.deleted }}
+                    {{ r.commits }}
+                  </td>
+                  <td
+                    class="end mono"
+                    :data-label="t('rootSettings.gcVersionsDeleted')"
+                    :data-testid="`gc-result-${r.group_id}-versions`"
+                  >
+                    {{ r.versions }}
                   </td>
                   <td :data-label="t('rootSettings.gcStatus')">
                     <span

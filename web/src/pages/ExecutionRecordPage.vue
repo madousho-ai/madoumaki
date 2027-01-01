@@ -3,8 +3,8 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRoute } from 'vue-router'
 import { NButton, NSpin } from 'naive-ui'
-import { getBlueprintOptions, getExecutionRecord } from '../api/gen/sdk.gen'
-import type { BlueprintEvent, BlueprintNodeKind, ExecutionRecordDetail } from '../api/gen/types.gen'
+import { getBlueprintCommit, getBlueprintOptions, getExecutionRecord } from '../api/gen/sdk.gen'
+import type { BlueprintEvent, BlueprintNodeKind, ExecutionRecordDetail, Graph } from '../api/gen/types.gen'
 import { statusOf, unwrap } from '../api/result'
 import { useGroup } from '../composables/useGroup'
 import { dateTime } from '../format'
@@ -18,6 +18,10 @@ const route = useRoute()
 const { group } = useGroup()
 
 const record = ref<ExecutionRecordDetail | null>(null)
+const graphs = ref<Record<string, Graph>>({})
+const names = ref<Record<string, string>>({})
+const graphState = ref<'loading' | 'gone' | 'failed' | 'denied' | null>(null)
+const graph = computed(() => (record.value ? (graphs.value[record.value.trace.main.blueprint.key] ?? null) : null))
 const nodeKinds = ref<BlueprintNodeKind[] | null>(null)
 const events = ref<BlueprintEvent[] | null>(null)
 const loadError = ref<number | null>(null)
@@ -46,7 +50,10 @@ async function load() {
     const r = unwrap(await getExecutionRecord({ path: { group_id: groupId.value, record_id: recordId.value } }))
     if (gen !== generation) return
     record.value = r
+    graphs.value = {}
+    names.value = {}
     loadError.value = null
+    void loadGraph(gen, r)
   } catch (err) {
     if (gen !== generation) return
     record.value = null
@@ -54,6 +61,33 @@ async function load() {
   } finally {
     if (gen === generation) loading.value = false
   }
+}
+
+// 执行记录不带图，按它跑的那次提交去取整套图（子蓝图帧也要）。
+// 提交已被清理（404）才说「已被清理」；网络、5xx 是取图失败，可以重试；没有查看蓝图的权限不去取
+async function loadGraph(gen: number, r: ExecutionRecordDetail) {
+  if (!canViewBlueprints.value) {
+    graphState.value = 'denied'
+    return
+  }
+  graphState.value = 'loading'
+  try {
+    const c = unwrap(await getBlueprintCommit({ path: { group_id: groupId.value, commit_id: r.commit_id } }))
+    if (gen !== generation) return
+    graphs.value = Object.fromEntries((c.blueprints ?? []).map((b) => [b.key, b.graph]))
+    names.value = Object.fromEntries((c.blueprints ?? []).map((b) => [b.key, b.name]))
+    graphState.value = graphs.value[r.trace.main.blueprint.key] ? null : 'gone'
+  } catch (err) {
+    if (gen !== generation) return
+    graphs.value = {}
+    names.value = {}
+    const status = statusOf(err)
+    graphState.value = status === 404 ? 'gone' : status === 403 ? 'denied' : 'failed'
+  }
+}
+
+function retryGraph() {
+  if (record.value) void loadGraph(generation, record.value)
 }
 
 async function loadKinds() {
@@ -115,14 +149,14 @@ watch(
         />{{ backText }}</RouterLink>
         <RouterLink
           v-if="record && canViewBlueprints"
-          :to="`/groups/${groupId}/blueprints/${record.blueprint_id}`"
+          :to="`/groups/${groupId}/blueprints`"
           class="rg-link"
           data-testid="open-blueprint"
         >
           <AppIcon
             name="blueprint"
             :size="13"
-          />{{ record.blueprint_name }}
+          />{{ record.trace.main.blueprint.name }}
         </RouterLink>
         <NButton
           v-if="record?.summary.link"
@@ -194,9 +228,13 @@ watch(
   <TraceView
     v-else
     :trace="record.trace"
-    :graph="record.graph"
+    :graph="graph"
+    :graphs="graphs"
+    :names="names"
+    :graph-state="graphState"
     :node-kinds="nodeKinds"
     :events="events"
+    @retry-graph="retryGraph"
   />
 </template>
 

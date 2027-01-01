@@ -311,7 +311,7 @@ func Run(ctx context.Context, cfg *config.Config, roles []string, opts ...Option
 	}
 	tune(o.TuneLLMUpstreams, &copts)
 	chs := llmupstreams.New(copts)
-	bopts := blueprint.Options{DB: db, LLMUpstreams: chs, Grants: grs, Log: log}
+	bopts := blueprint.Options{DB: db, LLMUpstreams: chs, Grants: grs, ClearTraces: recs.ClearTraces, Log: log}
 	tune(o.TuneBlueprint, &bopts)
 	bps := blueprint.New(bopts)
 	usage.u = bps
@@ -566,8 +566,8 @@ func (l loginEligibility) Eligible(ctx context.Context, telegramID int64, atLogi
 // it, and blueprint checks nodes against llmupstreams. u is set once, before any request is served.
 type lateNodeUsage struct{ u llmupstreams.NodeUsage }
 
-func (l *lateNodeUsage) GroupLLMUpstreamUsers(ctx context.Context, groupID, id int64) ([]llmupstreams.NodeRef, error) {
-	return l.u.GroupLLMUpstreamUsers(ctx, groupID, id)
+func (l *lateNodeUsage) GroupLLMUpstreamUsers(ctx context.Context, db *gorm.DB, groupID, id int64) ([]llmupstreams.NodeRef, error) {
+	return l.u.GroupLLMUpstreamUsers(ctx, db, groupID, id)
 }
 
 func exportBackend(c config.Exports) *httpapi.RecordExportBackend {

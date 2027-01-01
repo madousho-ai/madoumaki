@@ -43,7 +43,7 @@ func (a actionNode) Name() string { return a.kind }
 
 func (actionNode) RefPrefix() string { return "a" }
 
-func (a actionNode) ParseConfig(raw json.RawMessage, _ *Source) (Config, []FieldError) {
+func (a actionNode) ParseConfig(raw json.RawMessage) (Config, []FieldError) {
 	var errs []FieldError
 	o, ok := parseObj(raw, "", &errs)
 	if !ok {
@@ -73,7 +73,7 @@ func (actionNode) AcceptsNil() bool { return false }
 
 func (actionNode) Shape(Config, string) (condexpr.Shape, bool) { return condexpr.Shape{}, false }
 
-func (actionNode) RefVar(string) string { return "" }
+func (actionNode) Bind(Config, ParseContext) []FieldError { return nil }
 
 func (actionNode) Warnings(context.Context, Checker, int64, Config) []Warning { return nil }
 

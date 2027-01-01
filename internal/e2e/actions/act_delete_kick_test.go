@@ -22,8 +22,8 @@ func TestACT1_DeleteAndKick(t *testing.T) {
 	const spammer = int64(500)
 	g := env.ServeGroup(t, testutil.GroupOptions{Members: []int64{spammer}})
 	owner := env.Login(t, g.Owner)
-	env.EnableBlueprint(t, owner, g.ID, "links", bp.Chain(bp.Message,
-		bp.Condition(`src.message.text matches "t\\.me/"`).Ref("c1"),
+	bp.CommitMain(t, env, g.ID, owner.TelegramID, bp.Chain(bp.Message,
+		bp.Condition(`evt.message.text matches "t\\.me/"`).Ref("c1"),
 		bp.Delete().Ref("del"),
 		bp.Kick().Ref("kick"),
 		bp.Record(),

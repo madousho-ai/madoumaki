@@ -2,6 +2,7 @@
   "node_kinds": [
     {
       "kind": "event_source",
+      "placement": "main",
       "ref_prefix": "src",
       "ports": [
         {
@@ -11,8 +12,20 @@
       ]
     },
     {
-      "kind": "decision",
-      "ref_prefix": "d",
+      "kind": "start",
+      "placement": "sub",
+      "ref_prefix": "start",
+      "ports": [
+        {
+          "name": "out",
+          "kind": "exec_out"
+        }
+      ]
+    },
+    {
+      "kind": "call_blueprint",
+      "placement": "main",
+      "ref_prefix": "call",
       "ports": [
         {
           "name": "in",
@@ -20,24 +33,68 @@
           "required": true
         },
         {
-          "name": "event",
-          "kind": "data_in",
-          "type": "event",
-          "required": true
-        },
-        {
           "name": "out",
           "kind": "exec_out"
         },
         {
-          "name": "result",
-          "kind": "var",
-          "type": "decision"
+          "name": "failed",
+          "kind": "exec_out"
+        }
+      ]
+    },
+    {
+      "kind": "stop",
+      "placement": "sub",
+      "ref_prefix": "s",
+      "ports": [
+        {
+          "name": "in",
+          "kind": "exec_in",
+          "required": true
+        }
+      ]
+    },
+    {
+      "kind": "switch",
+      "placement": "both",
+      "macro": true,
+      "ref_prefix": "sw",
+      "ports": [
+        {
+          "name": "in",
+          "kind": "exec_in",
+          "required": true
+        },
+        {
+          "name": "else",
+          "kind": "exec_out"
+        }
+      ]
+    },
+    {
+      "kind": "quick_condition",
+      "placement": "both",
+      "macro": true,
+      "ref_prefix": "q",
+      "ports": [
+        {
+          "name": "in",
+          "kind": "exec_in",
+          "required": true
+        },
+        {
+          "name": "yes",
+          "kind": "exec_out"
+        },
+        {
+          "name": "no",
+          "kind": "exec_out"
         }
       ]
     },
     {
       "kind": "condition",
+      "placement": "both",
       "ref_prefix": "c",
       "ports": [
         {
@@ -56,7 +113,62 @@
       ]
     },
     {
+      "kind": "decision",
+      "placement": "both",
+      "ref_prefix": "d",
+      "ports": [
+        {
+          "name": "in",
+          "kind": "exec_in",
+          "required": true
+        },
+        {
+          "name": "material",
+          "kind": "data_in",
+          "type": "event",
+          "required": true
+        },
+        {
+          "name": "out",
+          "kind": "exec_out"
+        }
+      ],
+      "prefill": {
+        "join_request": {
+          "material": "evt.join_request"
+        },
+        "member_join": {
+          "material": "evt.member_join"
+        },
+        "message": {
+          "material": "evt.message"
+        }
+      }
+    },
+    {
+      "kind": "record_sink",
+      "placement": "both",
+      "ref_prefix": "r",
+      "ports": [
+        {
+          "name": "in",
+          "kind": "exec_in",
+          "required": true
+        },
+        {
+          "name": "out",
+          "kind": "exec_out"
+        },
+        {
+          "name": "subject",
+          "kind": "data_in",
+          "type": "event"
+        }
+      ]
+    },
+    {
       "kind": "add_labels",
+      "placement": "both",
       "ref_prefix": "l",
       "ports": [
         {
@@ -71,43 +183,8 @@
       ]
     },
     {
-      "kind": "record_sink",
-      "ref_prefix": "r",
-      "ports": [
-        {
-          "name": "in",
-          "kind": "exec_in",
-          "required": true
-        },
-        {
-          "name": "out",
-          "kind": "exec_out"
-        },
-        {
-          "name": "event",
-          "kind": "data_in",
-          "type": "event",
-          "required": true
-        }
-      ]
-    },
-    {
-      "kind": "stop",
-      "ref_prefix": "s",
-      "ports": [
-        {
-          "name": "in",
-          "kind": "exec_in",
-          "required": true
-        },
-        {
-          "name": "out",
-          "kind": "exec_out"
-        }
-      ]
-    },
-    {
       "kind": "delete_message",
+      "placement": "both",
       "ref_prefix": "a",
       "ports": [
         {
@@ -125,10 +202,16 @@
           "type": "message",
           "required": true
         }
-      ]
+      ],
+      "prefill": {
+        "message": {
+          "message": "evt.message"
+        }
+      }
     },
     {
       "kind": "kick",
+      "placement": "both",
       "ref_prefix": "a",
       "ports": [
         {
@@ -146,10 +229,22 @@
           "type": "participant",
           "required": true
         }
-      ]
+      ],
+      "prefill": {
+        "join_request": {
+          "participant": "evt.applicant"
+        },
+        "member_join": {
+          "participant": "evt.member"
+        },
+        "message": {
+          "participant": "evt.sender"
+        }
+      }
     },
     {
       "kind": "ban",
+      "placement": "both",
       "ref_prefix": "a",
       "ports": [
         {
@@ -167,10 +262,22 @@
           "type": "participant",
           "required": true
         }
-      ]
+      ],
+      "prefill": {
+        "join_request": {
+          "participant": "evt.applicant"
+        },
+        "member_join": {
+          "participant": "evt.member"
+        },
+        "message": {
+          "participant": "evt.sender"
+        }
+      }
     },
     {
       "kind": "mute",
+      "placement": "both",
       "ref_prefix": "a",
       "ports": [
         {
@@ -188,10 +295,22 @@
           "type": "participant",
           "required": true
         }
-      ]
+      ],
+      "prefill": {
+        "join_request": {
+          "participant": "evt.applicant"
+        },
+        "member_join": {
+          "participant": "evt.member"
+        },
+        "message": {
+          "participant": "evt.sender"
+        }
+      }
     },
     {
       "kind": "approve_join_request",
+      "placement": "both",
       "ref_prefix": "a",
       "ports": [
         {
@@ -209,10 +328,16 @@
           "type": "join_request",
           "required": true
         }
-      ]
+      ],
+      "prefill": {
+        "join_request": {
+          "join_request": "evt.join_request"
+        }
+      }
     },
     {
       "kind": "decline_join_request",
+      "placement": "both",
       "ref_prefix": "a",
       "ports": [
         {
@@ -230,10 +355,16 @@
           "type": "join_request",
           "required": true
         }
-      ]
+      ],
+      "prefill": {
+        "join_request": {
+          "join_request": "evt.join_request"
+        }
+      }
     },
     {
       "kind": "send_message",
+      "placement": "both",
       "ref_prefix": "a",
       "ports": [
         {
@@ -259,6 +390,7 @@
     },
     {
       "kind": "dm_admins",
+      "placement": "both",
       "ref_prefix": "a",
       "ports": [
         {
@@ -279,6 +411,7 @@
     },
     {
       "kind": "kv_read",
+      "placement": "both",
       "ref_prefix": "kvdb",
       "ports": [
         {
@@ -289,16 +422,12 @@
         {
           "name": "out",
           "kind": "exec_out"
-        },
-        {
-          "name": "result",
-          "kind": "var",
-          "type": "kv"
         }
       ]
     },
     {
       "kind": "kv_write",
+      "placement": "both",
       "ref_prefix": "kvdb",
       "ports": [
         {
@@ -309,11 +438,6 @@
         {
           "name": "out",
           "kind": "exec_out"
-        },
-        {
-          "name": "result",
-          "kind": "var",
-          "type": "kv"
         }
       ]
     }
@@ -328,7 +452,8 @@
         },
         {
           "name": "sender",
-          "type": "participant"
+          "type": "participant",
+          "nullable": true
         },
         {
           "name": "reply_message",
@@ -351,13 +476,32 @@
         "sender"
       ],
       "config_fields": [
-        "edits",
-        "exclude",
-        "sender_profile",
         "references",
         "public_pages",
         "images",
         "personal_channel"
+      ],
+      "quick_items": [
+        {
+          "key": "not_admin",
+          "expr": "evt.sender != nil \u0026\u0026 !evt.sender.is_admin",
+          "default": true
+        },
+        {
+          "key": "not_bot",
+          "expr": "evt.sender == nil || !evt.sender.is_bot",
+          "default": true
+        },
+        {
+          "key": "not_auto_forward",
+          "expr": "!evt.message.is_automatic_forward",
+          "default": true
+        },
+        {
+          "key": "not_edited",
+          "expr": "!evt.message.is_edited",
+          "default": true
+        }
       ]
     },
     {
@@ -386,11 +530,21 @@
         "join"
       ],
       "config_fields": [
-        "exclude",
-        "sender_profile",
         "references",
         "public_pages",
         "personal_channel"
+      ],
+      "quick_items": [
+        {
+          "key": "not_bot",
+          "expr": "!evt.member.is_bot",
+          "default": true
+        },
+        {
+          "key": "not_added_by_admin",
+          "expr": "!evt.member_join.added_by_admin",
+          "default": true
+        }
       ]
     },
     {
@@ -417,7 +571,8 @@
         "references",
         "public_pages",
         "personal_channel"
-      ]
+      ],
+      "quick_items": []
     }
   ],
   "types": [
@@ -458,6 +613,12 @@
           "shape": {
             "kind": "string"
           }
+        },
+        {
+          "name": "added_by_admin",
+          "shape": {
+            "kind": "bool"
+          }
         }
       ]
     },
@@ -490,6 +651,12 @@
         },
         {
           "name": "is_forward",
+          "shape": {
+            "kind": "bool"
+          }
+        },
+        {
+          "name": "is_automatic_forward",
           "shape": {
             "kind": "bool"
           }
@@ -1075,6 +1242,7 @@
     "description": 200,
     "dm_recipients": 50,
     "expr": 1000,
+    "folder_name": 32,
     "instructions": 1000,
     "kv_max_wait_max": 60,
     "kv_max_wait_min": 1,
@@ -1089,7 +1257,20 @@
     "options": 255,
     "questions": 20,
     "ref": 32,
+    "switch_branches": 20,
     "template": 2000
+  },
+  "other_limits": {
+    "check_rate": 10,
+    "check_rate_window": 5,
+    "commit_keep": 604800,
+    "folders": 20,
+    "sub_blueprints_default": 10,
+    "sub_blueprints_max": 1000,
+    "sub_blueprints_min": 1,
+    "trace_ttl": 86400,
+    "traces_per_blueprint": 50,
+    "workspace_bytes": 8388608
   },
   "service_kinds": [
     "join",
@@ -1099,8 +1280,20 @@
     "video_chat",
     "auto_delete_timer"
   ],
-  "send_kinds": [
-    "send_message",
-    "dm_admins"
-  ]
+  "reserved_roots": [
+    "evt",
+    "input",
+    "run"
+  ],
+  "id_lists": {
+    "decision": {
+      "questions": "name"
+    },
+    "start": {
+      "inputs": "id"
+    },
+    "switch": {
+      "branches": "id"
+    }
+  }
 }

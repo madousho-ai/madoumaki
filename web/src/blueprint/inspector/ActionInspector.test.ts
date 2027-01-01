@@ -4,6 +4,11 @@ import type { GroupAdminItem } from '../../api/gen/types.gen'
 import { i18n } from '../../i18n'
 import ActionInspector from './ActionInspector.vue'
 import { pendingInputKey } from '../context'
+import { STATIC } from '../../mock/static'
+import RefInput from '../RefInput.vue'
+import ExprInput from '../ExprInput.vue'
+import type { Scope } from '../expr/complete'
+import { EVT_FIELDS, evtFields } from '../../testing/events.fixture'
 
 const ADMINS: GroupAdminItem[] = [
   { telegram_id: 1, display_name: 'Owner', admin_type: 'owner', username: 'boss' },
@@ -133,5 +138,73 @@ describe('ActionInspector', () => {
       await w.get('[data-testid="dm-to-selected"]').trigger('click')
       expect(last(w)).toEqual({ to: 'selected', selected: [1, 2], text: '' })
     })
+  })
+})
+
+const FULL = STATIC.blueprint_options
+
+describe('ActionInspector data inputs', () => {
+  beforeEach(() => {
+    i18n.global.locale.value = 'en'
+  })
+
+  it('lists the data inputs of the kind from the node kinds, each a reference input', () => {
+    const ports = (kind: string) =>
+      mountInspector(kind, { text: '' }, { options: FULL, event: 'message' })
+        .findAll('[data-testid^="node-input-"]')
+        .map((f) => f.attributes('data-testid'))
+    expect(ports('delete_message')).toEqual(['node-input-message'])
+    expect(ports('ban')).toEqual(['node-input-participant'])
+    expect(ports('approve_join_request')).toEqual(['node-input-join_request'])
+    expect(ports('send_message')).toEqual(['node-input-@mention', 'node-input-@reply'])
+    expect(ports('dm_admins')).toEqual(['node-input-@about'])
+  })
+
+  it('writes the path into inputs under the port name, keeps the other inputs and clears an emptied one', () => {
+    const w = mountInspector('send_message', { text: '' }, { options: FULL, event: 'message', inputs: { '@reply': { ref: 'evt.message' } } })
+    const refs = w.findAllComponents(RefInput)
+    expect(refs.map((r) => r.props('modelValue'))).toEqual(['', 'evt.message'])
+    expect(refs[0].props('event')).toBe('message')
+    refs[0].vm.$emit('update:modelValue', 'evt.sender')
+    expect(w.emitted('update-inputs')!.at(-1)).toEqual([{ '@reply': { ref: 'evt.message' }, '@mention': { ref: 'evt.sender' } }])
+    refs[1].vm.$emit('update:modelValue', '')
+    expect(w.emitted('update-inputs')!.at(-1)).toEqual([{}])
+    expect(w.emitted('update')).toBeUndefined()
+  })
+
+  it('shows the check issues of an input under it', () => {
+    const w = mountInspector('ban', {}, { options: FULL, event: 'message', issues: [{ path: 'inputs/participant', code: 'ref_type' }] })
+    expect(w.get('[data-testid="node-input-participant"] .error').text()).not.toBe('')
+  })
+
+  it('has no data inputs without node kinds', () => {
+    expect(mountInspector('ban', {}).find('[data-testid="node-inputs"]').exists()).toBe(false)
+  })
+})
+
+describe('ActionInspector text scope', () => {
+  const CHECKED: Scope = { d1: { kind: 'struct' } }
+  const textScope = (kind: string, extra: Record<string, unknown>) =>
+    mountInspector(kind, { text: 'hi', to: 'admins', selected: [], mention_admins: false, mentions: [], delete_after: 0 }, { scope: CHECKED, ...extra })
+      .findAllComponents(ExprInput)
+      .find((c) => c.attributes('data-testid') === 'action-text')!
+      .props('scope') as Scope
+
+  beforeEach(() => {
+    i18n.global.locale.value = 'en'
+  })
+
+  it.each([
+    ['send_message', 'message'],
+    ['send_message', 'member_join'],
+    ['dm_admins', 'join_request'],
+  ] as const)('gives the %s text evt with the properties of a %s line', (kind, event) => {
+    const scope = textScope(kind, { options: FULL, event })
+    expect(evtFields(scope)).toEqual(EVT_FIELDS[event])
+    expect(scope.d1).toEqual({ kind: 'struct' })
+  })
+
+  it('gives the text no evt on a node that is on no execution line', () => {
+    expect(textScope('send_message', { options: FULL })).toEqual(CHECKED)
   })
 })

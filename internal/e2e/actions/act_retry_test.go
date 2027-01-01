@@ -50,7 +50,7 @@ func TestACT20_Telegram429Retry(t *testing.T) {
 		t.Parallel()
 		s := &sleeps{}
 		env, g, owner := start(t, s)
-		env.EnableBlueprint(t, owner, g.ID, "del", bp.Chain(bp.Message, bp.Delete()))
+		bp.CommitMain(t, env, g.ID, owner.TelegramID, bp.Chain(bp.Message, bp.Delete()))
 		env.TG.FailNext("deleteMessage", g.ChatID, 1, 429, 1)
 		env.TG.PushGroupText(g.ChatID, 500, "x")
 		env.Settle(t)
@@ -70,7 +70,7 @@ func TestACT20_Telegram429Retry(t *testing.T) {
 		t.Parallel()
 		s := &sleeps{}
 		env, g, owner := start(t, s)
-		env.EnableBlueprint(t, owner, g.ID, "del", bp.Chain(bp.Message, bp.Delete()))
+		bp.CommitMain(t, env, g.ID, owner.TelegramID, bp.Chain(bp.Message, bp.Delete()))
 		env.TG.FailNext("deleteMessage", g.ChatID, 3, 429, 1)
 		env.TG.PushGroupText(g.ChatID, 500, "x")
 		env.Settle(t)
@@ -90,7 +90,7 @@ func TestACT20_Telegram429Retry(t *testing.T) {
 		t.Parallel()
 		s := &sleeps{}
 		env, g, owner := start(t, s)
-		env.EnableBlueprint(t, owner, g.ID, "del", bp.Chain(bp.Message, bp.Delete()))
+		bp.CommitMain(t, env, g.ID, owner.TelegramID, bp.Chain(bp.Message, bp.Delete()))
 		env.TG.FailNext("deleteMessage", g.ChatID, 1, 500, 0)
 		env.TG.PushGroupText(g.ChatID, 500, "x")
 		env.Settle(t)
@@ -111,7 +111,7 @@ func TestACT20_Telegram429Retry(t *testing.T) {
 		s := &sleeps{}
 		const a, b = int64(20), int64(21)
 		env, g, owner := start(t, s, a, b)
-		env.EnableBlueprint(t, owner, g.ID, "dm", bp.Chain(bp.Message, bp.DMAdmins("selected", "可疑", a, b)))
+		bp.CommitMain(t, env, g.ID, owner.TelegramID, bp.Chain(bp.Message, bp.DMAdmins("selected", "可疑", a, b)))
 		env.TG.FailNext("sendMessage", b, 1, 429, 1)
 		env.TG.PushGroupText(g.ChatID, 500, "x")
 		env.TG.WaitFor("sendMessage", 3, waitCall)
@@ -137,7 +137,7 @@ func TestACT20_Telegram429Retry(t *testing.T) {
 		s := &sleeps{}
 		env, g, owner := start(t, s)
 		setSendPerMinute(t, env, 1)
-		env.EnableBlueprint(t, owner, g.ID, "notice", bp.Chain(bp.Message, bp.SendMessage("注意", 0)))
+		bp.CommitMain(t, env, g.ID, owner.TelegramID, bp.Chain(bp.Message, bp.SendMessage("注意", 0)))
 		env.TG.FailNext("sendMessage", g.ChatID, 1, 429, 1)
 		env.TG.PushGroupText(g.ChatID, 500, "x")
 		env.Settle(t)

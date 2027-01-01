@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { AddAllowlistEntryData, AddAllowlistEntryErrors, AddAllowlistEntryResponses, ApproveAdmissionRequestData, ApproveAdmissionRequestErrors, ApproveAdmissionRequestResponses, CancelRecordExportData, CancelRecordExportErrors, CancelRecordExportResponses, CheckBlueprintGraphData, CheckBlueprintGraphErrors, CheckBlueprintGraphResponses, ClearBlueprintTracesData, ClearBlueprintTracesErrors, ClearBlueprintTracesResponses, ClearGroupKvData, ClearGroupKvErrors, ClearGroupKvResponses, ClearGroupServiceBotData, ClearGroupServiceBotErrors, ClearGroupServiceBotResponses, ClearProfileCacheData, ClearProfileCacheErrors, ClearProfileCacheResponses, CreateBlueprintData, CreateBlueprintErrors, CreateBlueprintFolderData, CreateBlueprintFolderErrors, CreateBlueprintFolderResponses, CreateBlueprintResponses, CreateGroupLlmUpstreamData, CreateGroupLlmUpstreamErrors, CreateGroupLlmUpstreamResponses, CreateLlmUpstreamData, CreateLlmUpstreamErrors, CreateLlmUpstreamPresetData, CreateLlmUpstreamPresetErrors, CreateLlmUpstreamPresetResponses, CreateLlmUpstreamResponses, CreateLlmUpstreamTemplateData, CreateLlmUpstreamTemplateErrors, CreateLlmUpstreamTemplateResponses, CreateLoginRequestData, CreateLoginRequestErrors, CreateLoginRequestResponses, CreateRecordExportData, CreateRecordExportErrors, CreateRecordExportResponses, DeleteAllSessionsData, DeleteAllSessionsErrors, DeleteAllSessionsResponses, DeleteBlueprintData, DeleteBlueprintErrors, DeleteBlueprintFolderData, DeleteBlueprintFolderErrors, DeleteBlueprintFolderResponses, DeleteBlueprintResponses, DeleteExecutionRecordsData, DeleteExecutionRecordsErrors, DeleteExecutionRecordsResponses, DeleteGroupLlmUpstreamData, DeleteGroupLlmUpstreamErrors, DeleteGroupLlmUpstreamResponses, DeleteGroupRetentionCapData, DeleteGroupRetentionCapErrors, DeleteGroupRetentionCapResponses, DeleteLlmUpstreamData, DeleteLlmUpstreamErrors, DeleteLlmUpstreamGroupQuotaData, DeleteLlmUpstreamGroupQuotaErrors, DeleteLlmUpstreamGroupQuotaResponses, DeleteLlmUpstreamKeyData, DeleteLlmUpstreamKeyErrors, DeleteLlmUpstreamKeyResponses, DeleteLlmUpstreamPresetData, DeleteLlmUpstreamPresetErrors, DeleteLlmUpstreamPresetResponses, DeleteLlmUpstreamResponses, DeleteLlmUpstreamTemplateData, DeleteLlmUpstreamTemplateErrors, DeleteLlmUpstreamTemplateResponses, DeleteMyBotData, DeleteMyBotErrors, DeleteMyBotResponses, DeleteRecordExportData, DeleteRecordExportErrors, DeleteRecordExportResponses, DeleteSessionData, DeleteSessionErrors, DeleteSessionResponses, DownloadRecordExportData, DownloadRecordExportErrors, DownloadRecordExportResponses, EditGroupKvData, EditGroupKvErrors, EditGroupKvResponses, EnableSendNodesData, EnableSendNodesErrors, EnableSendNodesResponses, ExportBlueprintData, ExportBlueprintErrors, ExportBlueprintFolderData, ExportBlueprintFolderErrors, ExportBlueprintFolderResponses, ExportBlueprintResponses, FindExecutionRecordByTraceData, FindExecutionRecordByTraceErrors, FindExecutionRecordByTraceResponses, GetAccessModeData, GetAccessModeErrors, GetAccessModeResponses, GetBlueprintData, GetBlueprintErrors, GetBlueprintOptionsData, GetBlueprintOptionsErrors, GetBlueprintOptionsResponses, GetBlueprintResponses, GetBlueprintSettingsData, GetBlueprintSettingsErrors, GetBlueprintSettingsResponses, GetBlueprintTraceData, GetBlueprintTraceErrors, GetBlueprintTraceResponses, GetBlueprintVersionData, GetBlueprintVersionErrors, GetBlueprintVersionResponses, GetBotLeaderData, GetBotLeaderErrors, GetBotLeaderResponses, GetBotRegistrantData, GetBotRegistrantErrors, GetBotRegistrantResponses, GetBotSettingsData, GetBotSettingsErrors, GetBotSettingsResponses, GetBotStatusData, GetBotStatusErrors, GetBotStatusResponses, GetExecutionRecordData, GetExecutionRecordErrors, GetExecutionRecordResponses, GetGrantDefaultsData, GetGrantDefaultsErrors, GetGrantDefaultsResponses, GetGroupData, GetGroupErrors, GetGroupGrantsData, GetGroupGrantsErrors, GetGroupGrantsResponses, GetGroupImageData, GetGroupImageErrors, GetGroupImageResponses, GetGroupKvData, GetGroupKvEntryData, GetGroupKvEntryErrors, GetGroupKvEntryResponses, GetGroupKvErrors, GetGroupKvLimitsData, GetGroupKvLimitsErrors, GetGroupKvLimitsResponses, GetGroupKvResponses, GetGroupKvSettingsData, GetGroupKvSettingsErrors, GetGroupKvSettingsResponses, GetGroupLookupBudgetData, GetGroupLookupBudgetErrors, GetGroupLookupBudgetResponses, GetGroupResponses, GetGroupRetentionData, GetGroupRetentionErrors, GetGroupRetentionResponses, GetGroupServiceBotData, GetGroupServiceBotErrors, GetGroupServiceBotResponses, GetGroupUsageData, GetGroupUsageErrors, GetGroupUsageResponses, GetInstanceBotGrantData, GetInstanceBotGrantErrors, GetInstanceBotGrantResponses, GetLlmUpstreamData, GetLlmUpstreamErrors, GetLlmUpstreamResponses, GetLlmUpstreamSettingsData, GetLlmUpstreamSettingsErrors, GetLlmUpstreamSettingsResponses, GetLookupBudgetDefaultsData, GetLookupBudgetDefaultsErrors, GetLookupBudgetDefaultsResponses, GetMeData, GetMeErrors, GetMeResponses, GetMyBotData, GetMyBotErrors, GetMyBotImpactData, GetMyBotImpactErrors, GetMyBotImpactResponses, GetMyBotResponses, GetProfileCacheData, GetProfileCacheErrors, GetProfileCacheResponses, GetRecordExportSettingsData, GetRecordExportSettingsErrors, GetRecordExportSettingsResponses, GetRetentionSettingsData, GetRetentionSettingsErrors, GetRetentionSettingsResponses, GetRootUsageData, GetRootUsageErrors, GetRootUsageResponses, ListActionFailuresData, ListActionFailuresErrors, ListActionFailuresResponses, ListActionLogsData, ListActionLogsErrors, ListActionLogsResponses, ListAdmissionRequestsData, ListAdmissionRequestsErrors, ListAdmissionRequestsResponses, ListAllGroupsData, ListAllGroupsErrors, ListAllGroupsResponses, ListAllowlistData, ListAllowlistErrors, ListAllowlistResponses, ListBlueprintsData, ListBlueprintsErrors, ListBlueprintsResponses, ListBlueprintTracesData, ListBlueprintTracesErrors, ListBlueprintTracesResponses, ListBlueprintVersionsData, ListBlueprintVersionsErrors, ListBlueprintVersionsResponses, ListExecutionRecordsData, ListExecutionRecordsErrors, ListExecutionRecordsResponses, ListFailedTracesData, ListFailedTracesErrors, ListFailedTracesResponses, ListGroupKvBusyFailuresData, ListGroupKvBusyFailuresErrors, ListGroupKvBusyFailuresResponses, ListGroupKvEntriesData, ListGroupKvEntriesErrors, ListGroupKvEntriesResponses, ListGroupKvMembersData, ListGroupKvMembersErrors, ListGroupKvMembersResponses, ListGroupLlmUpstreamQuotasData, ListGroupLlmUpstreamQuotasErrors, ListGroupLlmUpstreamQuotasResponses, ListGroupLlmUpstreamsData, ListGroupLlmUpstreamsErrors, ListGroupLlmUpstreamsResponses, ListLlmUpstreamGroupQuotasData, ListLlmUpstreamGroupQuotasErrors, ListLlmUpstreamGroupQuotasResponses, ListLlmUpstreamsData, ListLlmUpstreamsErrors, ListLlmUpstreamsResponses, ListLlmUpstreamTemplatesData, ListLlmUpstreamTemplatesErrors, ListLlmUpstreamTemplatesResponses, ListMyBotsData, ListMyBotsErrors, ListMyBotsResponses, ListMyGroupsData, ListMyGroupsErrors, ListMyGroupsResponses, ListQuotaFailuresData, ListQuotaFailuresErrors, ListQuotaFailuresResponses, ListRecordExportsData, ListRecordExportsErrors, ListRecordExportsResponses, ListSessionsData, ListSessionsErrors, ListSessionsResponses, ListUserBotsData, ListUserBotsErrors, ListUserBotsResponses, LogoutData, LogoutErrors, LogoutResponses, PollLoginRequestData, PollLoginRequestErrors, PollLoginRequestResponses, PreviewAccessModeData, PreviewAccessModeErrors, PreviewAccessModeResponses, PreviewAllBlueprintGcData, PreviewAllBlueprintGcErrors, PreviewAllBlueprintGcResponses, PreviewBlueprintGcData, PreviewBlueprintGcErrors, PreviewBlueprintGcResponses, PreviewRecordExportData, PreviewRecordExportErrors, PreviewRecordExportResponses, RefreshGroupInfoData, RefreshGroupInfoErrors, RefreshGroupInfoResponses, RejectAdmissionRequestData, RejectAdmissionRequestErrors, RejectAdmissionRequestResponses, RemoveAllowlistEntryData, RemoveAllowlistEntryErrors, RemoveAllowlistEntryResponses, RestoreAdmissionRequestData, RestoreAdmissionRequestErrors, RestoreAdmissionRequestResponses, RetryMyBotData, RetryMyBotErrors, RetryMyBotResponses, RunAllBlueprintGcData, RunAllBlueprintGcErrors, RunAllBlueprintGcResponses, RunBlueprintDryRunData, RunBlueprintDryRunErrors, RunBlueprintDryRunResponses, RunBlueprintGcData, RunBlueprintGcErrors, RunBlueprintGcResponses, SaveBlueprintVersionData, SaveBlueprintVersionErrors, SaveBlueprintVersionResponses, SetAccessModeData, SetAccessModeErrors, SetAccessModeResponses, SetBlueprintLayoutData, SetBlueprintLayoutErrors, SetBlueprintLayoutResponses, SetBlueprintSettingsData, SetBlueprintSettingsErrors, SetBlueprintSettingsResponses, SetBotRegistrantData, SetBotRegistrantErrors, SetBotRegistrantResponses, SetBotSettingsData, SetBotSettingsErrors, SetBotSettingsResponses, SetGrantDefaultsData, SetGrantDefaultsErrors, SetGrantDefaultsResponses, SetGroupGrantsData, SetGroupGrantsErrors, SetGroupGrantsResponses, SetGroupKvLimitsData, SetGroupKvLimitsErrors, SetGroupKvLimitsResponses, SetGroupKvSettingsData, SetGroupKvSettingsErrors, SetGroupKvSettingsResponses, SetGroupLimitsData, SetGroupLimitsErrors, SetGroupLimitsResponses, SetGroupLookupBudgetData, SetGroupLookupBudgetErrors, SetGroupLookupBudgetResponses, SetGroupRetentionCapData, SetGroupRetentionCapErrors, SetGroupRetentionCapResponses, SetGroupRetentionData, SetGroupRetentionErrors, SetGroupRetentionResponses, SetGroupServiceBotData, SetGroupServiceBotErrors, SetGroupServiceBotResponses, SetGroupSettingsData, SetGroupSettingsErrors, SetGroupSettingsResponses, SetInstanceBotGrantData, SetInstanceBotGrantErrors, SetInstanceBotGrantResponses, SetLlmUpstreamDelegationData, SetLlmUpstreamDelegationErrors, SetLlmUpstreamDelegationResponses, SetLlmUpstreamGroupQuotaData, SetLlmUpstreamGroupQuotaErrors, SetLlmUpstreamGroupQuotaResponses, SetLlmUpstreamSettingsData, SetLlmUpstreamSettingsErrors, SetLlmUpstreamSettingsResponses, SetLookupBudgetDefaultsData, SetLookupBudgetDefaultsErrors, SetLookupBudgetDefaultsResponses, SetMyBotGrantData, SetMyBotGrantErrors, SetMyBotGrantResponses, SetProfileCacheData, SetProfileCacheErrors, SetProfileCacheResponses, SetRecordExportDelegationData, SetRecordExportDelegationErrors, SetRecordExportDelegationResponses, SetRecordExportSettingsData, SetRecordExportSettingsErrors, SetRecordExportSettingsResponses, SetRetentionSettingsData, SetRetentionSettingsErrors, SetRetentionSettingsResponses, SetSendNodesDelegationData, SetSendNodesDelegationErrors, SetSendNodesDelegationResponses, SetServiceBotDelegationData, SetServiceBotDelegationErrors, SetServiceBotDelegationResponses, SetUserBotDisabledData, SetUserBotDisabledErrors, SetUserBotDisabledResponses, TestGroupLlmUpstreamData, TestGroupLlmUpstreamErrors, TestGroupLlmUpstreamResponses, TestLlmUpstreamData, TestLlmUpstreamErrors, TestLlmUpstreamResponses, TestLlmUpstreamTemplateData, TestLlmUpstreamTemplateErrors, TestLlmUpstreamTemplateResponses, UnbindMyBotData, UnbindMyBotErrors, UnbindMyBotResponses, UpdateBlueprintData, UpdateBlueprintErrors, UpdateBlueprintFolderData, UpdateBlueprintFolderErrors, UpdateBlueprintFolderResponses, UpdateBlueprintResponses, UpdateGroupLlmUpstreamData, UpdateGroupLlmUpstreamErrors, UpdateGroupLlmUpstreamResponses, UpdateLlmUpstreamData, UpdateLlmUpstreamErrors, UpdateLlmUpstreamPresetData, UpdateLlmUpstreamPresetErrors, UpdateLlmUpstreamPresetResponses, UpdateLlmUpstreamResponses, UpdateLlmUpstreamTemplateData, UpdateLlmUpstreamTemplateErrors, UpdateLlmUpstreamTemplateResponses } from './types.gen';
+import type { AddAllowlistEntryData, AddAllowlistEntryErrors, AddAllowlistEntryResponses, ApproveAdmissionRequestData, ApproveAdmissionRequestErrors, ApproveAdmissionRequestResponses, CancelRecordExportData, CancelRecordExportErrors, CancelRecordExportResponses, CheckBlueprintSetData, CheckBlueprintSetErrors, CheckBlueprintSetResponses, ClearBlueprintTracesData, ClearBlueprintTracesErrors, ClearBlueprintTracesResponses, ClearGroupKvData, ClearGroupKvErrors, ClearGroupKvResponses, ClearGroupServiceBotData, ClearGroupServiceBotErrors, ClearGroupServiceBotResponses, ClearProfileCacheData, ClearProfileCacheErrors, ClearProfileCacheResponses, CommitBlueprintsData, CommitBlueprintsErrors, CommitBlueprintsResponses, CreateGroupLlmUpstreamData, CreateGroupLlmUpstreamErrors, CreateGroupLlmUpstreamResponses, CreateLlmUpstreamData, CreateLlmUpstreamErrors, CreateLlmUpstreamPresetData, CreateLlmUpstreamPresetErrors, CreateLlmUpstreamPresetResponses, CreateLlmUpstreamResponses, CreateLlmUpstreamTemplateData, CreateLlmUpstreamTemplateErrors, CreateLlmUpstreamTemplateResponses, CreateLoginRequestData, CreateLoginRequestErrors, CreateLoginRequestResponses, CreateRecordExportData, CreateRecordExportErrors, CreateRecordExportResponses, DeleteAllSessionsData, DeleteAllSessionsErrors, DeleteAllSessionsResponses, DeleteExecutionRecordsData, DeleteExecutionRecordsErrors, DeleteExecutionRecordsResponses, DeleteGroupLlmUpstreamData, DeleteGroupLlmUpstreamErrors, DeleteGroupLlmUpstreamResponses, DeleteGroupRetentionCapData, DeleteGroupRetentionCapErrors, DeleteGroupRetentionCapResponses, DeleteLlmUpstreamData, DeleteLlmUpstreamErrors, DeleteLlmUpstreamGroupQuotaData, DeleteLlmUpstreamGroupQuotaErrors, DeleteLlmUpstreamGroupQuotaResponses, DeleteLlmUpstreamKeyData, DeleteLlmUpstreamKeyErrors, DeleteLlmUpstreamKeyResponses, DeleteLlmUpstreamPresetData, DeleteLlmUpstreamPresetErrors, DeleteLlmUpstreamPresetResponses, DeleteLlmUpstreamResponses, DeleteLlmUpstreamTemplateData, DeleteLlmUpstreamTemplateErrors, DeleteLlmUpstreamTemplateResponses, DeleteMyBotData, DeleteMyBotErrors, DeleteMyBotResponses, DeleteRecordExportData, DeleteRecordExportErrors, DeleteRecordExportResponses, DeleteSessionData, DeleteSessionErrors, DeleteSessionResponses, DiffBlueprintCommitData, DiffBlueprintCommitErrors, DiffBlueprintCommitResponses, DownloadRecordExportData, DownloadRecordExportErrors, DownloadRecordExportResponses, EditGroupKvData, EditGroupKvErrors, EditGroupKvResponses, ExportBlueprintsData, ExportBlueprintsErrors, ExportBlueprintsResponses, FindExecutionRecordByTraceData, FindExecutionRecordByTraceErrors, FindExecutionRecordByTraceResponses, GetAccessModeData, GetAccessModeErrors, GetAccessModeResponses, GetBlueprintCommitData, GetBlueprintCommitErrors, GetBlueprintCommitResponses, GetBlueprintOptionsData, GetBlueprintOptionsErrors, GetBlueprintOptionsResponses, GetBlueprintSettingsData, GetBlueprintSettingsErrors, GetBlueprintSettingsResponses, GetBlueprintTraceData, GetBlueprintTraceErrors, GetBlueprintTraceResponses, GetBotLeaderData, GetBotLeaderErrors, GetBotLeaderResponses, GetBotRegistrantData, GetBotRegistrantErrors, GetBotRegistrantResponses, GetBotSettingsData, GetBotSettingsErrors, GetBotSettingsResponses, GetBotStatusData, GetBotStatusErrors, GetBotStatusResponses, GetExecutionRecordData, GetExecutionRecordErrors, GetExecutionRecordResponses, GetGrantDefaultsData, GetGrantDefaultsErrors, GetGrantDefaultsResponses, GetGroupData, GetGroupErrors, GetGroupGrantsData, GetGroupGrantsErrors, GetGroupGrantsResponses, GetGroupImageData, GetGroupImageErrors, GetGroupImageResponses, GetGroupKvData, GetGroupKvEntryData, GetGroupKvEntryErrors, GetGroupKvEntryResponses, GetGroupKvErrors, GetGroupKvLimitsData, GetGroupKvLimitsErrors, GetGroupKvLimitsResponses, GetGroupKvResponses, GetGroupKvSettingsData, GetGroupKvSettingsErrors, GetGroupKvSettingsResponses, GetGroupLookupBudgetData, GetGroupLookupBudgetErrors, GetGroupLookupBudgetResponses, GetGroupResponses, GetGroupRetentionData, GetGroupRetentionErrors, GetGroupRetentionResponses, GetGroupServiceBotData, GetGroupServiceBotErrors, GetGroupServiceBotResponses, GetGroupUsageData, GetGroupUsageErrors, GetGroupUsageResponses, GetInstanceBotGrantData, GetInstanceBotGrantErrors, GetInstanceBotGrantResponses, GetLlmUpstreamData, GetLlmUpstreamErrors, GetLlmUpstreamResponses, GetLlmUpstreamSettingsData, GetLlmUpstreamSettingsErrors, GetLlmUpstreamSettingsResponses, GetLookupBudgetDefaultsData, GetLookupBudgetDefaultsErrors, GetLookupBudgetDefaultsResponses, GetMeData, GetMeErrors, GetMeResponses, GetMyBotData, GetMyBotErrors, GetMyBotImpactData, GetMyBotImpactErrors, GetMyBotImpactResponses, GetMyBotResponses, GetProfileCacheData, GetProfileCacheErrors, GetProfileCacheResponses, GetRecordExportSettingsData, GetRecordExportSettingsErrors, GetRecordExportSettingsResponses, GetRetentionSettingsData, GetRetentionSettingsErrors, GetRetentionSettingsResponses, GetRootUsageData, GetRootUsageErrors, GetRootUsageResponses, ListActionFailuresData, ListActionFailuresErrors, ListActionFailuresResponses, ListActionLogsData, ListActionLogsErrors, ListActionLogsResponses, ListAdmissionRequestsData, ListAdmissionRequestsErrors, ListAdmissionRequestsResponses, ListAllGroupsData, ListAllGroupsErrors, ListAllGroupsResponses, ListAllowlistData, ListAllowlistErrors, ListAllowlistResponses, ListBlueprintCommitsData, ListBlueprintCommitsErrors, ListBlueprintCommitsResponses, ListBlueprintsData, ListBlueprintsErrors, ListBlueprintsResponses, ListBlueprintTracesData, ListBlueprintTracesErrors, ListBlueprintTracesResponses, ListExecutionRecordsData, ListExecutionRecordsErrors, ListExecutionRecordsResponses, ListFailedTracesData, ListFailedTracesErrors, ListFailedTracesResponses, ListGroupKvBusyFailuresData, ListGroupKvBusyFailuresErrors, ListGroupKvBusyFailuresResponses, ListGroupKvEntriesData, ListGroupKvEntriesErrors, ListGroupKvEntriesResponses, ListGroupKvMembersData, ListGroupKvMembersErrors, ListGroupKvMembersResponses, ListGroupLlmUpstreamQuotasData, ListGroupLlmUpstreamQuotasErrors, ListGroupLlmUpstreamQuotasResponses, ListGroupLlmUpstreamsData, ListGroupLlmUpstreamsErrors, ListGroupLlmUpstreamsResponses, ListLlmUpstreamGroupQuotasData, ListLlmUpstreamGroupQuotasErrors, ListLlmUpstreamGroupQuotasResponses, ListLlmUpstreamsData, ListLlmUpstreamsErrors, ListLlmUpstreamsResponses, ListLlmUpstreamTemplatesData, ListLlmUpstreamTemplatesErrors, ListLlmUpstreamTemplatesResponses, ListMyBotsData, ListMyBotsErrors, ListMyBotsResponses, ListMyGroupsData, ListMyGroupsErrors, ListMyGroupsResponses, ListQuotaFailuresData, ListQuotaFailuresErrors, ListQuotaFailuresResponses, ListRecordExportsData, ListRecordExportsErrors, ListRecordExportsResponses, ListSessionsData, ListSessionsErrors, ListSessionsResponses, ListUserBotsData, ListUserBotsErrors, ListUserBotsResponses, LogoutData, LogoutErrors, LogoutResponses, PollLoginRequestData, PollLoginRequestErrors, PollLoginRequestResponses, PreviewAccessModeData, PreviewAccessModeErrors, PreviewAccessModeResponses, PreviewAllBlueprintGcData, PreviewAllBlueprintGcErrors, PreviewAllBlueprintGcResponses, PreviewBlueprintGcData, PreviewBlueprintGcErrors, PreviewBlueprintGcResponses, PreviewBlueprintImportData, PreviewBlueprintImportErrors, PreviewBlueprintImportResponses, PreviewRecordExportData, PreviewRecordExportErrors, PreviewRecordExportResponses, RefreshGroupInfoData, RefreshGroupInfoErrors, RefreshGroupInfoResponses, RejectAdmissionRequestData, RejectAdmissionRequestErrors, RejectAdmissionRequestResponses, RemoveAllowlistEntryData, RemoveAllowlistEntryErrors, RemoveAllowlistEntryResponses, ReportBlueprintPresenceData, ReportBlueprintPresenceErrors, ReportBlueprintPresenceResponses, RestoreAdmissionRequestData, RestoreAdmissionRequestErrors, RestoreAdmissionRequestResponses, RestoreBlueprintCommitData, RestoreBlueprintCommitErrors, RestoreBlueprintCommitResponses, RetryMyBotData, RetryMyBotErrors, RetryMyBotResponses, RunAllBlueprintGcData, RunAllBlueprintGcErrors, RunAllBlueprintGcResponses, RunBlueprintDryRunData, RunBlueprintDryRunErrors, RunBlueprintDryRunResponses, RunBlueprintGcData, RunBlueprintGcErrors, RunBlueprintGcResponses, SetAccessModeData, SetAccessModeErrors, SetAccessModeResponses, SetBlueprintBypassData, SetBlueprintBypassErrors, SetBlueprintBypassResponses, SetBlueprintSettingsData, SetBlueprintSettingsErrors, SetBlueprintSettingsResponses, SetBotRegistrantData, SetBotRegistrantErrors, SetBotRegistrantResponses, SetBotSettingsData, SetBotSettingsErrors, SetBotSettingsResponses, SetGrantDefaultsData, SetGrantDefaultsErrors, SetGrantDefaultsResponses, SetGroupGrantsData, SetGroupGrantsErrors, SetGroupGrantsResponses, SetGroupKvLimitsData, SetGroupKvLimitsErrors, SetGroupKvLimitsResponses, SetGroupKvSettingsData, SetGroupKvSettingsErrors, SetGroupKvSettingsResponses, SetGroupLimitsData, SetGroupLimitsErrors, SetGroupLimitsResponses, SetGroupLookupBudgetData, SetGroupLookupBudgetErrors, SetGroupLookupBudgetResponses, SetGroupRetentionCapData, SetGroupRetentionCapErrors, SetGroupRetentionCapResponses, SetGroupRetentionData, SetGroupRetentionErrors, SetGroupRetentionResponses, SetGroupServiceBotData, SetGroupServiceBotErrors, SetGroupServiceBotResponses, SetGroupSettingsData, SetGroupSettingsErrors, SetGroupSettingsResponses, SetInstanceBotGrantData, SetInstanceBotGrantErrors, SetInstanceBotGrantResponses, SetLlmUpstreamDelegationData, SetLlmUpstreamDelegationErrors, SetLlmUpstreamDelegationResponses, SetLlmUpstreamGroupQuotaData, SetLlmUpstreamGroupQuotaErrors, SetLlmUpstreamGroupQuotaResponses, SetLlmUpstreamSettingsData, SetLlmUpstreamSettingsErrors, SetLlmUpstreamSettingsResponses, SetLookupBudgetDefaultsData, SetLookupBudgetDefaultsErrors, SetLookupBudgetDefaultsResponses, SetMainBlueprintDisabledData, SetMainBlueprintDisabledErrors, SetMainBlueprintDisabledResponses, SetMyBotGrantData, SetMyBotGrantErrors, SetMyBotGrantResponses, SetProfileCacheData, SetProfileCacheErrors, SetProfileCacheResponses, SetRecordExportDelegationData, SetRecordExportDelegationErrors, SetRecordExportDelegationResponses, SetRecordExportSettingsData, SetRecordExportSettingsErrors, SetRecordExportSettingsResponses, SetRetentionSettingsData, SetRetentionSettingsErrors, SetRetentionSettingsResponses, SetServiceBotDelegationData, SetServiceBotDelegationErrors, SetServiceBotDelegationResponses, SetUserBotDisabledData, SetUserBotDisabledErrors, SetUserBotDisabledResponses, TestGroupLlmUpstreamData, TestGroupLlmUpstreamErrors, TestGroupLlmUpstreamResponses, TestLlmUpstreamData, TestLlmUpstreamErrors, TestLlmUpstreamResponses, TestLlmUpstreamTemplateData, TestLlmUpstreamTemplateErrors, TestLlmUpstreamTemplateResponses, UnbindMyBotData, UnbindMyBotErrors, UnbindMyBotResponses, UpdateBlueprintData, UpdateBlueprintErrors, UpdateBlueprintResponses, UpdateGroupLlmUpstreamData, UpdateGroupLlmUpstreamErrors, UpdateGroupLlmUpstreamResponses, UpdateLlmUpstreamData, UpdateLlmUpstreamErrors, UpdateLlmUpstreamPresetData, UpdateLlmUpstreamPresetErrors, UpdateLlmUpstreamPresetResponses, UpdateLlmUpstreamResponses, UpdateLlmUpstreamTemplateData, UpdateLlmUpstreamTemplateErrors, UpdateLlmUpstreamTemplateResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -94,9 +94,9 @@ export const listActionLogs = <ThrowOnError extends boolean = false>(options: Op
 });
 
 /**
- * Check a blueprint graph without saving it
+ * Check a workspace without committing it
  */
-export const checkBlueprintGraph = <ThrowOnError extends boolean = false>(options: Options<CheckBlueprintGraphData, ThrowOnError>): RequestResult<CheckBlueprintGraphResponses, CheckBlueprintGraphErrors, ThrowOnError> => (options.client ?? client).post<CheckBlueprintGraphResponses, CheckBlueprintGraphErrors, ThrowOnError>({
+export const checkBlueprintSet = <ThrowOnError extends boolean = false>(options: Options<CheckBlueprintSetData, ThrowOnError>): RequestResult<CheckBlueprintSetResponses, CheckBlueprintSetErrors, ThrowOnError> => (options.client ?? client).post<CheckBlueprintSetResponses, CheckBlueprintSetErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'mdm_session',
@@ -111,15 +111,28 @@ export const checkBlueprintGraph = <ThrowOnError extends boolean = false>(option
 });
 
 /**
- * Create a blueprint folder
+ * List the commits along the head's first-parent chain, newest first
  */
-export const createBlueprintFolder = <ThrowOnError extends boolean = false>(options: Options<CreateBlueprintFolderData, ThrowOnError>): RequestResult<CreateBlueprintFolderResponses, CreateBlueprintFolderErrors, ThrowOnError> => (options.client ?? client).post<CreateBlueprintFolderResponses, CreateBlueprintFolderErrors, ThrowOnError>({
+export const listBlueprintCommits = <ThrowOnError extends boolean = false>(options: Options<ListBlueprintCommitsData, ThrowOnError>): RequestResult<ListBlueprintCommitsResponses, ListBlueprintCommitsErrors, ThrowOnError> => (options.client ?? client).get<ListBlueprintCommitsResponses, ListBlueprintCommitsErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'mdm_session',
             type: 'apiKey'
         }],
-    url: '/api/groups/{group_id}/blueprint-folders',
+    url: '/api/groups/{group_id}/blueprint-commits',
+    ...options
+});
+
+/**
+ * Commit a workspace
+ */
+export const commitBlueprints = <ThrowOnError extends boolean = false>(options: Options<CommitBlueprintsData, ThrowOnError>): RequestResult<CommitBlueprintsResponses, CommitBlueprintsErrors, ThrowOnError> => (options.client ?? client).post<CommitBlueprintsResponses, CommitBlueprintsErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'mdm_session',
+            type: 'apiKey'
+        }],
+    url: '/api/groups/{group_id}/blueprint-commits',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -128,28 +141,41 @@ export const createBlueprintFolder = <ThrowOnError extends boolean = false>(opti
 });
 
 /**
- * Delete a blueprint folder and the blueprints in it
+ * Get the whole blueprint set of a commit
  */
-export const deleteBlueprintFolder = <ThrowOnError extends boolean = false>(options: Options<DeleteBlueprintFolderData, ThrowOnError>): RequestResult<DeleteBlueprintFolderResponses, DeleteBlueprintFolderErrors, ThrowOnError> => (options.client ?? client).delete<DeleteBlueprintFolderResponses, DeleteBlueprintFolderErrors, ThrowOnError>({
+export const getBlueprintCommit = <ThrowOnError extends boolean = false>(options: Options<GetBlueprintCommitData, ThrowOnError>): RequestResult<GetBlueprintCommitResponses, GetBlueprintCommitErrors, ThrowOnError> => (options.client ?? client).get<GetBlueprintCommitResponses, GetBlueprintCommitErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'mdm_session',
             type: 'apiKey'
         }],
-    url: '/api/groups/{group_id}/blueprint-folders/{folder_id}',
+    url: '/api/groups/{group_id}/blueprint-commits/{commit_id}',
     ...options
 });
 
 /**
- * Rename, enable or disable a blueprint folder
+ * Compare a commit with its first parent
  */
-export const updateBlueprintFolder = <ThrowOnError extends boolean = false>(options: Options<UpdateBlueprintFolderData, ThrowOnError>): RequestResult<UpdateBlueprintFolderResponses, UpdateBlueprintFolderErrors, ThrowOnError> => (options.client ?? client).patch<UpdateBlueprintFolderResponses, UpdateBlueprintFolderErrors, ThrowOnError>({
+export const diffBlueprintCommit = <ThrowOnError extends boolean = false>(options: Options<DiffBlueprintCommitData, ThrowOnError>): RequestResult<DiffBlueprintCommitResponses, DiffBlueprintCommitErrors, ThrowOnError> => (options.client ?? client).get<DiffBlueprintCommitResponses, DiffBlueprintCommitErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'mdm_session',
             type: 'apiKey'
         }],
-    url: '/api/groups/{group_id}/blueprint-folders/{folder_id}',
+    url: '/api/groups/{group_id}/blueprint-commits/{commit_id}/diff',
+    ...options
+});
+
+/**
+ * Commit the content of an old commit again
+ */
+export const restoreBlueprintCommit = <ThrowOnError extends boolean = false>(options: Options<RestoreBlueprintCommitData, ThrowOnError>): RequestResult<RestoreBlueprintCommitResponses, RestoreBlueprintCommitErrors, ThrowOnError> => (options.client ?? client).post<RestoreBlueprintCommitResponses, RestoreBlueprintCommitErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'mdm_session',
+            type: 'apiKey'
+        }],
+    url: '/api/groups/{group_id}/blueprint-commits/{commit_id}/restore',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -158,20 +184,41 @@ export const updateBlueprintFolder = <ThrowOnError extends boolean = false>(opti
 });
 
 /**
- * Download a blueprint folder as a file
+ * Dry-run a workspace against a sample
  */
-export const exportBlueprintFolder = <ThrowOnError extends boolean = false>(options: Options<ExportBlueprintFolderData, ThrowOnError>): RequestResult<ExportBlueprintFolderResponses, ExportBlueprintFolderErrors, ThrowOnError> => (options.client ?? client).get<ExportBlueprintFolderResponses, ExportBlueprintFolderErrors, ThrowOnError>({
+export const runBlueprintDryRun = <ThrowOnError extends boolean = false>(options: Options<RunBlueprintDryRunData, ThrowOnError>): RequestResult<RunBlueprintDryRunResponses, RunBlueprintDryRunErrors, ThrowOnError> => (options.client ?? client).post<RunBlueprintDryRunResponses, RunBlueprintDryRunErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'mdm_session',
             type: 'apiKey'
         }],
-    url: '/api/groups/{group_id}/blueprint-folders/{folder_id}/file',
-    ...options
+    url: '/api/groups/{group_id}/blueprint-dry-run',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
 });
 
 /**
- * Count the group's old blueprint versions that can be deleted
+ * Export a bundle of one commit
+ */
+export const exportBlueprints = <ThrowOnError extends boolean = false>(options: Options<ExportBlueprintsData, ThrowOnError>): RequestResult<ExportBlueprintsResponses, ExportBlueprintsErrors, ThrowOnError> => (options.client ?? client).post<ExportBlueprintsResponses, ExportBlueprintsErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'mdm_session',
+            type: 'apiKey'
+        }],
+    url: '/api/groups/{group_id}/blueprint-export',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Count the group's old commits, and the versions only they use, that can be deleted
  */
 export const previewBlueprintGc = <ThrowOnError extends boolean = false>(options: Options<PreviewBlueprintGcData, ThrowOnError>): RequestResult<PreviewBlueprintGcResponses, PreviewBlueprintGcErrors, ThrowOnError> => (options.client ?? client).get<PreviewBlueprintGcResponses, PreviewBlueprintGcErrors, ThrowOnError>({
     security: [{
@@ -184,7 +231,7 @@ export const previewBlueprintGc = <ThrowOnError extends boolean = false>(options
 });
 
 /**
- * Delete the group's old blueprint versions
+ * Delete the group's old commits, the versions no commit uses and the sub blueprints no commit names
  */
 export const runBlueprintGc = <ThrowOnError extends boolean = false>(options: Options<RunBlueprintGcData, ThrowOnError>): RequestResult<RunBlueprintGcResponses, RunBlueprintGcErrors, ThrowOnError> => (options.client ?? client).post<RunBlueprintGcResponses, RunBlueprintGcErrors, ThrowOnError>({
     security: [{
@@ -197,15 +244,15 @@ export const runBlueprintGc = <ThrowOnError extends boolean = false>(options: Op
 });
 
 /**
- * Set the order of all folders and blueprints at once
+ * Check a bundle against the group before importing it
  */
-export const setBlueprintLayout = <ThrowOnError extends boolean = false>(options: Options<SetBlueprintLayoutData, ThrowOnError>): RequestResult<SetBlueprintLayoutResponses, SetBlueprintLayoutErrors, ThrowOnError> => (options.client ?? client).put<SetBlueprintLayoutResponses, SetBlueprintLayoutErrors, ThrowOnError>({
+export const previewBlueprintImport = <ThrowOnError extends boolean = false>(options: Options<PreviewBlueprintImportData, ThrowOnError>): RequestResult<PreviewBlueprintImportResponses, PreviewBlueprintImportErrors, ThrowOnError> => (options.client ?? client).post<PreviewBlueprintImportResponses, PreviewBlueprintImportErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: 'mdm_session',
             type: 'apiKey'
         }],
-    url: '/api/groups/{group_id}/blueprint-layout',
+    url: '/api/groups/{group_id}/blueprint-import-preview',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -227,7 +274,24 @@ export const getBlueprintOptions = <ThrowOnError extends boolean = false>(option
 });
 
 /**
- * List a group's blueprint folders and blueprints
+ * Report which blueprints this tab has open and unsaved, and see the other editors and the head
+ */
+export const reportBlueprintPresence = <ThrowOnError extends boolean = false>(options: Options<ReportBlueprintPresenceData, ThrowOnError>): RequestResult<ReportBlueprintPresenceResponses, ReportBlueprintPresenceErrors, ThrowOnError> => (options.client ?? client).put<ReportBlueprintPresenceResponses, ReportBlueprintPresenceErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'mdm_session',
+            type: 'apiKey'
+        }],
+    url: '/api/groups/{group_id}/blueprint-presence',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * List the blueprints in the group's head commit
  */
 export const listBlueprints = <ThrowOnError extends boolean = false>(options: Options<ListBlueprintsData, ThrowOnError>): RequestResult<ListBlueprintsResponses, ListBlueprintsErrors, ThrowOnError> => (options.client ?? client).get<ListBlueprintsResponses, ListBlueprintsErrors, ThrowOnError>({
     security: [{
@@ -240,50 +304,7 @@ export const listBlueprints = <ThrowOnError extends boolean = false>(options: Op
 });
 
 /**
- * Create a blueprint
- */
-export const createBlueprint = <ThrowOnError extends boolean = false>(options: Options<CreateBlueprintData, ThrowOnError>): RequestResult<CreateBlueprintResponses, CreateBlueprintErrors, ThrowOnError> => (options.client ?? client).post<CreateBlueprintResponses, CreateBlueprintErrors, ThrowOnError>({
-    security: [{
-            in: 'cookie',
-            name: 'mdm_session',
-            type: 'apiKey'
-        }],
-    url: '/api/groups/{group_id}/blueprints',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
- * Delete a blueprint; its versions and records stay
- */
-export const deleteBlueprint = <ThrowOnError extends boolean = false>(options: Options<DeleteBlueprintData, ThrowOnError>): RequestResult<DeleteBlueprintResponses, DeleteBlueprintErrors, ThrowOnError> => (options.client ?? client).delete<DeleteBlueprintResponses, DeleteBlueprintErrors, ThrowOnError>({
-    security: [{
-            in: 'cookie',
-            name: 'mdm_session',
-            type: 'apiKey'
-        }],
-    url: '/api/groups/{group_id}/blueprints/{blueprint_id}',
-    ...options
-});
-
-/**
- * Get a blueprint with its current version
- */
-export const getBlueprint = <ThrowOnError extends boolean = false>(options: Options<GetBlueprintData, ThrowOnError>): RequestResult<GetBlueprintResponses, GetBlueprintErrors, ThrowOnError> => (options.client ?? client).get<GetBlueprintResponses, GetBlueprintErrors, ThrowOnError>({
-    security: [{
-            in: 'cookie',
-            name: 'mdm_session',
-            type: 'apiKey'
-        }],
-    url: '/api/groups/{group_id}/blueprints/{blueprint_id}',
-    ...options
-});
-
-/**
- * Update a blueprint's settings without a new version
+ * Update a blueprint's settings without a commit
  */
 export const updateBlueprint = <ThrowOnError extends boolean = false>(options: Options<UpdateBlueprintData, ThrowOnError>): RequestResult<UpdateBlueprintResponses, UpdateBlueprintErrors, ThrowOnError> => (options.client ?? client).patch<UpdateBlueprintResponses, UpdateBlueprintErrors, ThrowOnError>({
     security: [{
@@ -292,53 +313,6 @@ export const updateBlueprint = <ThrowOnError extends boolean = false>(options: O
             type: 'apiKey'
         }],
     url: '/api/groups/{group_id}/blueprints/{blueprint_id}',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
- * Dry-run an unsaved blueprint graph against a sample
- */
-export const runBlueprintDryRun = <ThrowOnError extends boolean = false>(options: Options<RunBlueprintDryRunData, ThrowOnError>): RequestResult<RunBlueprintDryRunResponses, RunBlueprintDryRunErrors, ThrowOnError> => (options.client ?? client).post<RunBlueprintDryRunResponses, RunBlueprintDryRunErrors, ThrowOnError>({
-    security: [{
-            in: 'cookie',
-            name: 'mdm_session',
-            type: 'apiKey'
-        }],
-    url: '/api/groups/{group_id}/blueprints/{blueprint_id}/dry-run',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
- * Download a blueprint as a file
- */
-export const exportBlueprint = <ThrowOnError extends boolean = false>(options: Options<ExportBlueprintData, ThrowOnError>): RequestResult<ExportBlueprintResponses, ExportBlueprintErrors, ThrowOnError> => (options.client ?? client).get<ExportBlueprintResponses, ExportBlueprintErrors, ThrowOnError>({
-    security: [{
-            in: 'cookie',
-            name: 'mdm_session',
-            type: 'apiKey'
-        }],
-    url: '/api/groups/{group_id}/blueprints/{blueprint_id}/file',
-    ...options
-});
-
-/**
- * Enable send nodes waiting for the group owner by saving a new version with the same graph
- */
-export const enableSendNodes = <ThrowOnError extends boolean = false>(options: Options<EnableSendNodesData, ThrowOnError>): RequestResult<EnableSendNodesResponses, EnableSendNodesErrors, ThrowOnError> => (options.client ?? client).post<EnableSendNodesResponses, EnableSendNodesErrors, ThrowOnError>({
-    security: [{
-            in: 'cookie',
-            name: 'mdm_session',
-            type: 'apiKey'
-        }],
-    url: '/api/groups/{group_id}/blueprints/{blueprint_id}/send-nodes/enable',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -373,7 +347,7 @@ export const listBlueprintTraces = <ThrowOnError extends boolean = false>(option
 });
 
 /**
- * Get a temporary execution log with the graph it ran
+ * Get a temporary execution log
  */
 export const getBlueprintTrace = <ThrowOnError extends boolean = false>(options: Options<GetBlueprintTraceData, ThrowOnError>): RequestResult<GetBlueprintTraceResponses, GetBlueprintTraceErrors, ThrowOnError> => (options.client ?? client).get<GetBlueprintTraceResponses, GetBlueprintTraceErrors, ThrowOnError>({
     security: [{
@@ -382,49 +356,6 @@ export const getBlueprintTrace = <ThrowOnError extends boolean = false>(options:
             type: 'apiKey'
         }],
     url: '/api/groups/{group_id}/blueprints/{blueprint_id}/traces/{trace_id}',
-    ...options
-});
-
-/**
- * List a blueprint's versions, newest first
- */
-export const listBlueprintVersions = <ThrowOnError extends boolean = false>(options: Options<ListBlueprintVersionsData, ThrowOnError>): RequestResult<ListBlueprintVersionsResponses, ListBlueprintVersionsErrors, ThrowOnError> => (options.client ?? client).get<ListBlueprintVersionsResponses, ListBlueprintVersionsErrors, ThrowOnError>({
-    security: [{
-            in: 'cookie',
-            name: 'mdm_session',
-            type: 'apiKey'
-        }],
-    url: '/api/groups/{group_id}/blueprints/{blueprint_id}/versions',
-    ...options
-});
-
-/**
- * Save a new version of a blueprint's graph
- */
-export const saveBlueprintVersion = <ThrowOnError extends boolean = false>(options: Options<SaveBlueprintVersionData, ThrowOnError>): RequestResult<SaveBlueprintVersionResponses, SaveBlueprintVersionErrors, ThrowOnError> => (options.client ?? client).post<SaveBlueprintVersionResponses, SaveBlueprintVersionErrors, ThrowOnError>({
-    security: [{
-            in: 'cookie',
-            name: 'mdm_session',
-            type: 'apiKey'
-        }],
-    url: '/api/groups/{group_id}/blueprints/{blueprint_id}/versions',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
- * Get one version of a blueprint
- */
-export const getBlueprintVersion = <ThrowOnError extends boolean = false>(options: Options<GetBlueprintVersionData, ThrowOnError>): RequestResult<GetBlueprintVersionResponses, GetBlueprintVersionErrors, ThrowOnError> => (options.client ?? client).get<GetBlueprintVersionResponses, GetBlueprintVersionErrors, ThrowOnError>({
-    security: [{
-            in: 'cookie',
-            name: 'mdm_session',
-            type: 'apiKey'
-        }],
-    url: '/api/groups/{group_id}/blueprints/{blueprint_id}/versions/{version}',
     ...options
 });
 
@@ -644,6 +575,40 @@ export const testGroupLlmUpstream = <ThrowOnError extends boolean = false>(optio
 });
 
 /**
+ * Disable or enable the main blueprint without a commit
+ */
+export const setMainBlueprintDisabled = <ThrowOnError extends boolean = false>(options: Options<SetMainBlueprintDisabledData, ThrowOnError>): RequestResult<SetMainBlueprintDisabledResponses, SetMainBlueprintDisabledErrors, ThrowOnError> => (options.client ?? client).put<SetMainBlueprintDisabledResponses, SetMainBlueprintDisabledErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'mdm_session',
+            type: 'apiKey'
+        }],
+    url: '/api/groups/{group_id}/main-blueprint/disabled',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Bypass or stop bypassing a call node of the head commit's main blueprint, without a commit
+ */
+export const setBlueprintBypass = <ThrowOnError extends boolean = false>(options: Options<SetBlueprintBypassData, ThrowOnError>): RequestResult<SetBlueprintBypassResponses, SetBlueprintBypassErrors, ThrowOnError> => (options.client ?? client).put<SetBlueprintBypassResponses, SetBlueprintBypassErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'mdm_session',
+            type: 'apiKey'
+        }],
+    url: '/api/groups/{group_id}/main-blueprint/nodes/{node_id}/bypass',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
  * List the blueprints whose decision node last failed because a platform LLM upstream's quota ran out, newest first
  */
 export const listQuotaFailures = <ThrowOnError extends boolean = false>(options: Options<ListQuotaFailuresData, ThrowOnError>): RequestResult<ListQuotaFailuresResponses, ListQuotaFailuresErrors, ThrowOnError> => (options.client ?? client).get<ListQuotaFailuresResponses, ListQuotaFailuresErrors, ThrowOnError>({
@@ -803,7 +768,7 @@ export const deleteExecutionRecords = <ThrowOnError extends boolean = false>(opt
 });
 
 /**
- * Get an execution record with its trace and the graph it ran
+ * Get an execution record with its trace
  */
 export const getExecutionRecord = <ThrowOnError extends boolean = false>(options: Options<GetExecutionRecordData, ThrowOnError>): RequestResult<GetExecutionRecordResponses, GetExecutionRecordErrors, ThrowOnError> => (options.client ?? client).get<GetExecutionRecordResponses, GetExecutionRecordErrors, ThrowOnError>({
     security: [{
@@ -851,23 +816,6 @@ export const setGroupRetention = <ThrowOnError extends boolean = false>(options:
             type: 'apiKey'
         }],
     url: '/api/groups/{group_id}/retention',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
- * Allow or stop admins' changes to send nodes taking effect without the group owner
- */
-export const setSendNodesDelegation = <ThrowOnError extends boolean = false>(options: Options<SetSendNodesDelegationData, ThrowOnError>): RequestResult<SetSendNodesDelegationResponses, SetSendNodesDelegationErrors, ThrowOnError> => (options.client ?? client).put<SetSendNodesDelegationResponses, SetSendNodesDelegationErrors, ThrowOnError>({
-    security: [{
-            in: 'cookie',
-            name: 'mdm_session',
-            type: 'apiKey'
-        }],
-    url: '/api/groups/{group_id}/send-nodes-delegation',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -1216,7 +1164,7 @@ export const removeAllowlistEntry = <ThrowOnError extends boolean = false>(optio
 });
 
 /**
- * Count old blueprint versions that can be deleted in every group
+ * Count old commits and versions that can be deleted in every group
  */
 export const previewAllBlueprintGc = <ThrowOnError extends boolean = false>(options?: Options<PreviewAllBlueprintGcData, ThrowOnError>): RequestResult<PreviewAllBlueprintGcResponses, PreviewAllBlueprintGcErrors, ThrowOnError> => (options?.client ?? client).get<PreviewAllBlueprintGcResponses, PreviewAllBlueprintGcErrors, ThrowOnError>({
     security: [{
@@ -1229,7 +1177,7 @@ export const previewAllBlueprintGc = <ThrowOnError extends boolean = false>(opti
 });
 
 /**
- * Delete old blueprint versions in every group
+ * Delete old commits and what only they use in every group
  */
 export const runAllBlueprintGc = <ThrowOnError extends boolean = false>(options?: Options<RunAllBlueprintGcData, ThrowOnError>): RequestResult<RunAllBlueprintGcResponses, RunAllBlueprintGcErrors, ThrowOnError> => (options?.client ?? client).post<RunAllBlueprintGcResponses, RunAllBlueprintGcErrors, ThrowOnError>({
     security: [{

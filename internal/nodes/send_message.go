@@ -35,12 +35,8 @@ type SendMessageConfig struct {
 	MentionAdmins bool
 	Mentions      []MentionSpec
 	DeleteAfter   int
-	SrcRef        string
-	Refs          []RefInput
-	src           refSource
+	Refs          []condexpr.Ref
 }
-
-func (c *SendMessageConfig) RefInputs() []RefInput { return c.Refs }
 
 func (c *SendMessageConfig) RefTexts() []RefText {
 	return []RefText{{Field: "text", Text: c.Text, Template: true}}
@@ -64,7 +60,7 @@ func validUsername(s string) bool {
 	return true
 }
 
-func parseTemplateField(o *obj, key string, rs refSource, errs *[]FieldError) (string, []RefInput) {
+func parseTemplateField(o *obj, key string, errs *[]FieldError) (string, []condexpr.Ref) {
 	s, ok := o.str(key)
 	if !ok || s == "" {
 		return s, nil
@@ -75,18 +71,25 @@ func parseTemplateField(o *obj, key string, rs refSource, errs *[]FieldError) (s
 		*errs = append(*errs, FieldError{Path: join(o.path, key), Code: iss.Code, From: &from, To: &to, Param: iss.Param, Detail: iss.Detail})
 		return s, nil
 	}
-	return s, refInputs(refs, rs)
+	return s, refs
 }
 
-func (sendMessage) ParseConfig(raw json.RawMessage, src *Source) (Config, []FieldError) {
+func flatRefs(fs []fieldRefs) []condexpr.Ref {
+	var out []condexpr.Ref
+	for _, f := range fs {
+		out = append(out, f.Refs...)
+	}
+	return out
+}
+
+func (sendMessage) ParseConfig(raw json.RawMessage) (Config, []FieldError) {
 	var errs []FieldError
 	o, ok := parseObj(raw, "", &errs)
 	if !ok {
 		return nil, errs
 	}
-	rs := newRefSource(src)
-	c := SendMessageConfig{SrcRef: rs.Ref, src: rs, Mentions: []MentionSpec{}}
-	c.Text, c.Refs = parseTemplateField(o, "text", rs, &errs)
+	c := SendMessageConfig{Mentions: []MentionSpec{}}
+	c.Text, c.Refs = parseTemplateField(o, "text", &errs)
 	c.MentionAdmins = o.bool("mention_admins")
 	if items, ok := o.array("mentions"); ok {
 		if len(items) > MaxMentions {
@@ -145,26 +148,26 @@ func (sendMessage) ParseConfig(raw json.RawMessage, src *Source) (Config, []Fiel
 	return &c, nil
 }
 
-func (sendMessage) Ports(c Config) []Port {
-	ps := []Port{
+func (sendMessage) Bind(c Config, ctx ParseContext) []FieldError {
+	sc, ok := c.(*SendMessageConfig)
+	if !ok || sc == nil {
+		return nil
+	}
+	return bindRefs(ctx, []fieldRefs{{Field: "text", Refs: sc.Refs}})
+}
+
+func (sendMessage) Ports(Config) []Port {
+	return []Port{
 		{Name: PortIn, Kind: PortExecIn, Required: true},
 		{Name: PortOut, Kind: PortExecOut},
 		{Name: PortMention, Kind: PortDataIn, Type: TypeParticipant},
 		{Name: PortReply, Kind: PortDataIn, Type: TypeMessage},
 	}
-	if sc, ok := c.(*SendMessageConfig); ok && sc != nil {
-		for _, r := range sc.Refs {
-			ps = append(ps, Port{Name: r.Port, Kind: PortDataIn, Type: TypeRef, Required: true})
-		}
-	}
-	return ps
 }
 
 func (sendMessage) AcceptsNil() bool { return true }
 
 func (sendMessage) Shape(Config, string) (condexpr.Shape, bool) { return condexpr.Shape{}, false }
-
-func (sendMessage) RefVar(string) string { return "" }
 
 func (sendMessage) Warnings(context.Context, Checker, int64, Config) []Warning { return nil }
 
@@ -178,7 +181,7 @@ func (sendMessage) Run(ctx context.Context, env Env, c Config, in map[string]Val
 		return Result{}, fmt.Errorf("nodes: send_message config is %T", c)
 	}
 	tr := &ActionTrace{Action: KindSendMessage}
-	scope, values := refValues(ctx, env, sc.src, sc.Refs, in)
+	scope, values := env.Frame().exprValues(ctx, env, sc.Refs)
 	rendered, iss := condexpr.Render(sc.Text, scope, values)
 	tr.Reads = rendered.Reads
 	if iss != nil {

@@ -66,11 +66,10 @@ type manifestGroup struct {
 }
 
 type manifestFilter struct {
-	BlueprintID *int64   `json:"blueprint_id,omitempty"`
-	Event       string   `json:"event,omitempty"`
-	Labels      []string `json:"labels,omitempty"`
-	Since       *string  `json:"since,omitempty"`
-	Until       *string  `json:"until,omitempty"`
+	Event  string   `json:"event,omitempty"`
+	Labels []string `json:"labels,omitempty"`
+	Since  *string  `json:"since,omitempty"`
+	Until  *string  `json:"until,omitempty"`
 }
 
 type manifestLimit struct {
@@ -326,7 +325,7 @@ func (b *builder) manifest(start time.Time, username *string) manifest {
 	m := manifest{
 		Format: "madoumaki.record-export", FormatVersion: 1,
 		Group:       manifestGroup{ID: in.Group.ID, Title: in.Group.Title, Username: username},
-		Filter:      manifestFilter{BlueprintID: in.Filter.BlueprintID, Event: in.Filter.Event, Labels: in.Filter.Labels},
+		Filter:      manifestFilter{Event: in.Filter.Event, Labels: in.Filter.Labels},
 		Limit:       manifestLimit{Mode: in.LimitMode, N: in.LimitN},
 		WithImages:  in.WithImages,
 		Redaction:   in.Redaction,

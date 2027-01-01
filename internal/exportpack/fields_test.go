@@ -81,7 +81,11 @@ func TestFieldTableCoversTrace(t *testing.T) {
 		slices.Sort(extra)
 		t.Fatalf("fieldTable has fields records.Trace no longer has: %v", extra)
 	}
-	for _, k := range []string{"material.Snapshot.chat", "material.Message.reply", "material.File.file_unique_id", "records.Step.held", "records.Trace.bot", "records.TraceBot.id", "records.TraceBot.owner_tg_id"} {
+	for _, k := range []string{"material.Snapshot.chat", "material.Message.reply", "material.File.file_unique_id",
+		"records.Step.call", "records.Call.end", "records.Call.frame", "records.Frame.blueprint", "records.Frame.inputs", "records.Frame.steps",
+		"records.FrameBlueprint.name", "records.StepInput.ref", "records.StepInput.const", "records.StepInput.got",
+		"records.InputGot.snapshot", "records.InputGot.value", "records.RecordedAt.blueprint", "records.RecordedAt.node",
+		"records.Trace.bot", "records.TraceBot.id", "records.TraceBot.owner_tg_id"} {
 		if !walked[k] {
 			t.Fatalf("walk did not reach %s", k)
 		}
@@ -95,8 +99,8 @@ type traceWithExtra struct {
 
 func TestFieldTableRejectsUnregistered(t *testing.T) {
 	missing := unregistered(reflect.TypeFor[traceWithExtra]())
-	if !slices.ContainsFunc(missing, func(k string) bool { return strings.HasSuffix(k, "traceWithExtra.secret") }) {
-		t.Fatalf("an unregistered field passed: %v", missing)
+	if want := []string{"exportpack.traceWithExtra.secret", "exportpack.traceWithExtra.trace"}; !slices.Equal(missing, want) {
+		t.Fatalf("unregistered = %v, want %v", missing, want)
 	}
 }
 

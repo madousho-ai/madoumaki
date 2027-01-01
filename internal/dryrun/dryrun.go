@@ -17,12 +17,10 @@ import (
 )
 
 const (
-	ReasonBlueprintNotFound   = "blueprint_not_found"
-	ReasonSampleNotFound      = "sample_not_found"
-	ReasonSampleEventMismatch = "sample_event_mismatch"
-	ReasonSampleInvalid       = "sample_invalid"
-	ReasonRateLimited         = "dry_run_rate_limited"
-	ReasonUnavailable         = "dry_run_unavailable"
+	ReasonSampleNotFound = "sample_not_found"
+	ReasonSampleInvalid  = "sample_invalid"
+	ReasonRateLimited    = "dry_run_rate_limited"
+	ReasonUnavailable    = "dry_run_unavailable"
 )
 
 type Error struct {
@@ -33,7 +31,8 @@ type Error struct {
 func (e *Error) Error() string { return "dryrun: " + e.Reason }
 
 type Blueprints interface {
-	CheckGraph(ctx context.Context, groupID int64, g blueprint.Graph) (blueprint.Validation, error)
+	Resolve(ctx context.Context, groupID int64, base *int64, req blueprint.WorkspaceBody) (blueprint.Set, error)
+	ValidateRun(ctx context.Context, groupID int64, set blueprint.Set) (blueprint.Set, blueprint.Result, error)
 	DryRunPerMinute(ctx context.Context) (int, error)
 }
 
@@ -75,6 +74,15 @@ func New(o Options) *Service {
 	return &Service{o: o}
 }
 
+// Request is the workspace, the blueprint to run (by key), the sample and, for a sub blueprint, its plain
+// inputs by ID in a call node's {ref} / {const} form.
+type Request struct {
+	Workspace blueprint.WorkspaceBody
+	Target    string
+	Sample    Sample
+	Inputs    map[string]nodes.Input
+}
+
 type Sample struct {
 	RecordID  *int64
 	TraceID   *string
@@ -83,28 +91,52 @@ type Sample struct {
 	RunAt     *int64
 }
 
-func (s *Service) Run(ctx context.Context, groupID, blueprintID int64, saver blueprint.SaverInfo, g blueprint.Graph, sample Sample, images [][]byte) (records.Trace, error) {
+func (s *Service) Run(ctx context.Context, groupID int64, req Request, images [][]byte) (records.Trace, error) {
 	grp, err := store.GetGroup(ctx, s.o.DB, groupID)
 	if err != nil {
 		return records.Trace{}, err
 	}
-	b, err := store.GetBlueprint(ctx, s.o.DB, groupID, blueprintID)
-	if errors.Is(err, store.ErrNotFound) {
-		return records.Trace{}, &Error{Reason: ReasonBlueprintNotFound}
-	}
+	set, err := s.o.Blueprints.Resolve(ctx, groupID, req.Workspace.Base, req.Workspace)
 	if err != nil {
 		return records.Trace{}, err
 	}
-	val, err := s.o.Blueprints.CheckGraph(ctx, groupID, g)
+	if _, ok := set.Blueprints[req.Target]; !ok {
+		return records.Trace{}, invalid("target", nodes.CodeUnknownValue)
+	}
+	if set, err = s.checkTarget(ctx, groupID, set, req.Target); err != nil {
+		return records.Trace{}, err
+	}
+	event := ""
+	if req.Target == blueprint.MainKey {
+		if len(req.Inputs) > 0 {
+			return records.Trace{}, invalid("inputs", nodes.CodeNotApplicable)
+		}
+	} else {
+		sig := blueprint.Signature(set.Blueprints[req.Target].Graph)
+		event = sig.Event
+		if _, errs := runner.BindSubInputs(req.Target, sig, req.Inputs); len(errs) > 0 {
+			fields := make([]blueprint.FieldError, len(errs))
+			for i, fe := range errs {
+				fields[i] = blueprint.FieldError{Field: fe.Path, Code: fe.Code, Param: fe.Param}
+			}
+			return records.Trace{}, &blueprint.OpError{Reason: blueprint.ReasonInvalidInput, Fields: fields}
+		}
+	}
+	var mainID int64
+	switch b, err := store.GetMainBlueprint(ctx, s.o.DB, groupID); {
+	case errors.Is(err, store.ErrNotFound):
+	case err != nil:
+		return records.Trace{}, err
+	default:
+		mainID = b.ID
+	}
+	in, err := s.sample(ctx, grp, mainID, req.Sample, images)
 	if err != nil {
 		return records.Trace{}, err
 	}
-	if len(val.Errors) > 0 {
-		return records.Trace{}, &blueprint.OpError{Reason: blueprint.ReasonGraphInvalid, Fields: val.Errors}
-	}
-	in, err := s.sample(ctx, grp, b, graphEvent(g), sample, images)
-	if err != nil {
-		return records.Trace{}, err
+	// The main blueprint takes every event; a sub blueprint only the one its start node declares.
+	if event != "" && in.Snapshot.Event != event {
+		return records.Trace{}, &Error{Reason: ReasonSampleInvalid}
 	}
 	// 限频放在校验和样例之后：图有错、样例不对的请求没花钱，不占次数。Valkey 不可用时拒绝，
 	// 和发送消息的限频（不可用时放行）方向相反，因为试跑要花上游的钱。
@@ -119,50 +151,37 @@ func (s *Service) Run(ctx context.Context, groupID, blueprintID int64, saver blu
 	if !ok {
 		return records.Trace{}, &Error{Reason: ReasonRateLimited, RetryAfter: retry}
 	}
-	pending, err := s.pending(ctx, grp, b, g, saver)
-	if err != nil {
-		return records.Trace{}, err
-	}
-	in.Group, in.Blueprint, in.Graph, in.Pending = grp, b, &g, pending
-	if sample.RunAt != nil {
-		in.RunAt = *sample.RunAt
+	in.Group, in.Set, in.MainID, in.Target, in.Inputs = grp, set, mainID, req.Target, req.Inputs
+	if req.Sample.RunAt != nil {
+		in.RunAt = *req.Sample.RunAt
 	}
 	return s.o.Runner.DryRun(ctx, in), nil
 }
 
-func (s *Service) pending(ctx context.Context, grp *store.Group, b *store.Blueprint, g blueprint.Graph, saver blueprint.SaverInfo) ([]string, error) {
-	var prev *blueprint.Graph
-	var prevPending []string
-	v, err := store.GetVersion(ctx, s.o.DB, grp.ID, b.ID, b.CurrentVersion)
-	switch {
-	case errors.Is(err, store.ErrNotFound):
-	case err != nil:
-		return nil, err
-	default:
-		pg, err := blueprint.DecodeGraph(v.Graph)
-		if err != nil {
-			return nil, err
-		}
-		if prevPending, err = blueprint.DecodePending(v.PendingSendNodes); err != nil {
-			return nil, err
-		}
-		prev = &pg
-	}
-	return blueprint.PendingAfterSave(prev, prevPending, g, saver.Saver(grp.SendNodesDelegation)), nil
+func invalid(field, code string) error {
+	return &blueprint.OpError{Reason: blueprint.ReasonInvalidInput, Fields: []blueprint.FieldError{{Field: field, Code: code}}}
 }
 
-func graphEvent(g blueprint.Graph) string {
-	k, _ := nodes.Get(nodes.KindEventSource)
-	for _, n := range g.Nodes {
-		if n.Kind != nodes.KindEventSource {
-			continue
-		}
-		if c, errs := k.ParseConfig(n.Config, nil); len(errs) == 0 {
-			if sc, ok := c.(*nodes.EventSourceConfig); ok {
-				return sc.Event
+// checkTarget checks only the blueprints the run reaches (contracts/execution.md §7): for the main blueprint,
+// it and the sub blueprints its call nodes name; for a sub blueprint, only itself. A broken sub blueprint
+// elsewhere in the workspace does not block the run. Only the reached blueprints come back; that is all the
+// run needs.
+func (s *Service) checkTarget(ctx context.Context, groupID int64, set blueprint.Set, target string) (blueprint.Set, error) {
+	reach := blueprint.Set{Base: set.Base, Folders: set.Folders,
+		Blueprints: map[string]blueprint.SetBlueprint{target: set.Blueprints[target]}}
+	if target == blueprint.MainKey {
+		for k := range blueprint.CalledKeys(set) {
+			if b, ok := set.Blueprints[k]; ok && k != blueprint.MainKey {
+				reach.Blueprints[k] = b
 			}
 		}
-		return ""
 	}
-	return ""
+	reach, res, err := s.o.Blueprints.ValidateRun(ctx, groupID, reach)
+	if err != nil {
+		return blueprint.Set{}, err
+	}
+	if res.HasErrors() {
+		return blueprint.Set{}, &blueprint.OpError{Reason: blueprint.ReasonGraphInvalid, Issues: &res}
+	}
+	return reach, nil
 }

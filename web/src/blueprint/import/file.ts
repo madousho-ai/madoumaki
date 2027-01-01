@@ -1,14 +1,26 @@
-import type { BlueprintFile, BlueprintLayout } from '../../api/gen/types.gen'
+import type { Bundle, BundleBlueprint, BundleFolder, Graph } from '../../api/gen/types.gen'
+
+// 导入的文件就是后端导出的 bundle（research R24）；解析后缺的简介补空串
+export type BlueprintFile = Bundle
+
+export interface BlueprintLayout {
+  blueprint_count: number
+  blueprint_limit: number
+  folder_count: number
+  folder_limit: number
+}
 
 export const MAX_FILE_BYTES = 10 * 1024 * 1024
 export const FILE_FORMAT = 'madoumaki.blueprints'
-export const FILE_VERSION = 1
-export const GRAPH_SCHEMA = 3
+export const FILE_VERSION = 2
+// 后端 bundle_id / bundle_key 的列宽
+export const MAX_REF = 64
 
 export type GateCode =
   | 'too_large'
   | 'not_json'
   | 'bad_format'
+  | 'old_format'
   | 'file_newer'
   | 'schema_newer'
   | 'too_many_blueprints'
@@ -17,15 +29,34 @@ export type GateCode =
 
 export interface GateError {
   code: GateCode
+  // 出问题的是第几张子蓝图；片段、主蓝图、整份文件不带
   index?: number
 }
+
+const KINDS: readonly string[] = ['subs', 'fragment', 'group']
 
 function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v)
 }
 
+function isRef(v: unknown): v is string {
+  return typeof v === 'string' && v !== '' && v.length <= MAX_REF
+}
+
 export function tooLarge(bytes: number): boolean {
   return bytes > MAX_FILE_BYTES
+}
+
+function readBlueprint(b: unknown): BundleBlueprint | null {
+  if (!isObject(b) || !isRef(b.key) || typeof b.name !== 'string' || b.name === '' || !isObject(b.graph)) return null
+  if (b.folder !== undefined && b.folder !== null && !isRef(b.folder)) return null
+  return {
+    key: b.key,
+    name: b.name,
+    description: typeof b.description === 'string' ? b.description : '',
+    ...(typeof b.folder === 'string' ? { folder: b.folder } : {}),
+    graph: b.graph as Graph,
+  }
 }
 
 export function parseBlueprintFile(text: string): { file: BlueprintFile } | { error: GateError } {
@@ -36,38 +67,60 @@ export function parseBlueprintFile(text: string): { file: BlueprintFile } | { er
   } catch {
     return { error: { code: 'not_json' } }
   }
-  if (!isObject(data) || data.format !== FILE_FORMAT) return { error: { code: 'bad_format' } }
-  if (typeof data.version !== 'number' || !Number.isInteger(data.version) || data.version < 1) return { error: { code: 'bad_format' } }
+  const bad = { error: { code: 'bad_format' as const } }
+  if (!isObject(data) || data.format !== FILE_FORMAT) return bad
+  if (typeof data.version !== 'number' || !Number.isInteger(data.version) || data.version < 1) return bad
+  if (data.version < FILE_VERSION) return { error: { code: 'old_format' } }
   if (data.version > FILE_VERSION) return { error: { code: 'file_newer' } }
-  if ('folder' in data && data.folder !== undefined && !(isObject(data.folder) && typeof data.folder.name === 'string' && data.folder.name !== '')) {
-    return { error: { code: 'bad_format' } }
+  if (!isRef(data.id) || typeof data.kind !== 'string' || !KINDS.includes(data.kind)) return bad
+  const kind = data.kind as Bundle['kind']
+  const raw = data.blueprints ?? []
+  if (!Array.isArray(raw) || (kind === 'subs' && !raw.length)) return bad
+  const blueprints: BundleBlueprint[] = []
+  for (const [index, b] of raw.entries()) {
+    const read = readBlueprint(b)
+    if (!read) return { error: { code: 'bad_format', index } }
+    blueprints.push(read)
   }
-  const list = data.blueprints
-  if (!Array.isArray(list) || !list.length) return { error: { code: 'bad_format' } }
-  const bad = list.findIndex((b) => !isObject(b) || typeof b.name !== 'string' || b.name === '' || !isObject(b.graph))
-  if (bad >= 0) return { error: { code: 'bad_format', index: bad } }
-  return {
-    file: {
-      format: FILE_FORMAT,
-      version: FILE_VERSION,
-      ...(isObject(data.folder) ? { folder: { name: data.folder.name as string } } : {}),
-      blueprints: list.map((b) => ({
-        name: b.name,
-        description: typeof b.description === 'string' ? b.description : '',
-        on_failure: b.on_failure === 'stop' ? 'stop' : 'continue',
-        graph: b.graph,
-      })),
-    },
+  if (data.kv_prefix !== undefined && typeof data.kv_prefix !== 'string') return bad
+  const file: BlueprintFile = {
+    format: FILE_FORMAT,
+    version: FILE_VERSION,
+    id: data.id,
+    kind,
+    blueprints,
+    ...(typeof data.kv_prefix === 'string' ? { kv_prefix: data.kv_prefix } : {}),
   }
+  if (kind === 'fragment') {
+    const f = data.fragment
+    if (!isObject(f) || !isObject(f.graph) || (f.event !== null && f.event !== undefined && typeof f.event !== 'string')) return bad
+    file.fragment = { event: typeof f.event === 'string' ? f.event : null, graph: f.graph as Graph }
+  }
+  if (kind === 'group') {
+    const m = data.main
+    if (!isObject(m) || typeof m.name !== 'string' || !isObject(m.graph)) return bad
+    const folders = data.folders ?? []
+    if (!Array.isArray(folders) || !folders.every((f): f is BundleFolder => isObject(f) && isRef(f.key) && typeof f.name === 'string' && f.name !== '')) return bad
+    file.main = { name: m.name, description: typeof m.description === 'string' ? m.description : '', graph: m.graph as Graph }
+    file.folders = folders.map((f) => ({ key: f.key, name: f.name }))
+  }
+  return { file }
 }
 
-export function gate(file: BlueprintFile, layout: BlueprintLayout, limits: { nodes: number }): GateError | null {
+const newer = (g: Graph, schema: number) => typeof g.schema === 'number' && g.schema > schema
+const crowded = (g: Graph, nodes: number) => (g.nodes?.length ?? 0) > nodes
+
+// 整群导入会删掉现有的全部子蓝图、换掉文件夹，所以只和上限比，不和现有的数量加起来比
+export function gate(file: BlueprintFile, layout: BlueprintLayout, limits: { nodes: number; schema: number }): GateError | null {
   const list = file.blueprints ?? []
-  const newer = list.findIndex((b) => typeof b.graph.schema === 'number' && b.graph.schema > GRAPH_SCHEMA)
-  if (newer >= 0) return { code: 'schema_newer', index: newer }
-  if (list.length + layout.blueprint_count > layout.blueprint_limit) return { code: 'too_many_blueprints' }
-  if (file.folder && layout.folder_count >= layout.folder_limit) return { code: 'folders_full' }
-  const crowded = list.findIndex((b) => (b.graph.nodes?.length ?? 0) > limits.nodes)
-  if (crowded >= 0) return { code: 'too_many_nodes', index: crowded }
+  const whole = file.kind === 'group'
+  const at = list.findIndex((b) => newer(b.graph, limits.schema))
+  if (at >= 0) return { code: 'schema_newer', index: at }
+  if ((file.fragment && newer(file.fragment.graph, limits.schema)) || (file.main && newer(file.main.graph, limits.schema))) return { code: 'schema_newer' }
+  if (list.length + (whole ? 0 : layout.blueprint_count) > layout.blueprint_limit) return { code: 'too_many_blueprints' }
+  if (whole && (file.folders?.length ?? 0) > layout.folder_limit) return { code: 'folders_full' }
+  const full = list.findIndex((b) => crowded(b.graph, limits.nodes))
+  if (full >= 0) return { code: 'too_many_nodes', index: full }
+  if ((file.fragment && crowded(file.fragment.graph, limits.nodes)) || (file.main && crowded(file.main.graph, limits.nodes))) return { code: 'too_many_nodes' }
   return null
 }

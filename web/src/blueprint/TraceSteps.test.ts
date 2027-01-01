@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { enableAutoUnmount, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { i18n } from '../i18n'
 import type { ActionRecipient, ActionStep, Attempt, Graph, Step, Trace } from '../api/gen/types.gen'
+import { callStep, nestedTrace, sourceStep, startStep, step, SUB_BLUEPRINT, SUB_GRAPH, subFrame, v4Trace } from '../testing/trace.fixture'
+import { placeholders } from '../testing/i18n'
 import TraceAttempts from './TraceAttempts.vue'
 import TraceSteps from './TraceSteps.vue'
 import { dateTime } from '../format'
@@ -34,33 +36,7 @@ function decisionStep(attempts: Attempt[] | null): Step {
 }
 
 function trace(attempts: Attempt[] | null): Trace {
-  return {
-    v: 3,
-    id: 'task1-5',
-    task_id: 'task1',
-    group_id: 12,
-    blueprint_id: 5,
-    blueprint_name: 'ad-check',
-    version_id: 31,
-    version: 3,
-    event: 'message',
-    trigger: 'auto',
-    edited: false,
-    edit_date: '',
-    started_at: '2026-12-19T10:00:00.120Z',
-    duration_ms: 4300,
-    outcome: 'ended',
-    stopped_folder: false,
-    recorded: '',
-    labels: [],
-    snapshot: null as unknown as Trace['snapshot'],
-    facts: null as unknown as Trace['facts'],
-    profiles: [],
-    steps: [
-      { node_id: 'src', kind: 'event_source', name: '消息源', started_at: '', duration_ms: 0, status: 'ok', port: 'out' },
-      decisionStep(attempts),
-    ],
-  }
+  return v4Trace({ duration_ms: 4300, snapshot: null as unknown as Trace['snapshot'], steps: [sourceStep(), decisionStep(attempts)] })
 }
 
 const at = (over: Partial<Attempt>): Attempt => ({ started_at: '2026-12-19T10:00:00.200Z', duration_ms: 820, outcome: 'ok', requests: 1, ...over })
@@ -88,7 +64,7 @@ describe('TraceSteps attempts', () => {
     expect(titles[0].attributes('aria-expanded')).toBeUndefined()
     expect(titles[1].attributes('aria-expanded')).toBe('true')
     await titles[0].trigger('click')
-    expect(w.emitted('select')?.at(-1)).toEqual(['src', true])
+    expect(w.emitted('select')?.at(-1)).toEqual(['message', true])
   })
 
   it('lists every attempt of a decision step in a small table', () => {
@@ -195,7 +171,7 @@ function action(over: Partial<ActionStep>): ActionStep {
 
 function actionTrace(a: ActionStep): Trace {
   const base = trace(null)
-  return { ...base, steps: [base.steps![0], actionStep(a)] }
+  return { ...base, main: { ...base.main, steps: [base.main.steps![0], actionStep(a)] } }
 }
 
 const recipient = (id: number, attempts: Attempt[] | null): ActionRecipient => ({ id, name: `admin ${id}`, merged: 0, reason: '', result: 'ok', attempts })
@@ -208,7 +184,7 @@ describe('TraceSteps waiting for the rate limit', () => {
   function limitWaitTrace(attempts: Attempt[] | null): Trace {
     const t = trace(attempts)
     t.outcome = 'failed'
-    t.steps![1] = { ...t.steps![1], status: 'failed', port: null, error: { category: 'timeout', reason: 'limit_wait' } }
+    t.main.steps![1] = { ...t.main.steps![1], status: 'failed', port: null, error: { category: 'timeout', reason: 'limit_wait' } }
     return t
   }
 
@@ -324,8 +300,8 @@ describe('TraceSteps quota used up', () => {
   function quotaTrace(resetAt?: string): Trace {
     const t = trace(null)
     t.outcome = 'failed'
-    const step = t.steps![1]
-    t.steps![1] = {
+    const step = t.main.steps![1]
+    t.main.steps![1] = {
       ...step,
       status: 'failed',
       port: null,
@@ -388,7 +364,7 @@ describe('TraceSteps KV steps', () => {
 
   function kvTrace(steps: Step[]): Trace {
     const t = trace(null)
-    t.steps = [t.steps![0], ...steps]
+    t.main.steps = [t.main.steps![0], ...steps]
     return t
   }
 
@@ -464,7 +440,7 @@ describe('TraceSteps KV steps', () => {
         error: { category: 'expression', reason: 'expr_other' },
       }),
     ])
-    const graph = { schema: 3, nodes: [{ id: 'w9', kind: 'kv_write', config: { op: 'set', key: 'a:{{ d1.x.y }}', value, max_wait: 10 } }], edges: [] } as unknown as Graph
+    const graph = { schema: 4, nodes: [{ id: 'w9', kind: 'kv_write', config: { op: 'set', key: 'a:{{ d1.x.y }}', value, max_wait: 10 } }], edges: [] } as unknown as Graph
     const w = mount(TraceSteps, { props: { trace: t, graph, selected: null }, global: { plugins: [i18n] } })
     expect(w.get('[data-testid="kv-1-template"]').text()).toBe(value)
     expect(w.get('[data-testid="kv-1-mark"]').text()).toBe('{{ d1.x.y }}')
@@ -482,40 +458,6 @@ describe('TraceSteps KV steps', () => {
   })
 })
 
-describe('TraceSteps held send nodes', () => {
-  beforeEach(() => {
-    i18n.global.locale.value = 'en'
-  })
-
-  const held: Step = { node_id: 'm1', kind: 'send_message', name: 'Warn', started_at: '', duration_ms: 0, status: 'ok', port: 'out', held: 'owner_enable' }
-  const sent: Step = {
-    node_id: 'm2',
-    kind: 'send_message',
-    name: 'Warn again',
-    started_at: '',
-    duration_ms: 3,
-    status: 'ok',
-    port: 'out',
-    action: { action: 'send_message', result: 'ok', message_id: 99, text: 'hi' } as ActionStep,
-  }
-  const withSteps = (steps: Step[]): Trace => ({ ...trace(null), steps })
-
-  it('says a held step was not sent instead of calling it a success', () => {
-    const w = mountSteps(withSteps([trace(null).steps![0], held, sent]))
-    const badge = w.get('[data-testid="step-1-held"]')
-    expect(badge.text()).toBe('Awaiting owner, not sent')
-    expect(w.get('[data-testid="step-1"]').find('.tone-good').exists()).toBe(false)
-    expect(w.find('[data-testid="step-2-held"]').exists()).toBe(false)
-    expect(w.get('[data-testid="step-2"]').find('.badge.tone-good').text()).toBe('OK')
-  })
-
-  it('shows Chinese text', () => {
-    i18n.global.locale.value = 'zh-CN'
-    const w = mountSteps(withSteps([held]))
-    expect(w.get('[data-testid="step-0-held"]').text()).toBe('待群主启用，未发送')
-  })
-})
-
 describe('TraceSteps group service bot failures', () => {
   beforeEach(() => {
     i18n.global.locale.value = 'en'
@@ -524,7 +466,7 @@ describe('TraceSteps group service bot failures', () => {
   function changedTrace(): Trace {
     const t = actionTrace(action({ action: 'delete_message', result: 'failed', reason: 'service_bot_changed' }))
     t.outcome = 'failed'
-    t.steps![1] = { ...t.steps![1], status: 'failed', port: null, error: { category: 'service_bot_changed', reason: 'service_bot_changed' } }
+    t.main.steps![1] = { ...t.main.steps![1], status: 'failed', port: null, error: { category: 'service_bot_changed', reason: 'service_bot_changed' } }
     return t
   }
 
@@ -547,5 +489,319 @@ describe('TraceSteps group service bot failures', () => {
     i18n.global.locale.value = 'zh-CN'
     expect(mountSteps(changedTrace()).get('[data-testid="step-1"] [data-testid="step-error"]').text()).toContain('群服务 Bot 已更换')
     expect(mountSteps(actionTrace(action({ result: 'failed', reason: 'token_invalid' }))).get('[data-testid="action-1-reason"]').text()).toContain('token 失效，请重新登记')
+  })
+})
+
+describe('TraceSteps macro nodes', () => {
+  beforeEach(() => {
+    i18n.global.locale.value = 'en'
+  })
+
+  const t = (key: string, named?: Record<string, unknown>) => (named ? i18n.global.t(key, named) : i18n.global.t(key))
+  const HELP = 'evt.message.text == "/help"'
+  const START = 'evt.message.text == "/start"'
+  const GRAPH: Graph = {
+    schema: 4,
+    nodes: [
+      { id: 'message', kind: 'event_source', name: '', ref: '', pos: [0, 0], config: { enrich: {} } },
+      { id: 'q1', kind: 'quick_condition', name: '常规排除', ref: 'q1', pos: [240, 0], config: { not_admin: true, not_bot: true } },
+      { id: 'sw', kind: 'switch', name: '命令', ref: 'sw1', pos: [480, 0], config: { branches: [{ id: 'b1', name: '/help', expr: HELP }, { id: 'b2', name: '', expr: START }] } },
+    ],
+    edges: [],
+  }
+
+  function quick(over: Partial<Step>): Step {
+    return { node_id: 'q1', kind: 'quick_condition', name: '常规排除', started_at: '2026-12-19T10:00:00.200Z', duration_ms: 1, status: 'ok', port: 'yes', ...over }
+  }
+
+  function sw(over: Partial<Step>): Step {
+    return { node_id: 'sw', kind: 'switch', name: '命令', started_at: '2026-12-19T10:00:00.200Z', duration_ms: 1, status: 'ok', port: null, ...over }
+  }
+
+  function mountWith(...steps: Step[]) {
+    return mount(TraceSteps, { props: { trace: v4Trace({ steps: [sourceStep(), ...steps] }), graph: GRAPH, selected: null }, global: { plugins: [i18n] } })
+  }
+
+  type W = ReturnType<typeof mountWith>
+  const has = (w: W, testid: string) => w.find(`[data-testid="${testid}"]`).exists()
+  const portLine = (w: W, i: number) => w.findAll('.tv-step-line')[i].get('span.mono').text()
+
+  describe('quick condition', () => {
+    it('says no and names the items that were not met', () => {
+      const w = mountWith(quick({ port: 'no', result: 'no', unmet: ['not_admin', 'not_bot'] }))
+      expect(w.get('[data-testid="quick-1-result"]').text()).toBe(t('trace.condition.no'))
+      expect(w.findAll('[data-testid^="quick-1-unmet-"]').map((e) => [e.attributes('data-testid'), e.text()])).toEqual([
+        ['quick-1-unmet-not_admin', t('blueprintTerms.quick.not_admin')],
+        ['quick-1-unmet-not_bot', t('blueprintTerms.quick.not_bot')],
+      ])
+      expect(has(w, 'quick-1-all-met')).toBe(false)
+    })
+
+    it('says yes with every item met', () => {
+      const w = mountWith(quick({ result: 'yes', unmet: [] }))
+      expect(w.get('[data-testid="quick-1-result"]').text()).toBe(t('trace.condition.yes'))
+      expect(w.get('[data-testid="quick-1-all-met"]').text()).toBe(t('trace.quick.allMet'))
+      expect(w.findAll('[data-testid^="quick-1-unmet-"]')).toEqual([])
+    })
+
+    it('shows the key of an item it has no name for', () => {
+      const w = mountWith(quick({ port: 'no', result: 'no', unmet: ['not_premium'] }))
+      expect(w.get('[data-testid="quick-1-unmet-not_premium"]').text()).toBe('not_premium')
+    })
+
+    it('shows no result for a quick condition step that failed', () => {
+      const w = mountWith(quick({ status: 'failed', port: null, error: { category: 'internal', reason: 'internal' } }))
+      expect(has(w, 'quick-1')).toBe(false)
+      expect(has(w, 'step-error')).toBe(true)
+    })
+  })
+
+  describe('switch', () => {
+    it('names the branch taken, falling back to its condition, with the value and reads of every branch evaluated', () => {
+      const w = mountWith(
+        sw({
+          port: 'b2',
+          branch: 'b2',
+          evals: [
+            { branch: 'b1', value: false, reads: [{ path: 'evt.message.text', nil: false, value: '/start' }] },
+            { branch: 'b2', value: true, reads: [{ path: 'evt.message.text', nil: false, value: '/start' }] },
+          ],
+        }),
+      )
+      expect(w.get('[data-testid="switch-1-taken"]').text()).toBe(START)
+      expect(portLine(w, 1)).toBe(`→ ${START}`)
+      expect(w.findAll('[data-testid^="switch-1-eval-"][data-testid$="-value"]').map((e) => [e.attributes('data-testid'), e.text()])).toEqual([
+        ['switch-1-eval-b1-value', 'false'],
+        ['switch-1-eval-b2-value', 'true'],
+      ])
+      expect(w.get('[data-testid="switch-1-eval-b1"]').text()).toContain('/help')
+      expect(w.get('[data-testid="switch-1-eval-b1-expr"]').text()).toBe(HELP)
+      expect(w.get('[data-testid="switch-1-eval-b2-expr"]').text()).toBe(START)
+      expect(w.get('[data-testid="read-1-b1-evt.message.text"]').text()).toContain('"/start"')
+      expect([w.get('[data-testid="switch-1-eval-b1"]').classes('hit'), w.get('[data-testid="switch-1-eval-b2"]').classes('hit')]).toEqual([false, true])
+      expect(has(w, 'switch-1-else-note')).toBe(false)
+    })
+
+    it('shows the branch name on the port line when the branch has one', () => {
+      const w = mountWith(sw({ port: 'b1', branch: 'b1', evals: [{ branch: 'b1', value: true, reads: [] }] }))
+      expect(w.get('[data-testid="switch-1-taken"]').text()).toBe('/help')
+      expect(portLine(w, 1)).toBe('→ /help')
+    })
+
+    it('says else when no branch was met', () => {
+      const w = mountWith(
+        sw({
+          port: 'else',
+          branch: 'else',
+          evals: [
+            { branch: 'b1', value: false, reads: [] },
+            { branch: 'b2', value: null, reads: [] },
+          ],
+        }),
+      )
+      expect(w.get('[data-testid="switch-1-taken"]').text()).toBe(t('trace.switch.else'))
+      expect(portLine(w, 1)).toBe(`→ ${t('trace.switch.else')}`)
+      expect(w.get('[data-testid="switch-1-eval-b2-value"]').text()).toBe(t('trace.condition.none'))
+      expect(w.get('[data-testid="switch-1-else-note"]').text()).toBe(t('trace.switch.noneMatched'))
+    })
+
+    it('says a switch node without branches went to else', () => {
+      const w = mountWith(sw({ port: 'else', branch: 'else', evals: [] }))
+      expect(w.get('[data-testid="switch-1-else-note"]').text()).toBe(t('trace.switch.noBranches'))
+    })
+
+    it('says the switch failed when an expression errs, marking that branch, without taking a branch', () => {
+      const error = { code: 'expr_other', detail: 'evt.message.text is nil', from: 0, to: 16, param: 'evt.message.text' }
+      const w = mountWith(
+        sw({
+          status: 'failed',
+          error: { category: 'expression', reason: 'expr_other' },
+          evals: [
+            { branch: 'b1', value: false, reads: [] },
+            { branch: 'b2', value: null, reads: [{ path: 'evt.message.text', nil: true }], error },
+          ],
+        }),
+      )
+      expect(w.get('[data-testid="switch-1-taken"]').text()).toBe(t('trace.switch.failed'))
+      expect(w.get('[data-testid="switch-1-eval-b2-value"]').text()).toBe(t('trace.switch.error'))
+      expect(w.get('[data-testid="switch-1-eval-b1-value"]').text()).toBe('false')
+      const shown = w.get('[data-testid="switch-1-eval-b2-error"]')
+      expect([shown.get('span').text(), shown.get('code').text()]).toEqual([t('graphError.expr_other', { param: 'evt.message.text', detail: 'evt.message.text is nil' }), 'expr_other'])
+      expect(w.get('[data-testid="switch-1-eval-b2-expr"] mark').text()).toBe('evt.message.text')
+      expect(w.get('[data-testid="switch-1-eval-b2"]').classes('failed')).toBe(true)
+      expect(w.findAll('.tv-step-line')[1].find('span.mono').exists()).toBe(false)
+      // 原因已经写在那条分支上，步骤那一行只留种类和原因码
+      expect(w.get('[data-testid="step-1"] [data-testid="step-error"]').text()).toBe(`${t('failure.category.expression')}expr_other`)
+      expect(has(w, 'switch-1-else-note')).toBe(false)
+    })
+  })
+})
+
+describe('TraceSteps sub blueprint calls', () => {
+  beforeEach(() => {
+    i18n.global.locale.value = 'en'
+    placeholders({ 'trace.inputs.got.snapshot': ['path'], 'trace.inputs.got.nilAt': ['path'], 'trace.call.stepsOf': ['name'] })
+  })
+
+  const t = (key: string, named?: Record<string, unknown>) => (named ? i18n.global.t(key, named) : i18n.global.t(key))
+  const GRAPHS = { [SUB_BLUEPRINT.key]: SUB_GRAPH }
+
+  function mountNested(tr: Trace = nestedTrace(), graphs: Record<string, Graph> | undefined = GRAPHS) {
+    return mount(TraceSteps, { props: { trace: tr, graph: null, graphs, selected: null }, global: { plugins: [i18n] }, attachTo: document.body })
+  }
+
+  type W = ReturnType<typeof mountNested>
+  const has = (w: W, testid: string) => w.find(`[data-testid="${testid}"]`).exists()
+  const ids = (w: W, prefix: string) =>
+    w
+      .findAll(`[data-testid^="${prefix}"]`)
+      .map((e) => e.attributes('data-testid')!)
+      .filter((id) => /^step-[\d.]+$/.test(id))
+
+  it('folds the steps of a sub blueprint call until its block is opened, then lists them with the frame path in front', async () => {
+    const w = mountNested()
+    const toggle = w.get('[data-testid="call-1-toggle"]')
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    expect(has(w, 'frame-1')).toBe(false)
+    expect(ids(w, 'step-')).toEqual(['step-0', 'step-1', 'step-2', 'step-3', 'step-4'])
+    expect(toggle.text()).toContain(SUB_BLUEPRINT.name)
+    expect(toggle.text()).toContain(t('trace.call.version', { n: SUB_BLUEPRINT.version }))
+    expect(toggle.text()).toContain(t('trace.call.stepCount', { n: 3 }))
+
+    await toggle.trigger('click')
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+    expect(ids(w, 'step-')).toEqual(['step-0', 'step-1', 'step-1.0', 'step-1.1', 'step-1.2', 'step-2', 'step-3', 'step-4'])
+    expect(w.get('[data-testid="step-1.1"] .tv-step-name').text()).toBe('有链接')
+    expect(has(w, 'frame-3')).toBe(false)
+
+    await toggle.trigger('click')
+    expect(has(w, 'frame-1')).toBe(false)
+  })
+
+  it('folds the calls again for another execution chain', async () => {
+    const w = mountNested()
+    await w.get('[data-testid="call-1-toggle"]').trigger('click')
+    await w.setProps({ trace: nestedTrace({ task: 'task2' }) })
+    expect(w.get('[data-testid="call-1-toggle"]').attributes('aria-expanded')).toBe('false')
+    expect(has(w, 'frame-1')).toBe(false)
+  })
+
+  it.each(['returned', 'stopped', 'bypassed', 'aborted'] as const)('says how a call that %s ended', (end) => {
+    const call = end === 'bypassed' || end === 'stopped' ? { end } : { end, frame: subFrame([startStep()]) }
+    const w = mountNested(v4Trace({ steps: [sourceStep(), callStep('c1', call, { port: end === 'returned' || end === 'bypassed' ? 'out' : null })] }))
+    expect(w.get('[data-testid="call-1-end"]').text()).toBe(t(`trace.call.end.${end}`))
+    expect(w.get('[data-testid="call-1-note"]').text()).toBe(t(`trace.call.note.${end}`))
+  })
+
+  it('tells a failure the failed output caught from one that failed the run', () => {
+    const w = mountNested()
+    expect(w.get('[data-testid="call-3-end"]').text()).toBe(t('trace.call.end.failed'))
+    expect(w.get('[data-testid="call-3-note"]').text()).toBe(t('trace.call.note.caught'))
+
+    const [src, c1, , c3] = nestedTrace().main.steps!
+    const lost = mountNested(nestedTrace({ outcome: 'failed', steps: [src, c1, c3] }))
+    expect(lost.get('[data-testid="call-2-end"]').text()).toBe(t('trace.call.end.failed'))
+    expect(lost.get('[data-testid="call-2-note"]').text()).toBe(t('trace.call.note.failed'))
+    expect(t('trace.call.note.failed')).not.toBe(t('trace.call.note.caught'))
+  })
+
+  it('marks a bypassed call on its name and offers no frame to open', () => {
+    const w = mountNested()
+    expect(w.get('[data-testid="step-2-bypassed"]').text()).toBe(t('trace.call.end.bypassed'))
+    expect(w.get('[data-testid="step-2"]').classes()).toContain('bypassed')
+    expect(w.get('[data-testid="step-2"]').classes().filter((c) => c.startsWith('cat-'))).toEqual(['cat-call'])
+    expect(has(w, 'call-2-toggle')).toBe(false)
+    expect(has(w, 'call-2-canvas')).toBe(false)
+    expect(has(w, 'frame-2')).toBe(false)
+    expect(has(w, 'step-1-bypassed')).toBe(false)
+    expect(has(w, 'step-3-bypassed')).toBe(false)
+  })
+
+  it('lists the plain inputs the frame got', async () => {
+    const w = mountNested()
+    await w.get('[data-testid="call-1-toggle"]').trigger('click')
+    const box = w.get('[data-testid="frame-1-inputs"]')
+    expect(box.findAll('li').map((l) => l.attributes('data-testid'))).toEqual(['frame-1-input-target', 'frame-1-input-limit'])
+    expect(w.get('[data-testid="frame-1-input-target"]').text()).toBe(`input.target${t('trace.inputs.got.snapshot', { path: 'reply_message' })}`)
+    expect(w.get('[data-testid="frame-1-input-limit"]').text()).toBe('input.limit3')
+  })
+
+  it('shows for each data input what was filled in and what it read, naming call inputs after the start node of the sub blueprint', () => {
+    const w = mountNested()
+    const row = (k: string) => w.get(`[data-testid="inputs-1-${k}"]`)
+    expect(row('i_target').get('.tv-input-name').text()).toBe('target')
+    expect(w.get('[data-testid="inputs-1-i_target-filled"]').text()).toBe('evt.reply_message')
+    expect(w.get('[data-testid="inputs-1-i_target-got"]').text()).toBe(t('trace.inputs.got.snapshot', { path: 'reply_message' }))
+    expect(row('i_limit').get('.tv-input-name').text()).toBe('limit')
+    expect(w.get('[data-testid="inputs-1-i_limit-filled"]').text()).toBe(`${t('trace.inputs.const')}3`)
+    expect(w.get('[data-testid="inputs-1-i_limit-got"]').text()).toBe('3')
+    expect(has(w, 'inputs-0')).toBe(false)
+  })
+
+  it('falls back to the input ID when the graph of the sub blueprint is not there', () => {
+    const w = mountNested(nestedTrace(), {})
+    expect(w.get('[data-testid="inputs-1-i_target"] .tv-input-name').text()).toBe('i_target')
+  })
+
+  it('says a data input read empty, and where it read it from', () => {
+    const w = mountNested(
+      v4Trace({
+        steps: [
+          sourceStep(),
+          step('d1', 'delete_message', {
+            inputs: { message: { ref: 'evt.reply_message', got: { nil: true, snapshot: 'reply_message' } }, other: { ref: 'evt.sender', got: { nil: true } } },
+          }),
+        ],
+      }),
+    )
+    expect(w.get('[data-testid="inputs-1-message-filled"]').text()).toBe('evt.reply_message')
+    expect(w.get('[data-testid="inputs-1-message-got"]').text()).toBe(t('trace.inputs.got.nilAt', { path: 'reply_message' }))
+    expect(w.get('[data-testid="inputs-1-other-got"]').text()).toBe(t('trace.inputs.got.nil'))
+  })
+
+  it('marks a record step whose replied-to subject was not there', async () => {
+    const w = mountNested()
+    await w.get('[data-testid="call-1-toggle"]').trigger('click')
+    expect(w.get('[data-testid="step-1.2-subject-missing"]').text()).toBe(t('trace.record.subjectMissing'))
+    expect(w.get('[data-testid="record-1.2-subject-missing"]').text()).toBe(t('trace.record.subjectMissingHint'))
+    expect(w.findAll('[data-testid$="-subject-missing"]').map((e) => e.attributes('data-testid'))).toEqual(['step-1.2-subject-missing', 'record-1.2-subject-missing'])
+  })
+
+  it('opens the calls on the way down to a step it is asked to show', async () => {
+    const scrolled: Element[] = []
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this)
+    }
+    const w = mountNested()
+    ;(w.vm as unknown as { show: (id: string, frame?: string) => void }).show('skip', 'main/3')
+    await flushPromises()
+    expect(w.get('[data-testid="call-3-toggle"]').attributes('aria-expanded')).toBe('true')
+    expect(w.get('[data-testid="call-1-toggle"]').attributes('aria-expanded')).toBe('false')
+    expect(scrolled).toEqual([w.get('[data-testid="step-3.2"]').element])
+  })
+
+  it('tells which frame a picked step belongs to, leaving it out for the main blueprint', async () => {
+    const w = mountNested()
+    await w.get('[data-testid="step-4"] .tv-step-title').trigger('click')
+    expect(w.emitted('select')!.at(-1)).toStrictEqual(['a1', true])
+    await w.get('[data-testid="call-3-toggle"]').trigger('click')
+    await w.get('[data-testid="step-3.2"] .tv-step-title').trigger('click')
+    expect(w.emitted('select')!.at(-1)).toStrictEqual(['skip', true, 'main/3'])
+    await w.get('[data-testid="step-3.1"] .tv-step-title').trigger('mouseenter')
+    expect(w.emitted('select')!.at(-1)).toStrictEqual(['cnd', false, 'main/3'])
+  })
+
+  it('marks as focused only the step of the frame that is selected', async () => {
+    const w = mountNested()
+    await w.get('[data-testid="call-1-toggle"]').trigger('click')
+    await w.get('[data-testid="call-3-toggle"]').trigger('click')
+    await w.setProps({ selected: 'cnd', selectedFrame: 'main/3' })
+    expect(w.findAll('.tv-step.focused').map((e) => e.attributes('data-testid'))).toEqual(['step-3.1'])
+  })
+
+  it('asks to show a call on the canvas', async () => {
+    const w = mountNested()
+    await w.get('[data-testid="call-3-canvas"]').trigger('click')
+    expect(w.emitted('openFrame')).toEqual([['main/3']])
   })
 })

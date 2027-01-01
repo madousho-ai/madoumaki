@@ -20,7 +20,8 @@ export interface GraphIssues {
 
 export const NO_ISSUES: GraphIssues = { graph: [], nodes: new Map(), edges: new Map() }
 
-export const UNCONNECTED = 'input_unconnected'
+// 后端对没填的必填数据输入报 required @ nodes/<id>/inputs/<名字>；数据输入不在画布上，NodeShell 的端口标记已不会命中
+export const UNCONNECTED = 'required'
 
 function push<T>(m: Map<string, T[]>, key: string, v: T) {
   m.set(key, [...(m.get(key) ?? []), v])

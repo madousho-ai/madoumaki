@@ -205,7 +205,7 @@ func refsAt(src string) ([]Ref, *Issue) {
 	}
 	var reads []valueRead
 	eachPathIn(node, nil, nil, func(p path, nilOnly bool) {
-		// 和 nil 比较的若在参与者的字段下面（如 src.sender.personal_channel != nil），比较结果取决于查到的值，要算读到。
+		// 和 nil 比较的若在参与者的字段下面（如 evt.sender.personal_channel != nil），比较结果取决于查到的值，要算读到。
 		if !nilOnly || len(p.segs) > 1 {
 			reads = append(reads, valueRead{key: refKey(p), path: p.String(), from: p.from})
 		}
@@ -237,4 +237,36 @@ func refsAt(src string) ([]Ref, *Issue) {
 		refs[i].Paths = paths[[2]string{refs[i].Root, refs[i].Field}]
 	}
 	return refs, nil
+}
+
+type Occurrence struct {
+	Root     string
+	Path     string
+	From, To int
+}
+
+// RefOccurrences 不像 Refs 那样合并重复：改名要改到每一处。解析不过时返回 nil。
+func RefOccurrences(src string) []Occurrence {
+	occ, iss := occurrencesAt(src)
+	if iss != nil {
+		return nil
+	}
+	for i := range occ {
+		occ[i].From = utf16At(src, occ[i].From)
+		occ[i].To = utf16At(src, occ[i].To)
+	}
+	return occ
+}
+
+func occurrencesAt(src string) ([]Occurrence, *Issue) {
+	node, iss := parse(src)
+	if iss != nil {
+		return nil, iss
+	}
+	var out []Occurrence
+	eachPath(node, nil, func(p path) {
+		out = append(out, Occurrence{Root: p.root, Path: p.String(), From: p.from, To: p.ident.Location().To})
+	})
+	sort.SliceStable(out, func(i, j int) bool { return out[i].From < out[j].From })
+	return out, nil
 }

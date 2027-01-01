@@ -19,7 +19,7 @@ func participantShape(nullable bool) Shape {
 }
 
 // testScope mirrors what the blueprint validator builds: d1 is a Jev decision (answer has no
-// "uncertain", prob is a 0–1 unit), d2 is a non-Jev decision, src is a message event source.
+// "uncertain", prob is a 0–1 unit), d2 is a non-Jev decision, evt is a message event.
 var testScope = Scope{
 	"d1": {Kind: KindStruct, Fields: map[string]Shape{
 		"money": {Kind: KindStruct, Fields: map[string]Shape{
@@ -32,7 +32,7 @@ var testScope = Scope{
 			"answer": {Kind: KindString, Values: []string{"yes", "no", "uncertain"}},
 		}},
 	}},
-	"src": {Kind: KindStruct, Fields: map[string]Shape{
+	"evt": {Kind: KindStruct, Fields: map[string]Shape{
 		"message":      {Kind: KindStruct, Fields: map[string]Shape{"text": strShape, "links": listShape}},
 		"sender":       participantShape(false),
 		"reply_sender": participantShape(true),
@@ -68,12 +68,12 @@ func TestCheckClassifiesEachProblem(t *testing.T) {
 		},
 		{
 			name:     "comparing a participant with a string is a type mismatch",
-			src:      `src.sender == "x"`,
+			src:      `evt.sender == "x"`,
 			wantErrs: []Issue{{Code: CodeTypeMismatch, From: 11, To: 13}},
 		},
 		{
 			name:     "invalid regex is reported with the regexp error",
-			src:      `src.message.text matches "("`,
+			src:      `evt.message.text matches "("`,
 			wantErrs: []Issue{{Code: CodeRegex, From: 17, To: 24, Detail: "error parsing regexp: missing closing ): `(`"}},
 		},
 		{
@@ -98,16 +98,16 @@ func TestCheckClassifiesEachProblem(t *testing.T) {
 		},
 		{
 			name:      "a field under a nullable participant only warns",
-			src:       `src.reply_sender.is_bot`,
-			wantWarns: []Issue{{Code: CodeMaybeNil, From: 0, To: 23, Param: "src.reply_sender"}},
+			src:       `evt.reply_sender.is_bot`,
+			wantWarns: []Issue{{Code: CodeMaybeNil, From: 0, To: 23, Param: "evt.reply_sender"}},
 		},
 		{
 			name: "a nil check before the field read silences the nil warning",
-			src:  `src.reply_sender != nil and src.reply_sender.is_bot`,
+			src:  `evt.reply_sender != nil and evt.reply_sender.is_bot`,
 		},
 		{
 			name:     "offsets are counted in UTF-16 code units",
-			src:      `"😀" == src.message.txt`,
+			src:      `"😀" == evt.message.txt`,
 			wantErrs: []Issue{{Code: CodeUnknownField, From: 20, To: 23, Param: "txt"}},
 		},
 	}
@@ -172,20 +172,20 @@ func TestRenderText(t *testing.T) {
 	}{
 		{
 			name:   "large ids are written in full, not in scientific notation",
-			tpl:    `{{ src.sender.id }}`,
-			values: map[string]any{"src": map[string]any{"sender": map[string]any{"id": float64(7000000001)}}},
+			tpl:    `{{ evt.sender.id }}`,
+			values: map[string]any{"evt": map[string]any{"sender": map[string]any{"id": float64(7000000001)}}},
 			want:   "7000000001",
 		},
 		{
 			name:   "lists are joined with a comma and a space",
-			tpl:    `{{ src.message.links }}`,
-			values: map[string]any{"src": map[string]any{"message": map[string]any{"links": []string{"a", "b"}}}},
+			tpl:    `{{ evt.message.links }}`,
+			values: map[string]any{"evt": map[string]any{"message": map[string]any{"links": []string{"a", "b"}}}},
 			want:   "a, b",
 		},
 		{
 			name:   "a missing optional participant renders as empty",
-			tpl:    `{{ src.reply_sender.name }}|`,
-			values: map[string]any{"src": map[string]any{"reply_sender": nil}},
+			tpl:    `{{ evt.reply_sender.name }}|`,
+			values: map[string]any{"evt": map[string]any{"reply_sender": nil}},
 			want:   "|",
 		},
 		{
@@ -215,8 +215,8 @@ func TestCheckTemplateIssues(t *testing.T) {
 	}{
 		{
 			name: "a whole participant cannot be written into text; offsets are UTF-16",
-			tpl:  `😀{{ src.sender }}`,
-			want: []Issue{{Code: CodeTplNeedField, From: 5, To: 15, Param: "src.sender"}},
+			tpl:  `😀{{ evt.sender }}`,
+			want: []Issue{{Code: CodeTplNeedField, From: 5, To: 15, Param: "evt.sender"}},
 		},
 		{
 			name: "an unclosed segment spans to the end of the template",

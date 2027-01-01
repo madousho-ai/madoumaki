@@ -33,12 +33,12 @@ func trace(t *testing.T, c *testutil.Client, groupID, recordID int64) records.Tr
 // step returns the step of node id, failing when the execution did not run it.
 func step(t *testing.T, tr records.Trace, id string) records.Step {
 	t.Helper()
-	for _, s := range tr.Steps {
+	for _, s := range tr.Main.Steps {
 		if s.NodeID == id {
 			return s
 		}
 	}
-	t.Fatalf("trace %s has no step for node %s; steps %s", tr.ID, id, mustJSON(t, tr.Steps))
+	t.Fatalf("trace %s has no step for node %s; steps %s", tr.Task, id, mustJSON(t, tr.Main.Steps))
 	return records.Step{}
 }
 

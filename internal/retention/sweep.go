@@ -47,6 +47,7 @@ func (s *Service) Sweep(ctx context.Context) error {
 		{"usage", s.sweepUsage},
 		{"left groups", s.sweepLeft},
 		{"group kv", s.sweepGroupKV},
+		{"blueprint gc", s.sweepBlueprintGC},
 	} {
 		if err := step.run(ctx); err != nil {
 			s.o.Log.WarnContext(ctx, "retention sweep failed", "step", step.name, "err", err)
@@ -86,17 +87,37 @@ func (s *Service) sweepRecords(ctx context.Context) error {
 	return nil
 }
 
+// sweepBlueprintGC runs after the records step and on every group, not only where records were trimmed:
+// a commit becomes removable when its keep time runs out, whether or not a record went away (F12).
+func (s *Service) sweepBlueprintGC(ctx context.Context) error {
+	if s.o.GC == nil {
+		return nil
+	}
+	var ids []int64
+	if err := s.o.DB.WithContext(ctx).Model(&store.Group{}).Order("id").Pluck("id", &ids).Error; err != nil {
+		return err
+	}
+	failed := 0
+	for _, id := range ids {
+		if err := s.o.GC(ctx, id); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			s.o.Log.WarnContext(ctx, "retention blueprint gc failed", "group_id", id, "err", err)
+			failed++
+		}
+	}
+	if failed > 0 {
+		return fmt.Errorf("%d groups failed", failed)
+	}
+	return nil
+}
+
 func (s *Service) trimGroup(ctx context.Context, groupID int64, l Limits) error {
 	var errs []error
 	for _, t := range []store.Trimmable{store.TrimRecords, store.TrimActionLogs} {
-		n, err := s.trimTable(ctx, t, groupID, l)
-		if err != nil {
+		if _, err := s.trimTable(ctx, t, groupID, l); err != nil {
 			errs = append(errs, err)
-		}
-		if t == store.TrimRecords && n > 0 && s.o.GC != nil {
-			if err := s.o.GC(ctx, groupID); err != nil {
-				errs = append(errs, fmt.Errorf("gc: %w", err))
-			}
 		}
 	}
 	return errors.Join(errs...)

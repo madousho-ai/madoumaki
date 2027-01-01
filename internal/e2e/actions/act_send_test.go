@@ -37,8 +37,8 @@ func TestACT9_SendMessageMentionsSender(t *testing.T) {
 			env := testutil.StartApp(t, testutil.AppOptions{})
 			g := env.ServeGroup(t, testutil.GroupOptions{})
 			owner := env.Login(t, g.Owner)
-			env.EnableBlueprint(t, owner, g.ID, "notice", bp.Chain(bp.Message,
-				bp.SendMessage("{{ src.sender.name }} 的消息已删除", 0).Wire("@mention", "sender")))
+			bp.CommitMain(t, env, g.ID, owner.TelegramID, bp.Chain(bp.Message,
+				bp.SendMessage("{{ evt.sender.name }} 的消息已删除", 0).Input("@mention", "evt.sender")))
 
 			env.TG.PushGroupMessage(g.ChatID, models.Message{From: &models.User{ID: 500, FirstName: c.sender}, Text: "x"})
 			env.Settle(t)
@@ -73,7 +73,7 @@ func TestACT11_SendRateLimit(t *testing.T) {
 	const member = int64(500)
 	g := env.ServeGroup(t, testutil.GroupOptions{Members: []int64{member}})
 	owner := env.Login(t, g.Owner)
-	id := env.EnableBlueprint(t, owner, g.ID, "notice", bp.Chain(bp.Message, bp.SendMessage("注意", 0).Ref("send")))
+	id := bp.CommitMain(t, env, g.ID, owner.TelegramID, bp.Chain(bp.Message, bp.SendMessage("注意", 0).Ref("send"))).Main
 	debug(t, owner, g.ID, id)
 
 	env.TG.PushGroupText(g.ChatID, member, "a")
@@ -100,7 +100,7 @@ func TestACT11_SendRateLimit(t *testing.T) {
 		s := step(t, tr, "send")
 		steps[tr.Outcome+"/"+s.Status+"/"+s.Action.Result]++
 	}
-	if want := map[string]int{"ended/ok/ok": 1, "ended/ok/rate_limited": 1}; !maps.Equal(steps, want) {
+	if want := map[string]int{"ok/ok/ok": 1, "ok/ok/rate_limited": 1}; !maps.Equal(steps, want) {
 		t.Errorf("outcome/step status/action result %v, want %v", steps, want)
 	}
 }
@@ -121,8 +121,8 @@ func TestACT12_ReplyToDeletedMessage(t *testing.T) {
 	const member = int64(500)
 	g := env.ServeGroup(t, testutil.GroupOptions{Members: []int64{member}})
 	owner := env.Login(t, g.Owner)
-	env.EnableBlueprint(t, owner, g.ID, "warn", bp.Chain(bp.Message,
-		bp.Delete(), bp.SendMessage("警告", 0).Wire("@reply", "message")))
+	bp.CommitMain(t, env, g.ID, owner.TelegramID, bp.Chain(bp.Message,
+		bp.Delete(), bp.SendMessage("警告", 0).Input("@reply", "evt.message")))
 
 	env.TG.PushGroupText(g.ChatID, member, "x")
 	env.Settle(t)
@@ -143,13 +143,13 @@ func TestACT12_ReplyToDeletedMessage(t *testing.T) {
 func TestACT13_DMOwner(t *testing.T) {
 	t.Parallel()
 	const chatID, msgID = int64(-1001234567890), 777
-	const header = "来自群「测试群」的蓝图「广告」\n\n可疑\n\n"
+	const header = "来自群「测试群」的蓝图「主蓝图」\n\n可疑\n\n"
 	run := func(t *testing.T, chain ...bp.Node) (*testutil.AppEnv, testutil.ServedGroup, int64, faketg.SentMessage) {
 		t.Helper()
 		env := testutil.StartApp(t, testutil.AppOptions{Configure: zhLocale})
 		g := env.ServeGroup(t, testutil.GroupOptions{ChatID: chatID, Title: "测试群"})
 		owner := env.Login(t, g.Owner)
-		id := env.EnableBlueprint(t, owner, g.ID, "广告", bp.Chain(bp.Message, chain...))
+		id := bp.CommitMain(t, env, g.ID, owner.TelegramID, bp.Chain(bp.Message, chain...)).Main
 		debug(t, owner, g.ID, id)
 		env.TG.PushGroupMessage(g.ChatID, models.Message{ID: msgID, From: &models.User{ID: 500, FirstName: "Bob"}, Text: "x"})
 		// The DM header carries the group title, and Settle renames the group for a moment.
@@ -164,14 +164,14 @@ func TestACT13_DMOwner(t *testing.T) {
 
 	t.Run("link to the message", func(t *testing.T) {
 		t.Parallel()
-		_, _, _, dm := run(t, bp.DMAdmins("owner", "可疑").Wire("@about", "message"))
+		_, _, _, dm := run(t, bp.DMAdmins("owner", "可疑").Input("@about", "evt.message"))
 		if want := header + "https://t.me/c/1234567890/777"; dm.Text != want {
 			t.Errorf("DM %q, want %q", dm.Text, want)
 		}
 	})
 	t.Run("message deleted before", func(t *testing.T) {
 		t.Parallel()
-		_, _, _, dm := run(t, bp.Delete(), bp.DMAdmins("owner", "可疑").Wire("@about", "message"))
+		_, _, _, dm := run(t, bp.Delete(), bp.DMAdmins("owner", "可疑").Input("@about", "evt.message"))
 		if want := header + "这条消息已删除，48 小时内可在群的「最近操作」里看到"; dm.Text != want {
 			t.Errorf("DM %q, want %q", dm.Text, want)
 		}
@@ -183,7 +183,7 @@ func TestACT13_DMOwner(t *testing.T) {
 		if len(trs) != 1 {
 			t.Fatalf("traces %d, want 1", len(trs))
 		}
-		want := header + "执行记录：" + env.BaseURL + "/groups/" + itoa(g.ID) + "/records/by-trace/" + trs[0].ID
+		want := header + "执行记录：" + env.BaseURL + "/groups/" + itoa(g.ID) + "/records/by-trace/" + trs[0].Task
 		if dm.Text != want {
 			t.Errorf("DM %q, want %q", dm.Text, want)
 		}
@@ -198,7 +198,7 @@ func TestACT14_DMOneAdminNotStarted(t *testing.T) {
 	g := env.ServeGroup(t, testutil.GroupOptions{Admins: []int64{started, silent}})
 	env.TG.SetDMState(silent, faketg.DMNotStarted)
 	owner := env.Login(t, g.Owner)
-	id := env.EnableBlueprint(t, owner, g.ID, "dm", bp.Chain(bp.Message, bp.DMAdmins("selected", "可疑", started, silent).Ref("dm")))
+	id := bp.CommitMain(t, env, g.ID, owner.TelegramID, bp.Chain(bp.Message, bp.DMAdmins("selected", "可疑", started, silent).Ref("dm"))).Main
 	debug(t, owner, g.ID, id)
 
 	env.TG.PushGroupText(g.ChatID, 500, "x")
@@ -229,7 +229,7 @@ func TestACT14_DMOneAdminNotStarted(t *testing.T) {
 		t.Errorf("log for %d: %s/%v, want undelivered/not_started", silent, l.Result, deref(l.Reason))
 	}
 	trs := traces(t, owner, g.ID, id)
-	if len(trs) != 1 || trs[0].Outcome != "ended" {
+	if len(trs) != 1 || trs[0].Outcome != "ok" {
 		t.Fatalf("traces %+v, want one ended", trs)
 	}
 	if s := step(t, trs[0], "dm"); s.Status != "ok" || s.Error != nil {
@@ -243,7 +243,7 @@ func TestACT15_DMMergedWithinWindow(t *testing.T) {
 	env := testutil.StartApp(t, testutil.AppOptions{Configure: zhLocale, UseMiniredis: true})
 	g := env.ServeGroup(t, testutil.GroupOptions{Title: "测试群"})
 	owner := env.Login(t, g.Owner)
-	env.EnableBlueprint(t, owner, g.ID, "广告", bp.Chain(bp.Message, bp.DMAdmins("owner", "可疑")))
+	bp.CommitMain(t, env, g.ID, owner.TelegramID, bp.Chain(bp.Message, bp.DMAdmins("owner", "可疑")))
 
 	for _, text := range []string{"a", "b", "c"} {
 		env.TG.PushGroupText(g.ChatID, 500, text)
@@ -269,7 +269,7 @@ func TestACT15_DMMergedWithinWindow(t *testing.T) {
 	if len(dms) != 2 {
 		t.Fatalf("owner got %d DMs, want 2", len(dms))
 	}
-	if want := "来自群「测试群」的蓝图「广告」\n\n可疑\n\n另有 2 条"; dms[1].Text != want {
+	if want := "来自群「测试群」的蓝图「主蓝图」\n\n可疑\n\n另有 2 条"; dms[1].Text != want {
 		t.Errorf("DM after the window %q, want %q", dms[1].Text, want)
 	}
 }

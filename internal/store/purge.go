@@ -26,11 +26,15 @@ func PurgeGroupContent(ctx context.Context, tx *gorm.DB, groupID int64, at time.
 	if _, _, err := ClearServiceBot(ctx, tx, groupID, UnboundGroupPurged, at); err != nil {
 		return translate(err)
 	}
-	// Steps 1–5 must run in this order: versions have no foreign key to blueprints, so they do not go
-	// with them and are deleted by hand; records → versions and blueprints → folders do not cascade,
-	// so deleting in another order is blocked by those foreign keys.
+	// head_commit_id has no foreign key but points at a commit deleted below, so it is cleared first.
+	if err := tx.Model(&Group{}).Where("id = ?", groupID).UpdateColumn("head_commit_id", nil).Error; err != nil {
+		return translate(err)
+	}
+	// The blueprint steps must run in this order: records → commits, commit items → versions and
+	// commit items → blueprints do not cascade, so deleting in another order is blocked by those
+	// foreign keys; versions have no foreign key to blueprints and are deleted by hand.
 	for _, m := range []any{
-		&ExecutionRecord{}, &ActionLog{}, &BlueprintVersion{}, &Blueprint{}, &BlueprintFolder{},
+		&ExecutionRecord{}, &ActionLog{}, &BlueprintCommit{}, &BlueprintVersion{}, &BlueprintBypass{}, &Blueprint{},
 		&GroupLLMUpstream{}, &GroupAdmin{}, &ImageRef{}, &GroupKVItem{}, &GroupKVKey{}, &GroupKVStats{}, &UserBotGrant{},
 	} {
 		if err := tx.Where("group_id = ?", groupID).Delete(m).Error; err != nil {
@@ -47,7 +51,7 @@ func PurgeGroupContent(ctx context.Context, tx *gorm.DB, groupID int64, at time.
 		"llm_upstream_delegation":  false,
 		"record_export_delegation": false,
 		"service_bot_delegation":   false,
-		"send_nodes_delegation":    false,
+		"main_blueprint_disabled":  false,
 		"retention_records":        nil,
 		"retention_days":           nil,
 		"admins_synced_at":         nil,

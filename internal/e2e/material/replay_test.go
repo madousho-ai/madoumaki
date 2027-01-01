@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/madousho-ai/madoumaki/internal/nodes"
 	"github.com/madousho-ai/madoumaki/internal/testutil/bp"
 	"github.com/madousho-ai/madoumaki/internal/testutil/fakellm"
 	"github.com/madousho-ai/madoumaki/internal/testutil/faketg"
@@ -20,8 +21,8 @@ func TestMAT10_DryRunReplaysRecord(t *testing.T) {
 	f := start(t, nil)
 	f.allowImages(t)
 	f.setGrants(t, grantSet{Images: true, ImageStorage: true})
-	g := bp.ChainFrom(bp.MessageSource().Set("images", true).Set("sender_profile", false), f.decision(), bp.Record().Set("image_storage", "stored"))
-	id := f.EnableBlueprint(t, f.owner, f.g.ID, "replay", g)
+	g := bp.ChainFrom(bp.MessageSource().Enrich(nodes.EnrichImages), f.decision(), bp.Record().Set("image_storage", "stored"))
+	bp.CommitMain(t, f, f.g.ID, f.owner.TelegramID, g)
 	f.TG.AddFile("p1", "p1-u", pngOf(t, 300, 200))
 	m := photo("p1", 300, 200)
 	m.Caption = "原样的说明文字"
@@ -34,7 +35,7 @@ func TestMAT10_DryRunReplaysRecord(t *testing.T) {
 	f.TG.SetFileMode("p1", faketg.FileGone)
 	getFiles := len(f.TG.Calls("getFile"))
 
-	r := f.dryRun(t, f.owner, id, g, recordSample(rec.ID), nil)
+	r := f.dryRun(t, f.owner, g, recordSample(rec.ID), nil)
 	r.MustStatus(t, http.StatusOK)
 	body := f.lastDecisionBody(t)
 	if n := len(f.decisionBodies()); n != 2 {

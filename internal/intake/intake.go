@@ -7,23 +7,22 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"time"
 
 	"gorm.io/gorm"
 
-	"github.com/madousho-ai/madoumaki/internal/blueprint"
 	"github.com/madousho-ai/madoumaki/internal/groups"
 	"github.com/madousho-ai/madoumaki/internal/kv"
 	"github.com/madousho-ai/madoumaki/internal/material"
-	"github.com/madousho-ai/madoumaki/internal/nodes"
 	"github.com/madousho-ai/madoumaki/internal/queue"
 	"github.com/madousho-ai/madoumaki/internal/store"
 )
 
 const (
 	ReasonNotServing    = "not_serving"
-	ReasonNoBlueprint   = "no_blueprint"
-	ReasonExcluded      = "excluded"
+	ReasonMainDisabled  = "main_disabled"
+	ReasonNotWired      = "not_wired"
 	ReasonDuplicate     = "duplicate"
 	ReasonStageFailed   = "stage_failed"
 	ReasonEnqueueFailed = "enqueue_failed"
@@ -43,14 +42,11 @@ type Groups interface {
 	ServiceState(ctx context.Context, g *store.Group) (groups.ServiceState, error)
 }
 
-type CandidatesFunc func(ctx context.Context, groupID int64, event string) ([]blueprint.Candidate, error)
-
 type Options struct {
 	DB         *gorm.DB
 	KV         *kv.Store
 	Queue      queue.Queue
 	Groups     Groups
-	Blueprints CandidatesFunc
 	Clock      func() time.Time
 	StagingTTL time.Duration
 	DedupTTL   time.Duration
@@ -60,7 +56,6 @@ type Options struct {
 
 type Staged struct {
 	Snapshot   material.Snapshot `json:"snapshot"`
-	Facts      nodes.Facts       `json:"facts"`
 	AcceptedAt time.Time         `json:"accepted_at"`
 }
 
@@ -84,12 +79,6 @@ func New(o Options) *Service {
 	if o.Log == nil {
 		o.Log = slog.Default()
 	}
-	if o.Blueprints == nil {
-		db := o.DB
-		o.Blueprints = func(ctx context.Context, groupID int64, event string) ([]blueprint.Candidate, error) {
-			return blueprint.Candidates(ctx, db, groupID, event)
-		}
-	}
 	return &Service{o: o}
 }
 
@@ -98,20 +87,9 @@ func (s *Service) Accept(ctx context.Context, src Source, chatID int64, snap mat
 	ctx, cancel := context.WithTimeout(ctx, s.o.Timeout)
 	defer cancel()
 
-	var (
-		evID   int64
-		seen   string
-		edited bool
-	)
-	switch {
-	case snap.Event == material.EventMessage && snap.Message != nil:
-		evID = int64(snap.Message.ID)
-		edited = snap.Message.EditDate != 0
-	case snap.Event == material.EventMemberJoin && snap.Join != nil:
-		evID = snap.Join.Member.ID
-	case snap.Event == material.EventJoinRequest && snap.JoinRequest != nil:
-		evID = snap.JoinRequest.Applicant.ID
-	default:
+	var seen string
+	evID, ok := EventID(snap)
+	if !ok {
 		return nil
 	}
 	g, err := store.GetGroupByChatID(ctx, s.o.DB, chatID)
@@ -131,39 +109,27 @@ func (s *Service) Accept(ctx context.Context, src Source, chatID int64, snap mat
 		return nil
 	}
 
-	cands, err := s.o.Blueprints(ctx, g.ID, snap.Event)
+	// Checked before wiring: while disabled every event reports main_disabled, and none is run later.
+	if g.MainBlueprintDisabled {
+		s.drop(chatID, g.ID, evID, ReasonMainDisabled)
+		return nil
+	}
+	wired, err := s.wired(ctx, g, snap.Event)
 	if err != nil {
 		return err
 	}
-	if len(cands) == 0 {
-		s.drop(chatID, g.ID, evID, ReasonNoBlueprint)
+	if !wired {
+		s.drop(chatID, g.ID, evID, ReasonNotWired)
 		return nil
 	}
 
-	var facts nodes.Facts
 	switch {
 	case snap.JoinRequest != nil:
 		seen = kv.SeenJoinRequestKey(g.ID, snap.JoinRequest.Applicant.ID, int64(snap.JoinRequest.Date))
 	case snap.Join != nil:
-		facts, err = s.joinFacts(ctx, g, snap.Join)
 		seen = kv.SeenJoinKey(g.ID, snap.Join.Member.ID, int64(snap.Join.Date))
 	default:
-		facts, err = s.messageFacts(ctx, g, snap.Message)
 		seen = kv.SeenMsgKey(g.ID, st.BotID, int64(snap.Message.ID), int64(snap.Message.EditDate))
-	}
-	if err != nil {
-		return err
-	}
-	accepted := false
-	for _, c := range cands {
-		if !blueprint.Excluded(c.SourceConfig, facts, edited) {
-			accepted = true
-			break
-		}
-	}
-	if !accepted {
-		s.drop(chatID, g.ID, evID, ReasonExcluded)
-		return nil
 	}
 
 	fresh, err := s.o.KV.SetNX(ctx, seen, s.o.DedupTTL)
@@ -178,7 +144,7 @@ func (s *Service) Accept(ctx context.Context, src Source, chatID int64, snap mat
 	taskID, err := newTaskID()
 	if err == nil {
 		var raw []byte
-		raw, err = json.Marshal(Staged{Snapshot: snap, Facts: facts, AcceptedAt: s.o.Clock().UTC().Truncate(time.Millisecond)})
+		raw, err = json.Marshal(Staged{Snapshot: snap, AcceptedAt: s.o.Clock().UTC().Truncate(time.Millisecond)})
 		if err == nil {
 			err = s.o.KV.SetJSON(ctx, kv.TaskKey(taskID), raw, s.o.StagingTTL)
 		}
@@ -197,32 +163,34 @@ func (s *Service) Accept(ctx context.Context, src Source, chatID int64, snap mat
 	return nil
 }
 
-func (s *Service) messageFacts(ctx context.Context, g *store.Group, m *material.Message) (nodes.Facts, error) {
-	f := nodes.MessageFacts{AutomaticForward: m.IsAutomaticForward}
+// EventID is the ID drop logs identify an event by: the message ID, or the joining / applying user's ID.
+func EventID(snap material.Snapshot) (int64, bool) {
 	switch {
-	case m.SenderChat != nil:
-		f.SenderIsAdmin = m.SenderChat.ID == g.ChatID
-	case m.From != nil:
-		f.SenderIsBot = m.From.IsBot
-		_, err := store.GetGroupAdmin(ctx, s.o.DB, g.ID, m.From.ID)
-		if err != nil && !errors.Is(err, store.ErrNotFound) {
-			return nodes.Facts{}, err
-		}
-		f.SenderIsAdmin = err == nil
+	case snap.Event == material.EventMessage && snap.Message != nil:
+		return int64(snap.Message.ID), true
+	case snap.Event == material.EventMemberJoin && snap.Join != nil:
+		return snap.Join.Member.ID, true
+	case snap.Event == material.EventJoinRequest && snap.JoinRequest != nil:
+		return snap.JoinRequest.Applicant.ID, true
 	}
-	return nodes.Facts{Message: &f}, nil
+	return 0, false
 }
 
-func (s *Service) joinFacts(ctx context.Context, g *store.Group, j *material.Join) (nodes.Facts, error) {
-	f := nodes.JoinFacts{MemberIsBot: j.Member.IsBot}
-	if material.JoinMethod(*j) == material.JoinByAdded {
-		_, err := store.GetGroupAdmin(ctx, s.o.DB, g.ID, j.Actor.ID)
-		if err != nil && !errors.Is(err, store.ErrNotFound) {
-			return nodes.Facts{}, err
-		}
-		f.AddedByAdmin = err == nil
+// wired reports whether the head commit's main blueprint has anything after this event's source; the
+// commit stores that list so intake needs no graph.
+func (s *Service) wired(ctx context.Context, g *store.Group, event string) (bool, error) {
+	if g.HeadCommitID == nil {
+		return false, nil
 	}
-	return nodes.Facts{Join: &f}, nil
+	c, _, err := store.GetCommit(ctx, s.o.DB, g.ID, *g.HeadCommitID)
+	if err != nil {
+		return false, err
+	}
+	var events []string
+	if err := json.Unmarshal([]byte(c.WiredEvents), &events); err != nil {
+		return false, err
+	}
+	return slices.Contains(events, event), nil
 }
 
 func (s *Service) drop(chatID, groupID, eventID int64, reason string) {

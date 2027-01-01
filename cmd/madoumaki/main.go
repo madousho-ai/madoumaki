@@ -31,6 +31,7 @@ commands:
   openapi      export the OpenAPI document
   reference    export the blueprint reference data for the docs site
   static       export the server constants the web mock backend and tests read
+  id-lists     export the config lists merged item by item, for the web editor
   healthcheck  probe /healthz for Compose health checks
   secrets reset  clear all stored LLM upstream keys and user bot tokens (when secrets.key is lost)
   version      print the version (-v for details, --json for JSON)
@@ -54,6 +55,8 @@ func run(args []string) int {
 		return reference(args[1:])
 	case "static":
 		return writeJSON("static", args[1:], ops.Static())
+	case "id-lists":
+		return writeJSON("id-lists", args[1:], blueprint.IDLists())
 	case "healthcheck":
 		return healthcheck(args[1:])
 	case "secrets":

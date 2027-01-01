@@ -41,8 +41,8 @@ func TestSVC9_BotProcessHandover(t *testing.T) {
 	s := serveWithUserBot(t, env, 7009, testutil.GroupOptions{Members: []int64{500}})
 	b, x := s.G, s.X
 	ownerA := env.Login(t, a.Owner)
-	env.EnableBlueprint(t, ownerA, a.ID, "rec", bp.Chain(bp.Message, bp.Record()))
-	env.EnableBlueprint(t, s.Owner, b.ID, "rec", bp.Chain(bp.Message, bp.Record()))
+	bp.CommitMain(t, env, a.ID, ownerA.TelegramID, bp.Chain(bp.Message, bp.Record()))
+	bp.CommitMain(t, env, b.ID, s.Owner.TelegramID, bp.Chain(bp.Message, bp.Record()))
 
 	push := func(n int) {
 		for range n {

@@ -101,7 +101,6 @@ type GroupBody struct {
 
 	NotServingReason *string             `json:"not_serving_reason" nullable:"true" doc:"null while serving; one of not_admitted, main_bot_absent, none_selected, unbound, instance_not_granted, bot_missing, bot_disabled, registrant_banned, token_invalid, occupied, bot_absent, not_allowed"`
 	ServiceBot       GroupServiceBotBody `json:"service_bot"`
-	SendNodes        GroupSendNodesBody  `json:"send_nodes"`
 }
 
 type GroupServiceBotBody struct {
@@ -110,10 +109,6 @@ type GroupServiceBotBody struct {
 	Username   *string `json:"username" nullable:"true"`
 	Implicit   bool    `json:"implicit" doc:"An allowlisted group that never chose one uses the instance bot"`
 	Delegation bool    `json:"delegation" doc:"Admins may change the group service bot"`
-}
-
-type GroupSendNodesBody struct {
-	Delegation bool `json:"delegation" doc:"Admins may configure send nodes"`
 }
 
 func serviceBotUsername(kind string, bot BotStatus) *string {
@@ -180,7 +175,6 @@ func groupBody(ctx context.Context, svc *groups.Service, rx *recordexports.Servi
 		NotServingReason: reasonPtr(d.NotServingReason),
 		ServiceBot: GroupServiceBotBody{BotID: d.ServiceBot.BotID, Username: groupServiceBotUsername(d.ServiceBot.Kind, d.ServiceBot.Username, bot),
 			Implicit: d.ServiceBot.Implicit, Delegation: d.ServiceBot.Delegation},
-		SendNodes: GroupSendNodesBody{Delegation: d.SendNodes.Delegation},
 	}
 	b.ServiceBot.Kind = reasonPtr(d.ServiceBot.Kind)
 	if grant.AdminType != "" {

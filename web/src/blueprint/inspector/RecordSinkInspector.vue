@@ -1,21 +1,33 @@
 <script setup lang="ts">
 import { computed, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { GrantSet } from '../../api/gen/types.gen'
+import type { BlueprintOptions, GrantSet } from '../../api/gen/types.gen'
 import AppIcon from '../../components/AppIcon.vue'
 import { IMAGE_STORAGE, type ImageStorage, type RecordConfig } from '../config'
 import { fieldIssues, issuesUnder, type Issue } from '../issues'
 import FieldIssues from './FieldIssues.vue'
+import NodeInputs, { type NodeInputValues } from './NodeInputs.vue'
+import type { Scope } from '../expr/complete'
 import SegControl from '../../components/SegControl.vue'
 
-const props = defineProps<{ config: RecordConfig; grants?: GrantSet | null; issues?: Issue[]; warnings?: Issue[]; readonly?: boolean }>()
-const emit = defineEmits<{ update: [config: RecordConfig] }>()
+const props = defineProps<{
+  config: RecordConfig
+  grants?: GrantSet | null
+  issues?: Issue[]
+  warnings?: Issue[]
+  readonly?: boolean
+  options?: BlueprintOptions | null
+  inputs?: NodeInputValues
+  event?: string
+  scope?: Scope
+}>()
+const emit = defineEmits<{ update: [config: RecordConfig]; 'update-inputs': [inputs: NodeInputValues] }>()
 const { t } = useI18n()
 
 const current = computed<ImageStorage>(() => (props.config.image_storage === 'stored' ? 'stored' : 'metadata'))
 const granted = computed(() => !props.grants || props.grants.image_storage)
 const storageWarnings = computed(() => fieldIssues(props.warnings, 'config/image_storage'))
-const notGranted = computed(() => storageWarnings.value.some((w) => w.code === 'not_granted'))
+const notGranted = computed(() => storageWarnings.value.some((w) => w.code === 'grant_off'))
 const inactive = computed(() => storageWarnings.value.some((w) => w.code === 'image_storage_inactive'))
 const locked = (v: ImageStorage) => v === 'stored' && !granted.value
 const otherIssues = computed(() => issuesUnder(props.issues, 'config').filter((i) => i.path !== 'config/image_storage'))
@@ -34,6 +46,17 @@ function pick(v: ImageStorage) {
 
 <template>
   <div class="bp-fields">
+    <NodeInputs
+      kind="record_sink"
+      :options="options"
+      :inputs="inputs"
+      :event="event"
+      :scope="scope"
+      :issues="issues"
+      :warnings="warnings"
+      :readonly="readonly"
+      @update-inputs="(v) => emit('update-inputs', v)"
+    />
     <fieldset class="rg-field bp-storage">
       <legend class="label">
         {{ t('blueprintEditor.record.imageStorage') }}

@@ -30,8 +30,8 @@ func TestRUN1_ParkedExecutionDoesNotBlockOthers(t *testing.T) {
 	b := env.ServeGroup(t, testutil.GroupOptions{Owner: ownerID})
 	owner := env.Login(t, ownerID)
 	limitKV(t, env, a.ID)
-	env.EnableBlueprint(t, owner, a.ID, "计数", bp.Chain(bp.Message, warnChain(), bp.Record()))
-	env.EnableBlueprint(t, owner, b.ID, "记录", bp.Chain(bp.Message, bp.Record()))
+	bp.CommitMain(t, env, a.ID, ownerID, bp.Chain(bp.Message, warnChain(), bp.Record()))
+	bp.CommitMain(t, env, b.ID, ownerID, bp.Chain(bp.Message, bp.Record()))
 
 	say(env, a.ChatID, 41, "uses the only token")
 	env.WaitRecords(t, a.ID, 1, waitFor)
@@ -71,7 +71,8 @@ func TestRUN2_FullWaitLineFailsAtOnce(t *testing.T) {
 	a := env.ServeGroup(t, testutil.GroupOptions{Owner: ownerID})
 	owner := env.Login(t, ownerID)
 	limitKV(t, env, a.ID)
-	id := env.EnableBlueprint(t, owner, a.ID, "计数", bp.Chain(bp.Message, warnChain(), bp.Record()))
+	bp.CommitMain(t, env, a.ID, ownerID, bp.Chain(bp.Message, warnChain(), bp.Record()))
+	id := bp.MainID(t, env, a.ID)
 
 	say(env, a.ChatID, 41, "uses the only token")
 	env.WaitRecords(t, a.ID, 1, waitFor)
@@ -116,7 +117,7 @@ func TestRUN3_ShutdownWaitsForParkedExecution(t *testing.T) {
 	a := env.ServeGroup(t, testutil.GroupOptions{Owner: ownerID})
 	owner := env.Login(t, ownerID)
 	limitKV(t, env, a.ID)
-	env.EnableBlueprint(t, owner, a.ID, "计数", bp.Chain(bp.Message, warnChain(), bp.Record()))
+	bp.CommitMain(t, env, a.ID, ownerID, bp.Chain(bp.Message, warnChain(), bp.Record()))
 	w := env.StartPeer(t, "worker")
 
 	say(env, a.ChatID, 41, "uses the only token")

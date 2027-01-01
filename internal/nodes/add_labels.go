@@ -22,7 +22,7 @@ func (addLabels) Name() string { return KindAddLabels }
 
 func (addLabels) RefPrefix() string { return "l" }
 
-func (addLabels) ParseConfig(raw json.RawMessage, _ *Source) (Config, []FieldError) {
+func (addLabels) ParseConfig(raw json.RawMessage) (Config, []FieldError) {
 	var errs []FieldError
 	o, ok := parseObj(raw, "", &errs)
 	if !ok {
@@ -72,7 +72,7 @@ func (addLabels) AcceptsNil() bool { return false }
 
 func (addLabels) Shape(Config, string) (condexpr.Shape, bool) { return condexpr.Shape{}, false }
 
-func (addLabels) RefVar(string) string { return "" }
+func (addLabels) Bind(Config, ParseContext) []FieldError { return nil }
 
 func (addLabels) Warnings(context.Context, Checker, int64, Config) []Warning { return nil }
 

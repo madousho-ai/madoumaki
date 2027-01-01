@@ -38,7 +38,7 @@ func TestKV6_FullStore(t *testing.T) {
 	setLimits(t, env, g.ID, new(2), nil, nil, false)
 	setString(t, owner, g.ID, "a", "5")
 	setString(t, owner, g.ID, "b", "x")
-	env.EnableBlueprint(t, owner, g.ID, "fill", bp.Chain(bp.Message,
+	bp.CommitMain(t, env, g.ID, owner.TelegramID, bp.Chain(bp.Message,
 		bp.Record(),
 		bp.KVWrite("set", "c").Set("value", "v"),
 		bp.KVWrite("incr", "a"),
@@ -51,7 +51,7 @@ func TestKV6_FullStore(t *testing.T) {
 	if got, want := kvResult(t, tr, "kvdb2"), `{"value":6,"full":false}`; got != want {
 		t.Fatalf("incr of an existing key on a full store: %s, want %s", got, want)
 	}
-	if tr.Outcome != "ended" {
+	if tr.Outcome != "ok" {
 		t.Fatalf("outcome %q, want ended", tr.Outcome)
 	}
 	if got, want := status(t, owner, g.ID), `{"used":2,"limit":2,"full":true,"disabled":false}`; got != want {

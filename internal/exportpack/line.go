@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"strconv"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -61,34 +62,63 @@ func (p *present[T]) UnmarshalJSON(b []byte) error {
 }
 
 type outTrace struct {
-	ID            string           `json:"id"`
-	TaskID        string           `json:"task_id"`
-	GroupID       int64            `json:"group_id"`
-	BlueprintID   int64            `json:"blueprint_id"`
-	BlueprintName string           `json:"blueprint_name"`
-	VersionID     int64            `json:"version_id"`
-	Version       int              `json:"version"`
-	Event         string           `json:"event"`
-	Trigger       string           `json:"trigger"`
-	Edited        bool             `json:"edited"`
-	EditDate      *time.Time       `json:"edit_date"`
-	StartedAt     time.Time        `json:"started_at"`
-	DurationMS    int64            `json:"duration_ms"`
-	Outcome       string           `json:"outcome"`
-	StoppedFolder bool             `json:"stopped_folder"`
-	Recorded      *string          `json:"recorded"`
-	Labels        []string         `json:"labels"`
-	Enrichment    *outEnrichment   `json:"enrichment,omitempty"`
-	ImageStorage  *outImageStorage `json:"image_storage,omitempty"`
-	Error         *outStepError    `json:"error,omitempty"`
-	Snapshot      outSnapshot      `json:"snapshot"`
-	Subject       string           `json:"subject,omitempty"`
-	Facts         outFacts         `json:"facts"`
-	Profiles      []outProfileUse  `json:"profiles"`
-	Images        []outImageEntry  `json:"images,omitempty"`
-	Steps         []any            `json:"steps"`
-	QueuedMS      *int64           `json:"queued_ms,omitempty"`
-	Bot           *outTraceBot     `json:"bot,omitempty"`
+	Task       string           `json:"task"`
+	GroupID    int64            `json:"group_id"`
+	Commit     *int64           `json:"commit"`
+	Event      string           `json:"event"`
+	Trigger    string           `json:"trigger"`
+	Edited     bool             `json:"edited"`
+	EditDate   *time.Time       `json:"edit_date"`
+	StartedAt  time.Time        `json:"started_at"`
+	DurationMS int64            `json:"duration_ms"`
+	Outcome    string           `json:"outcome"`
+	Recorded   []outRecordedAt  `json:"recorded"`
+	Labels     []string         `json:"labels"`
+	ImageStore *outImageStorage `json:"image_store,omitempty"`
+	Error      *outStepError    `json:"error,omitempty"`
+	Snapshot   outSnapshot      `json:"snapshot"`
+	Subject    string           `json:"subject,omitempty"`
+	Profiles   []outProfileUse  `json:"profiles"`
+	Images     []outImageEntry  `json:"images,omitempty"`
+	QueuedMS   *int64           `json:"queued_ms,omitempty"`
+	Bot        *outTraceBot     `json:"bot,omitempty"`
+	Main       outFrame         `json:"main"`
+}
+
+type outRecordedAt struct {
+	Blueprint string `json:"blueprint"`
+	Node      string `json:"node"`
+}
+
+type outFrame struct {
+	Blueprint outFrameBlueprint      `json:"blueprint"`
+	Inputs    map[string]outInputGot `json:"inputs,omitempty"`
+	Enrich    *outEnrichment         `json:"enrich,omitempty"`
+	Steps     []any                  `json:"steps"`
+}
+
+type outFrameBlueprint struct {
+	ID      int64  `json:"id"`
+	Key     string `json:"key"`
+	Name    string `json:"name"`
+	Version int    `json:"version"`
+}
+
+type outInputGot struct {
+	Snapshot string `json:"snapshot,omitempty"`
+	Nil      bool   `json:"nil,omitempty"`
+	Value    any    `json:"value,omitempty"`
+}
+
+type outStepInput struct {
+	Ref   string          `json:"ref,omitempty"`
+	Const json.RawMessage `json:"const,omitempty"`
+	Got   outInputGot     `json:"got"`
+}
+
+type outCall struct {
+	End   string    `json:"end"`
+	Frame *outFrame `json:"frame,omitempty"`
 }
 
 type outTraceBot struct {
@@ -107,14 +137,6 @@ type outImageStorage struct {
 	Wanted     string `json:"wanted"`
 	Actual     string `json:"actual"`
 	Downgraded bool   `json:"downgraded"`
-}
-
-type outFacts struct {
-	SenderIsAdmin    *bool `json:"sender_is_admin,omitempty"`
-	SenderIsBot      *bool `json:"sender_is_bot,omitempty"`
-	AutomaticForward *bool `json:"automatic_forward,omitempty"`
-	MemberIsBot      *bool `json:"member_is_bot,omitempty"`
-	AddedByAdmin     *bool `json:"added_by_admin,omitempty"`
 }
 
 type outProfileUse struct {
@@ -264,22 +286,34 @@ type outUnknownStep struct {
 }
 
 type outStep struct {
-	NodeID     string         `json:"node_id"`
-	Kind       string         `json:"kind"`
-	Name       string         `json:"name"`
-	StartedAt  time.Time      `json:"started_at"`
-	DurationMS int64          `json:"duration_ms"`
-	Status     string         `json:"status"`
-	Port       *string        `json:"port"`
-	Error      *outStepError  `json:"error,omitempty"`
-	Decision   *outDecision   `json:"decision,omitempty"`
-	Condition  *outCondition  `json:"condition,omitempty"`
-	Action     *outAction     `json:"action,omitempty"`
-	Labels     *outStepLabels `json:"labels,omitempty"`
-	Record     *outStepRecord `json:"record,omitempty"`
-	KV         *outKV         `json:"kv,omitempty"`
-	Stop       string         `json:"stop,omitempty"`
-	Held       string         `json:"held,omitempty"`
+	NodeID     string                  `json:"node_id"`
+	Kind       string                  `json:"kind"`
+	Name       string                  `json:"name"`
+	StartedAt  time.Time               `json:"started_at"`
+	DurationMS int64                   `json:"duration_ms"`
+	Status     string                  `json:"status"`
+	Port       *string                 `json:"port"`
+	Error      *outStepError           `json:"error,omitempty"`
+	Decision   *outDecision            `json:"decision,omitempty"`
+	Condition  *outCondition           `json:"condition,omitempty"`
+	Action     *outAction              `json:"action,omitempty"`
+	Labels     *outStepLabels          `json:"labels,omitempty"`
+	Record     *outStepRecord          `json:"record,omitempty"`
+	KV         *outKV                  `json:"kv,omitempty"`
+	Stop       string                  `json:"stop,omitempty"`
+	Inputs     map[string]outStepInput `json:"inputs,omitempty"`
+	Call       *outCall                `json:"call,omitempty"`
+	Result     string                  `json:"result,omitempty"`
+	Unmet      []string                `json:"unmet,omitempty"`
+	Branch     string                  `json:"branch,omitempty"`
+	Evals      []outSwitchEval         `json:"evals,omitempty"`
+}
+
+type outSwitchEval struct {
+	Branch string        `json:"branch"`
+	Value  *bool         `json:"value"`
+	Reads  []outRead     `json:"reads"`
+	Error  *outExprIssue `json:"error,omitempty"`
 }
 
 type outKV struct {
@@ -402,10 +436,11 @@ type outStepLabels struct {
 }
 
 type outStepRecord struct {
-	WouldRecord  bool     `json:"would_record"`
-	Labels       []string `json:"labels"`
-	ImageStorage string   `json:"image_storage"`
-	Downgraded   bool     `json:"downgraded"`
+	WouldRecord    bool     `json:"would_record,omitempty"`
+	Labels         []string `json:"labels,omitempty"`
+	ImageStorage   string   `json:"image_storage,omitempty"`
+	Downgraded     bool     `json:"downgraded,omitempty"`
+	SubjectMissing bool     `json:"subject_missing,omitempty"`
 }
 
 type groupInfo struct {
@@ -422,31 +457,58 @@ type liner struct {
 }
 
 func newLiner(db *gorm.DB) *liner {
-	return newLinerWith(func(ctx context.Context, groupID, id int64) (*store.BlueprintVersion, error) {
-		return store.GetVersionByID(ctx, db, groupID, id)
+	return newLinerWith(graphSource{
+		commit: func(ctx context.Context, groupID, id int64) ([]store.BlueprintCommitItem, error) {
+			_, items, err := store.GetCommit(ctx, db, groupID, id)
+			return items, err
+		},
+		version: func(ctx context.Context, groupID, id int64) (*store.BlueprintVersion, error) {
+			return store.GetVersionByID(ctx, db, groupID, id)
+		},
+		versionOf: func(ctx context.Context, groupID, blueprintID int64, version int) (*store.BlueprintVersion, error) {
+			return store.GetVersion(ctx, db, groupID, blueprintID, version)
+		},
 	})
 }
 
-func newLinerWith(get versionGetter) *liner {
-	return &liner{graphs: newGraphCache(get), ids: newIDTable()}
+func newLinerWith(src graphSource) *liner {
+	return &liner{graphs: newGraphCache(src), ids: newIDTable()}
 }
 
 func (l *liner) line(ctx context.Context, rec store.ExecutionRecord, t records.Trace) (*Line, error) {
-	g, err := l.graphs.graph(ctx, rec.GroupID, rec.VersionID)
+	graphs := map[int64]*blueprint.Graph{}
+	load := func(bp records.FrameBlueprint, main bool) error {
+		if _, ok := graphs[bp.ID]; ok {
+			return nil
+		}
+		g, err := l.graphs.graph(ctx, rec.GroupID, rec.CommitID, bp, main)
+		graphs[bp.ID] = g
+		return err
+	}
+	if err := load(t.Main.Blueprint, true); err != nil {
+		return nil, err
+	}
+	var err error
+	records.Walk(t, func(bp records.FrameBlueprint, _ records.Step) {
+		if err == nil {
+			err = load(bp, bp.ID == t.Main.Blueprint.ID)
+		}
+	})
 	if err != nil {
 		return nil, err
 	}
-	r := l.newRow(t, g)
+	r := l.newRow(t, graphs)
 	labels := r.texts(t.Labels)
 	if labels == nil {
 		labels = []string{}
 	}
+	main := t.Main.Blueprint
 	out := &Line{
 		ID:        rec.ID,
 		CreatedAt: rec.CreatedAt.UTC(),
 		Event:     rec.Event,
 		Edited:    rec.Edited,
-		Blueprint: lineBlueprint{ID: rec.BlueprintID, Name: r.text(t.BlueprintName), Version: t.Version},
+		Blueprint: lineBlueprint{ID: main.ID, Name: r.text(main.Name), Version: main.Version},
 		Labels:    labels,
 		Images:    []string{},
 		Trace:     r.trace(t),
@@ -471,7 +533,12 @@ func reasonCode(s string) string {
 }
 
 type row struct {
+	graphs map[int64]*blueprint.Graph
+	event  string
+	// graph and inputs belong to the frame being copied; trace switches them on every frame, since
+	// a read path or a node ID means something different in each blueprint.
 	graph    *blueprint.Graph
+	inputs   map[string]records.InputGot
 	snap     material.Snapshot
 	chat     material.Chat
 	group    groupInfo
@@ -483,8 +550,8 @@ type row struct {
 	dropped  map[string]bool
 }
 
-func (l *liner) newRow(t records.Trace, g *blueprint.Graph) *row {
-	r := &row{graph: g, snap: t.Snapshot, chat: t.Snapshot.Chat, group: l.group, ids: l.ids, opts: map[string]bool{},
+func (l *liner) newRow(t records.Trace, graphs map[int64]*blueprint.Graph) *row {
+	r := &row{graphs: graphs, event: t.Event, snap: t.Snapshot, chat: t.Snapshot.Chat, group: l.group, ids: l.ids, opts: map[string]bool{},
 		people: map[string]ident{}, dropped: map[string]bool{}}
 	if l.redaction != nil {
 		r.redacted = true
@@ -710,29 +777,26 @@ func (r *row) imageKey(k *string) present[string] {
 
 func (r *row) trace(t records.Trace) outTrace {
 	out := outTrace{
-		ID:            t.ID,
-		TaskID:        t.TaskID,
-		GroupID:       r.groupID(t.GroupID),
-		BlueprintID:   t.BlueprintID,
-		BlueprintName: r.text(t.BlueprintName),
-		VersionID:     t.VersionID,
-		Version:       t.Version,
-		Event:         t.Event,
-		Trigger:       t.Trigger,
-		Edited:        t.Edited,
-		EditDate:      t.EditDate,
-		StartedAt:     t.StartedAt,
-		DurationMS:    t.DurationMS,
-		Outcome:       t.Outcome,
-		StoppedFolder: t.StoppedFolder,
-		Recorded:      t.Recorded,
-		Error:         stepError(t.Error),
-		Snapshot:      r.snapshot(t.Snapshot),
-		Subject:       t.Subject,
-		Facts: outFacts{SenderIsAdmin: t.Facts.SenderIsAdmin, SenderIsBot: t.Facts.SenderIsBot, AutomaticForward: t.Facts.AutomaticForward,
-			MemberIsBot: t.Facts.MemberIsBot, AddedByAdmin: t.Facts.AddedByAdmin},
-		QueuedMS: t.QueuedMS,
-		Steps:    []any{},
+		Task:       t.Task,
+		GroupID:    r.groupID(t.GroupID),
+		Commit:     t.Commit,
+		Event:      t.Event,
+		Trigger:    t.Trigger,
+		Edited:     t.Edited,
+		EditDate:   t.EditDate,
+		StartedAt:  t.StartedAt,
+		DurationMS: t.DurationMS,
+		Outcome:    t.Outcome,
+		Error:      stepError(t.Error),
+		Snapshot:   r.snapshot(t.Snapshot),
+		Subject:    t.Subject,
+		QueuedMS:   t.QueuedMS,
+	}
+	if t.Recorded != nil {
+		out.Recorded = make([]outRecordedAt, len(t.Recorded))
+		for i, rc := range t.Recorded {
+			out.Recorded[i] = outRecordedAt{Blueprint: rc.Blueprint, Node: rc.Node}
+		}
 	}
 	if b := t.Bot; b != nil {
 		out.Bot = &outTraceBot{ID: b.ID}
@@ -740,11 +804,8 @@ func (r *row) trace(t records.Trace) outTrace {
 			out.Bot.OwnerTgID = b.OwnerTgID
 		}
 	}
-	if e := t.Enrichment; e != nil {
-		out.Enrichment = &outEnrichment{References: e.References, PublicPages: e.PublicPages, Images: e.Images, PersonalChannel: e.PersonalChannel}
-	}
-	if s := t.ImageStorage; s != nil {
-		out.ImageStorage = &outImageStorage{Wanted: s.Wanted, Actual: s.Actual, Downgraded: s.Downgraded}
+	if s := t.ImageStore; s != nil {
+		out.ImageStore = &outImageStorage{Wanted: s.Wanted, Actual: s.Actual, Downgraded: s.Downgraded}
 	}
 	if r.on(optProfiles) {
 		out.Profiles = []outProfileUse{}
@@ -765,10 +826,78 @@ func (r *row) trace(t records.Trace) outTrace {
 			Width: im.Width, Height: im.Height, Bytes: im.Bytes, Key: r.imageKey(im.Key), Status: im.Status,
 		})
 	}
-	for _, s := range t.Steps {
+	out.Main = r.frame(t.Main)
+	return out
+}
+
+func (r *row) frame(f records.Frame) outFrame {
+	graph, inputs := r.graph, r.inputs
+	defer func() { r.graph, r.inputs = graph, inputs }()
+	r.graph, r.inputs = r.graphs[f.Blueprint.ID], f.Inputs
+	b := f.Blueprint
+	out := outFrame{Blueprint: outFrameBlueprint{ID: b.ID, Key: b.Key, Name: r.text(b.Name), Version: b.Version}, Steps: []any{}}
+	if f.Inputs != nil {
+		out.Inputs = make(map[string]outInputGot, len(f.Inputs))
+		for name, got := range f.Inputs {
+			// A sub blueprint's plain inputs that are not a message or participant can only be a
+			// constant or a default someone typed, so they are text; anything else is unknown.
+			out.Inputs[name] = outInputGot{Snapshot: got.Snapshot, Nil: got.Nil, Value: r.scalar(got.Value)}
+		}
+	}
+	if e := f.Enrich; e != nil {
+		out.Enrich = &outEnrichment{References: e.References, PublicPages: e.PublicPages, Images: e.Images, PersonalChannel: e.PersonalChannel}
+	}
+	for _, s := range f.Steps {
 		out.Steps = append(out.Steps, r.step(s))
 	}
 	return out
+}
+
+// scalar keeps a value whose source is known to be typed text, a number or a boolean; any other
+// shape is dropped rather than copied, since nothing says which redaction it needs.
+func (r *row) scalar(v any) any {
+	switch x := v.(type) {
+	case string:
+		return r.text(x)
+	case float64, bool:
+		return x
+	}
+	return nil
+}
+
+func (r *row) stepInputs(in map[string]records.StepInput) map[string]outStepInput {
+	if in == nil {
+		return nil
+	}
+	out := make(map[string]outStepInput, len(in))
+	for name, si := range in {
+		o := outStepInput{Ref: si.Ref, Got: outInputGot{Snapshot: si.Got.Snapshot, Nil: si.Got.Nil}}
+		if si.Const != nil {
+			var v any
+			if json.Unmarshal(si.Const, &v) == nil {
+				if c := r.scalar(v); c != nil {
+					o.Const, _ = json.Marshal(c)
+				}
+			}
+		}
+		if r.knownSource(si) {
+			o.Got.Value = r.scalar(si.Got.Value)
+		}
+		out[name] = o
+	}
+	return out
+}
+
+func (r *row) knownSource(si records.StepInput) bool {
+	if si.Const != nil {
+		return true
+	}
+	name, ok := strings.CutPrefix(si.Ref, nodes.RootInput+".")
+	if !ok {
+		return false
+	}
+	got, ok := r.inputs[name]
+	return ok && got.Snapshot == ""
 }
 
 func (r *row) profileTarget(s string) string {
@@ -893,13 +1022,28 @@ func (r *row) entities(es []material.Entity) []outEntity {
 }
 
 func (r *row) step(s records.Step) any {
-	if _, ok := nodes.Get(s.Kind); !ok {
+	if _, ok := nodes.Info(s.Kind); !ok {
 		return outUnknownStep{NodeID: s.NodeID, Kind: s.Kind, Name: r.text(s.Name), Status: s.Status}
 	}
 	out := outStep{NodeID: s.NodeID, Kind: s.Kind, Name: r.text(s.Name), StartedAt: s.StartedAt, DurationMS: s.DurationMS,
-		Status: s.Status, Port: s.Port, Error: stepError(s.Error), Stop: s.Stop, Held: s.Held}
+		Status: s.Status, Port: s.Port, Error: stepError(s.Error), Stop: s.Stop, Inputs: r.stepInputs(s.Inputs),
+		Result: s.Result, Unmet: s.Unmet, Branch: s.Branch}
+	for _, ev := range s.Evals {
+		out.Evals = append(out.Evals, outSwitchEval{Branch: ev.Branch, Value: ev.Value, Reads: r.reads(ev.Reads), Error: exprIssue(ev.Error)})
+	}
 	if d := s.Decision; d != nil {
-		out.Decision = r.decision(s.NodeID, d)
+		subject, known := "", false
+		if in, ok := s.Inputs[nodes.PortMaterial]; ok {
+			subject, known = in.Got.Snapshot, true
+		}
+		out.Decision = r.decision(s.NodeID, d, subject, known)
+	}
+	if c := s.Call; c != nil {
+		out.Call = &outCall{End: c.End}
+		if c.Frame != nil {
+			f := r.frame(*c.Frame)
+			out.Call.Frame = &f
+		}
 	}
 	if c := s.Condition; c != nil {
 		out.Condition = &outCondition{Expr: r.text(c.Expr), Result: c.Result, Reads: r.reads(c.Reads), Error: exprIssue(c.Error)}
@@ -911,7 +1055,7 @@ func (r *row) step(s records.Step) any {
 		out.Labels = &outStepLabels{Added: r.texts(l.Added), Dropped: r.texts(l.Dropped)}
 	}
 	if rc := s.Record; rc != nil {
-		out.Record = &outStepRecord{WouldRecord: rc.WouldRecord, Labels: r.texts(rc.Labels), ImageStorage: rc.ImageStorage, Downgraded: rc.Downgraded}
+		out.Record = &outStepRecord{WouldRecord: rc.WouldRecord, Labels: r.texts(rc.Labels), ImageStorage: rc.ImageStorage, Downgraded: rc.Downgraded, SubjectMissing: rc.SubjectMissing}
 	}
 	if k := s.KV; k != nil {
 		out.KV = r.kv(k)
@@ -930,8 +1074,8 @@ func (r *row) kv(k *records.KVStep) *outKV {
 	return out
 }
 
-func (r *row) decision(nodeID string, d *records.DecisionStep) *outDecision {
-	out := &outDecision{Requests: d.Requests, Material: r.material(d.Material), Attempts: attempts(d.Attempts), Questions: r.questions(nodeID)}
+func (r *row) decision(nodeID string, d *records.DecisionStep, subject string, known bool) *outDecision {
+	out := &outDecision{Requests: d.Requests, Material: r.material(d.Material, subject, known), Attempts: attempts(d.Attempts), Questions: r.questions(nodeID)}
 	if d.Answers != nil {
 		out.Answers = make(map[string]outAnswer, len(d.Answers))
 		for k, a := range d.Answers {
@@ -1017,8 +1161,8 @@ func (r *row) reads(rs []records.Read) []outRead {
 		if rd.Value == nil {
 			continue
 		}
-		if class, ok := classifyRead(r.graph, rd.Path); ok {
-			if v, keep := r.readValue(class, readVar(rd.Path), rd.Value); keep {
+		if class, v, ok := r.classifyRead(rd.Path); ok {
+			if v, keep := r.readValue(class, v, rd.Value); keep {
 				out[i].Value = v
 			}
 		}

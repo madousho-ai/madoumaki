@@ -8,6 +8,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/madousho-ai/madoumaki/internal/nodes"
 	"github.com/madousho-ai/madoumaki/internal/testutil"
 	"github.com/madousho-ai/madoumaki/internal/testutil/bp"
 )
@@ -18,58 +19,75 @@ type turnedOff struct {
 }
 
 var allTurnedOff = []turnedOff{
-	{"src", "references"}, {"src", "public_pages"}, {"src", "images"}, {"src", "personal_channel"}, {"r1", "image_storage"},
+	{"message", "references"}, {"message", "public_pages"}, {"message", "images"}, {"message", "personal_channel"}, {"r1", "image_storage"},
 }
 
-// MAT-2: switches the group is not granted are turned off on save, in a fixed order, and stay off.
+type commitResp struct {
+	Commit *struct {
+		ID int64 `json:"id"`
+	} `json:"commit"`
+	TurnedOff map[string][]turnedOff `json:"turned_off"`
+}
+
+// MAT-2: switches the group is not granted are turned off on commit, in a fixed order, and stay off.
 func TestMAT2_SaveTurnsOffUngrantedSwitches(t *testing.T) {
 	t.Parallel()
 	f := start(t, nil)
-	src := bp.MessageSource().Set("references", true).Set("public_pages", true).Set("images", true).Set("personal_channel", true)
+	src := bp.MessageSource().Enrich(nodes.EnrichReferences, nodes.EnrichPublicPages, nodes.EnrichImages, nodes.EnrichPersonalChannel)
 	g := bp.ChainFrom(src, f.decision(), bp.Record().Set("image_storage", "stored"))
 
-	var created struct {
-		ID        int64       `json:"id"`
-		TurnedOff []turnedOff `json:"turned_off"`
-	}
-	f.owner.Post(t, testutil.GroupPath(f.g.ID, "blueprints"), map[string]any{"name": "allon", "graph": g}).
+	var created commitResp
+	f.owner.Post(t, testutil.GroupPath(f.g.ID, "blueprint-commits"), bp.HeadBody(t, f, f.g.ID).WithMain(g).WithMessage("")).
 		MustStatus(t, http.StatusCreated).JSON(t, &created)
-	if !slices.Equal(created.TurnedOff, allTurnedOff) {
-		t.Fatalf("turned_off on create %+v, want %+v", created.TurnedOff, allTurnedOff)
+	if got := created.TurnedOff["main"]; len(created.TurnedOff) != 1 || !slices.Equal(got, allTurnedOff) {
+		t.Fatalf("turned_off on the first commit %+v, want main: %+v", created.TurnedOff, allTurnedOff)
+	}
+	if created.Commit == nil {
+		t.Fatal("the first commit wrote no commit")
 	}
 
-	var saved struct {
-		TurnedOff []turnedOff `json:"turned_off"`
+	// Committing the same graph again turns the switches off again, which leaves it equal to the head:
+	// nothing is committed (contracts/commits.md C3).
+	var again commitResp
+	f.owner.Post(t, testutil.GroupPath(f.g.ID, "blueprint-commits"), bp.HeadBody(t, f, f.g.ID).WithMain(g).WithMessage("")).
+		MustStatus(t, http.StatusOK).JSON(t, &again)
+	if got := again.TurnedOff["main"]; len(again.TurnedOff) != 1 || !slices.Equal(got, allTurnedOff) {
+		t.Fatalf("turned_off on the second commit %+v, want main: %+v", again.TurnedOff, allTurnedOff)
 	}
-	f.owner.Post(t, testutil.GroupPath(f.g.ID, "blueprints", itoa(created.ID), "versions"), map[string]any{"base_version": 1, "graph": g}).
-		MustStatus(t, http.StatusCreated).JSON(t, &saved)
-	if !slices.Equal(saved.TurnedOff, allTurnedOff) {
-		t.Fatalf("turned_off on save %+v, want %+v", saved.TurnedOff, allTurnedOff)
+	if again.Commit != nil {
+		t.Fatalf("the second commit wrote commit %d, want none", again.Commit.ID)
 	}
 
 	var got struct {
-		Graph struct {
-			Nodes []struct {
-				ID     string          `json:"id"`
-				Config json.RawMessage `json:"config"`
-			} `json:"nodes"`
-		} `json:"graph"`
+		Blueprints []struct {
+			Key   string `json:"key"`
+			Graph struct {
+				Nodes []struct {
+					ID     string          `json:"id"`
+					Config json.RawMessage `json:"config"`
+				} `json:"nodes"`
+			} `json:"graph"`
+		} `json:"blueprints"`
 	}
-	f.owner.Get(t, testutil.GroupPath(f.g.ID, "blueprints", itoa(created.ID))).MustStatus(t, http.StatusOK).JSON(t, &got)
+	f.owner.Get(t, testutil.GroupPath(f.g.ID, "blueprint-commits", itoa(created.Commit.ID))).MustStatus(t, http.StatusOK).JSON(t, &got)
+	if len(got.Blueprints) != 1 || got.Blueprints[0].Key != "main" {
+		t.Fatalf("commit %d holds %+v, want only the main blueprint", created.Commit.ID, got.Blueprints)
+	}
 	cfg := map[string]map[string]any{}
-	for _, n := range got.Graph.Nodes {
+	for _, n := range got.Blueprints[0].Graph.Nodes {
 		var c map[string]any
 		if err := json.Unmarshal(n.Config, &c); err != nil {
 			t.Fatal(err)
 		}
 		cfg[n.ID] = c
 	}
+	enrich, _ := cfg["message"]["enrich"].(map[string]any)
 	for _, k := range []string{"references", "public_pages", "images", "personal_channel"} {
-		if v, ok := cfg["src"][k]; !ok || v != false {
-			t.Errorf("saved source %s = %v, want false", k, v)
+		if v, ok := enrich[k]; !ok || v != false {
+			t.Errorf("committed message source enrich.%s = %v, want false", k, v)
 		}
 	}
 	if v := cfg["r1"]["image_storage"]; v != "metadata" {
-		t.Errorf("saved record image_storage = %v, want metadata", v)
+		t.Errorf("committed record image_storage = %v, want metadata", v)
 	}
 }

@@ -12,22 +12,26 @@ import { canvasKey, useCanvasHost, type CanvasPort, type CanvasPorts, type DragS
 import {
   connectionProblem,
   DROP_TYPE,
+  edgeEvent,
+  knownEvents,
   nodeHeight,
   NODE_WIDTH,
   type CanvasEdge,
   type ConnectionLike,
   type ConnectionProblem,
   type CanvasNode,
+  type NodeEvents,
   type NodeKind,
 } from './flow'
-import { EMPTY_PORTS, isExec, type NodePorts, type PortLookup, type PortTable } from './ports'
+import { EMPTY_PORTS, type NodePorts, type PortLookup } from './ports'
 import { nodeTypes } from './nodes'
 
 const props = defineProps<{
   readonly?: boolean
   ports: PortLookup
   kindPorts?: (kind: NodeKind) => NodePorts
-  typeGroups?: PortTable['typeGroups']
+  unreachable?: Set<string>
+  nodeEvents?: NodeEvents
   edgeErrors?: Set<string>
   edgeWarnings?: Map<string, string>
   walkedEdges?: Set<string>
@@ -35,12 +39,16 @@ const props = defineProps<{
   label?: string
   highlight?: string | null
   cover?: () => number
+  // 导入模式：点一下画布把片段放在那里
+  placing?: string | null
 }>()
 const emit = defineEmits<{
   connect: [conn: Connection]
   select: [sel: { node: string | null; edge: string | null }]
   dropKind: [kind: NodeKind, position: { x: number; y: number }]
   dragEnd: []
+  place: [position: { x: number; y: number }]
+  cancelPlace: []
 }>()
 const MIN_ZOOM = 0.28
 const edgeTypes = { default: markRaw(ExecEdge) }
@@ -50,9 +58,7 @@ const FIT = { maxZoom: 1, padding: 28 }
 
 const nodes = defineModel<CanvasNode[]>('nodes', { required: true })
 const edges = defineModel<CanvasEdge[]>('edges', { required: true })
-const i18n = useI18n()
-const { t } = i18n
-const te = (key: string) => i18n.te(key)
+const { t } = useI18n()
 const prefs = usePrefsStore()
 const root = ref<HTMLElement | null>(null)
 const instance = ref<VueFlowInstance | null>(null)
@@ -83,15 +89,22 @@ watch(zoom, (z) => {
 })
 onBeforeUnmount(() => { clearTimeout(announceTimer); })
 
+function nodeClass(n: CanvasNode): string | undefined {
+  const list = [n.id === props.highlight && 'bp-highlight', props.unreachable?.has(n.id) && 'bp-unreachable'].filter(Boolean)
+  return list.length ? list.join(' ') : undefined
+}
+
 watch(
-  [nodes, () => props.highlight],
+  [nodes, () => props.highlight, () => props.unreachable],
   () => {
-    const want = (n: CanvasNode) => (n.id === props.highlight ? 'bp-highlight' : undefined)
+    const want = nodeClass
     if (nodes.value.every((n) => n.class === want(n))) return
     nodes.value = nodes.value.map((n) => ({ ...n, class: want(n) }))
   },
   { immediate: true },
 )
+
+const events = computed(() => knownEvents(nodes.value, props.nodeEvents))
 
 const sourcePort = (e: CanvasEdge) => props.ports(e.source)?.outputs.find((p) => p.name === e.sourceHandle)
 const targetPort = (e: CanvasEdge) => props.ports(e.target)?.inputs.find((p) => p.name === e.targetHandle)
@@ -105,12 +118,8 @@ const strays = computed(() => {
     if (!entry[side].some((p) => p.name === port.name)) entry[side].push(port)
   }
   for (const e of edges.value) {
-    const out = sourcePort(e)
-    const inp = targetPort(e)
-    const known = out ?? inp
-    const exec = !!known && isExec(known)
-    if (!out && e.sourceHandle) add(e.source, 'outputs', { name: e.sourceHandle, kind: exec ? 'exec_out' : 'var', stray: true })
-    if (!inp && e.targetHandle) add(e.target, 'inputs', { name: e.targetHandle, kind: exec ? 'exec_in' : 'data_in', type: out?.type, stray: true })
+    if (!sourcePort(e) && e.sourceHandle) add(e.source, 'outputs', { name: e.sourceHandle, kind: 'exec_out', stray: true })
+    if (!targetPort(e) && e.targetHandle) add(e.target, 'inputs', { name: e.targetHandle, kind: 'exec_in', stray: true })
   }
   return m
 })
@@ -124,7 +133,7 @@ function canvasPorts(id: string): CanvasPorts {
 const links = computed(() => {
   const m = new Map<string, PortLink>()
   for (const e of edges.value) {
-    const link = { type: sourcePort(e)?.type }
+    const link = {}
     m.set(`out:${e.source}:${e.sourceHandle ?? ''}`, link)
     m.set(`in:${e.target}:${e.targetHandle ?? ''}`, link)
   }
@@ -146,7 +155,7 @@ function connOf(d: Drag, node: string, port: string): ConnectionLike {
 }
 
 function problem(c: ConnectionLike) {
-  return connectionProblem(c, edges.value, canvasPorts, props.typeGroups ?? {}, { replace: true })
+  return connectionProblem(c, edges.value, canvasPorts, { replace: true, events: events.value })
 }
 
 const dragStates = computed(() => {
@@ -168,16 +177,8 @@ function dragState(id: string, port: string, input: boolean): DragState | null {
   return dragStates.value?.get(`${id}:${port}`) ?? 'blocked'
 }
 
-const typeLabel = (type: string | undefined) => (type && te(`blueprintTerms.type.${type}`) ? t(`blueprintTerms.type.${type}`) : (type ?? ''))
-
-function wantLabel(type: string | undefined) {
-  const members = (type ? props.typeGroups?.[type] : undefined) ?? []
-  if (!members.length) return typeLabel(type)
-  return t('blueprintEditor.connect.typeGroup', { name: typeLabel(type), members: members.map(typeLabel).join(t('blueprintEditor.connect.typeSep')) })
-}
-
 function reasonText(p: ConnectionProblem) {
-  return t(`blueprintEditor.connect.${p.code}`, { ref: p.ref ?? '', want: wantLabel(p.want), have: typeLabel(p.have) })
+  return t(`blueprintEditor.connect.${p.code}`)
 }
 
 function setHint(next: Hint | null) {
@@ -234,10 +235,9 @@ provide(canvasKey, {
 function edgeClass(e: CanvasEdge) {
   const out = sourcePort(e)
   const inp = targetPort(e)
-  const known = out ?? inp
-  const exec = !known || isExec(known)
-  const line = exec ? `exec${e.sourceHandle === 'no' ? ' branch-no' : ''}` : `data bp-type-${out?.type ?? inp?.type}`
-  const trail = exec && props.walkedEdges ? (props.walkedEdges.has(e.id) ? ' walked' : ' dim') : ''
+  const event = edgeEvent(e, events.value)
+  const line = `exec${e.sourceHandle === 'no' ? ' branch-no' : ''}${event ? ` event-${event}` : ''}`
+  const trail = props.walkedEdges ? (props.walkedEdges.has(e.id) ? ' walked' : ' dim') : ''
   const error = !out || !inp || !!out.stray || !!inp.stray || props.edgeErrors?.has(e.id)
   const warning = !error && props.edgeWarnings?.has(e.id)
   return `bp-edge ${line}${error ? ' has-error' : warning ? ' has-warning' : ''}${trail}`
@@ -262,7 +262,7 @@ function newHeight(kind: NodeKind | undefined): number {
 }
 
 watch(
-  [edges, () => props.ports, () => props.edgeErrors, () => props.edgeWarnings, () => props.walkedEdges],
+  [edges, events, () => props.ports, () => props.edgeErrors, () => props.edgeWarnings, () => props.walkedEdges],
   () => {
     if (edges.value.every((e) => e.class === edgeClass(e))) return
     edges.value = edges.value.map((e) => ({ ...e, class: edgeClass(e) }))
@@ -272,6 +272,12 @@ watch(
 
 function validate(c: ConnectionLike) {
   return problem(c) === null
+}
+
+function onPaneClick(e: MouseEvent) {
+  const vf = instance.value
+  if (!props.placing || !vf) return
+  emit('place', vf.screenToFlowPosition({ x: e.clientX, y: e.clientY }))
 }
 
 function onInit(vf: VueFlowInstance) {
@@ -442,6 +448,8 @@ defineExpose({ fit, reveal, keepVisible, centerPosition })
   <div
     ref="root"
     class="bp-canvas"
+    :class="{ placing: !!placing }"
+    :style="{ '--bp-unreachable-label': JSON.stringify(t('blueprintEditor.unreachable')) }"
     :aria-label="t('blueprintEditor.canvas')"
     role="region"
     tabindex="-1"
@@ -474,6 +482,7 @@ defineExpose({ fit, reveal, keepVisible, centerPosition })
       @connect-end="onConnectEnd"
       @node-drag-stop="emit('dragEnd')"
       @selection-change="onSelection"
+      @pane-click="onPaneClick"
       @edge-mouse-enter="onEdgeHover"
       @edge-mouse-move="onEdgeHover"
       @edge-mouse-leave="edgeHint = null"
@@ -488,6 +497,25 @@ defineExpose({ fit, reveal, keepVisible, centerPosition })
       />
       <ConnectionWatch @change="onConnection" />
     </VueFlow>
+    <div
+      v-if="placing"
+      class="bp-placing"
+      role="status"
+      data-testid="placing-bar"
+    >
+      <AppIcon
+        name="branch"
+        :size="13"
+      /><span>{{ placing }}</span>
+      <button
+        type="button"
+        class="bp-placing-cancel"
+        data-testid="placing-cancel"
+        @click="emit('cancelPlace')"
+      >
+        {{ t('blueprintImport.placeCancel') }}
+      </button>
+    </div>
     <div
       v-if="marqueeStyle"
       class="bp-marquee"
@@ -653,39 +681,15 @@ defineExpose({ fit, reveal, keepVisible, centerPosition })
   stroke-width: 2;
   fill: none;
 }
-.bp-canvas :deep(.bp-type-message) {
-  --type: var(--wire-message);
-}
-.bp-canvas :deep(.bp-type-event) {
-  --type: var(--wire-event);
-}
-.bp-canvas :deep(.bp-type-member_join) {
-  --type: var(--good);
-}
-.bp-canvas :deep(.bp-type-participant) {
-  --type: var(--wire-participant);
-}
-.bp-canvas :deep(.bp-type-join_request) {
-  --type: var(--violet);
-}
-.bp-canvas :deep(.bp-type-decision) {
-  --type: var(--coral);
-}
-.bp-canvas :deep(.bp-type-kv) {
-  --type: var(--kv);
-}
 .bp-canvas :deep(.bp-edge.exec .vue-flow__edge-path) {
-  stroke: var(--accent);
-  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--accent) var(--bp-exec-glow), transparent));
+  stroke: var(--bp-exec, var(--accent));
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--bp-exec, var(--accent)) var(--bp-exec-glow), transparent));
 }
 .bp-canvas :deep(.bp-edge-rune) {
   fill: var(--canvas);
-  stroke: var(--accent);
+  stroke: var(--bp-exec, var(--accent));
   stroke-width: 1.3;
   pointer-events: none;
-}
-.bp-canvas :deep(.bp-edge.data .bp-edge-rune) {
-  display: none;
 }
 .bp-canvas :deep(.bp-edge.has-error .bp-edge-rune) {
   stroke: var(--red);
@@ -696,9 +700,6 @@ defineExpose({ fit, reveal, keepVisible, centerPosition })
 }
 .bp-canvas :deep(.bp-edge.exec.branch-no .vue-flow__edge-path) {
   stroke-dasharray: 4 4;
-}
-.bp-canvas :deep(.bp-edge.data .vue-flow__edge-path) {
-  stroke: var(--type, var(--edge-strong));
 }
 .bp-canvas :deep(.bp-edge.has-error .vue-flow__edge-path) {
   stroke: var(--red);
@@ -721,6 +722,20 @@ defineExpose({ fit, reveal, keepVisible, centerPosition })
 }
 .bp-canvas :deep(.bp-edge.walked .vue-flow__edge-path) {
   stroke-width: 2.6;
+}
+.bp-canvas :deep(.vue-flow__node.bp-unreachable .bp-node) {
+  opacity: 0.5;
+  filter: grayscale(0.8);
+}
+.bp-canvas :deep(.vue-flow__node.bp-unreachable)::after {
+  content: var(--bp-unreachable-label);
+  position: absolute;
+  top: -18px;
+  right: 0;
+  color: var(--muted);
+  font-size: 10px;
+  white-space: nowrap;
+  pointer-events: none;
 }
 .bp-canvas :deep(.vue-flow__node.trace-dim),
 .bp-canvas :deep(.bp-node.trace-dim) {
@@ -759,6 +774,60 @@ defineExpose({ fit, reveal, keepVisible, centerPosition })
 .bp-canvas :deep(.bp-edge.selected .vue-flow__edge-path) {
   stroke-width: 3;
   filter: drop-shadow(0 0 3px color-mix(in srgb, var(--ink) 40%, transparent));
+}
+/* 导入模式：画布上整片变成「放在这里」的靶子，金色虚线框加十字光标 */
+.bp-canvas.placing {
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.bp-canvas.placing :deep(.vue-flow__pane) {
+  cursor: crosshair;
+}
+.bp-placing {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 24px);
+  padding: 6px 8px 6px 12px;
+  border: 1px dashed var(--accent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  box-shadow: var(--node-shadow);
+  color: var(--ink);
+  font-size: 12px;
+  transform: translateX(-50%);
+  animation: bp-placing-in 0.22s ease-out;
+}
+.bp-placing > .icon {
+  flex: none;
+  color: var(--accent);
+}
+.bp-placing-cancel {
+  flex: none;
+  padding: 2px 9px;
+  border: 1px solid var(--edge);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--soft);
+  font: inherit;
+  cursor: pointer;
+}
+.bp-placing-cancel:hover {
+  color: var(--ink);
+}
+@keyframes bp-placing-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -6px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bp-placing {
+    animation: none;
+  }
 }
 .bp-marquee {
   position: absolute;

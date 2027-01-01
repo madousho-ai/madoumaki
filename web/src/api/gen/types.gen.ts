@@ -119,12 +119,18 @@ export type AddLabelsNode = {
     };
     description?: string;
     id?: string;
+    inputs?: {
+        [key: string]: {
+            const?: unknown;
+            ref?: string;
+        };
+    };
     kind: 'add_labels';
     name?: string;
-    position?: {
-        x?: number;
-        y?: number;
-    };
+    pos?: [
+        number,
+        number
+    ];
     ref?: string;
 };
 
@@ -147,6 +153,10 @@ export type AdmissionRequestItem = {
 };
 
 export type AllBlueprintGcPreview = {
+    commits: number;
+    /**
+     * Groups with something to delete
+     */
     groups: number;
     versions: number;
 };
@@ -196,12 +206,18 @@ export type ApproveJoinRequestNode = {
     };
     description?: string;
     id?: string;
+    inputs?: {
+        [key: string]: {
+            const?: unknown;
+            ref?: string;
+        };
+    };
     kind: 'approve_join_request';
     name?: string;
-    position?: {
-        x?: number;
-        y?: number;
-    };
+    pos?: [
+        number,
+        number
+    ];
     ref?: string;
 };
 
@@ -221,59 +237,127 @@ export type BanNode = {
     };
     description?: string;
     id?: string;
+    inputs?: {
+        [key: string]: {
+            const?: unknown;
+            ref?: string;
+        };
+    };
     kind: 'ban';
     name?: string;
-    position?: {
-        x?: number;
-        y?: number;
-    };
+    pos?: [
+        number,
+        number
+    ];
     ref?: string;
 };
 
-export type BlueprintCheck = {
-    errors: Array<BlueprintProblem> | null;
+export type BlueprintBypassBody = {
     /**
-     * The upgraded graph; present only when the graph sent was upgraded from an older schema
+     * While true, the call node takes its out output without running the sub blueprint
      */
-    graph?: Graph;
-    /**
-     * Ref inputs of each node that has them, keyed by node ID
-     */
-    ref_inputs: {
-        [key: string]: Condition;
-    };
-    /**
-     * Blueprint ref name to the shape of what it refers to
-     */
-    scope: {
-        [key: string]: Shape;
-    };
-    warnings: Array<BlueprintProblem> | null;
+    bypass: boolean;
 };
 
-export type BlueprintDetail = {
+export type BlueprintCheck = {
+    /**
+     * Issues of each checked blueprint, by key
+     */
+    blueprints: {
+        [key: string]: BlueprintIssues;
+    };
+    /**
+     * null until the group's first commit
+     */
+    head?: BlueprintCommitRef;
+};
+
+export type BlueprintCommitDetail = {
+    blueprints: Array<CommittedBlueprint> | null;
+    commit: BlueprintCommitRef;
+    folders: Array<BlueprintFolderItem> | null;
+};
+
+export type BlueprintCommitDiff = {
+    /**
+     * Only the blueprints that differ, by key
+     */
+    blueprints: Array<BlueprintDiffItem> | null;
+    commit: BlueprintCommitRef;
+    folders: Array<BlueprintFolderDiff> | null;
+    /**
+     * First parent; null for the group's first commit
+     */
+    parent: number | null;
+    /**
+     * The first parent was removed by GC; the diff is then against an empty set
+     */
+    parent_gone: boolean;
+};
+
+export type BlueprintCommitRef = {
+    /**
+     * Keys of the blueprints this commit changed against its first parent, deleted ones included
+     */
+    changed: Array<string> | null;
+    committed_by: RootRef;
     created_at: string;
-    created_by: RootRef;
-    current_version: number;
-    /**
-     * Debug mode is on while this is in the future
-     */
-    debug_until: string | null;
-    description: string;
-    enabled: boolean;
-    event: 'message' | 'member_join' | 'join_request';
-    folder_id: number;
-    graph: Graph;
     id: number;
-    name: string;
-    on_failure: 'continue' | 'stop';
+};
+
+export type BlueprintCommitResult = {
     /**
-     * IDs of the send nodes in this version that wait for the group owner to enable them
+     * The new commit; null when the workspace equals the head and nothing was committed
      */
-    pending_send_nodes: Array<string> | null;
-    updated_at: string;
-    version: BlueprintVersionMeta;
-    warnings: Array<BlueprintProblem> | null;
+    commit?: BlueprintCommitRef;
+    /**
+     * Warnings of each checked blueprint, by key; there are no errors
+     */
+    issues: {
+        [key: string]: BlueprintIssues;
+    };
+    /**
+     * Switches turned off because the group is not granted them, by blueprint key
+     */
+    turned_off: {
+        [key: string]: Array<BlueprintTurnedOff> | null;
+    };
+};
+
+export type BlueprintDiffItem = {
+    change: 'added' | 'removed' | 'changed';
+    edges: Array<BlueprintEdgeDiff> | null;
+    /**
+     * The blueprint's name and folder
+     */
+    fields: Array<BlueprintFieldChange> | null;
+    key: string;
+    nodes: Array<BlueprintNodeDiff> | null;
+};
+
+export type BlueprintEdgeDiff = {
+    /**
+     * Target node after; null for a removed edge
+     */
+    after: string | null;
+    /**
+     * Target node before; null for an added edge
+     */
+    before: string | null;
+    change: 'added' | 'removed' | 'changed';
+    from: string;
+    port: string;
+};
+
+export type BlueprintEditor = {
+    /**
+     * When the tab last reported
+     */
+    at: string;
+    dirty: Array<string> | null;
+    open: string | null;
+    tab: string;
+    user: RootRef;
 };
 
 export type BlueprintEvent = {
@@ -281,44 +365,62 @@ export type BlueprintEvent = {
     config_fields: Array<string> | null;
     default_blocks: Array<string> | null;
     event: 'message' | 'member_join' | 'join_request';
+    /**
+     * Boxes of a quick condition on this event, in display order
+     */
+    quick_items: Array<BlueprintQuickItem> | null;
     vars: Array<BlueprintVar> | null;
 };
 
-export type BlueprintFile = {
-    blueprints: Array<BlueprintFileItem> | null;
+export type BlueprintFieldChange = {
     /**
-     * Present only in a blueprint folder's file
+     * Absent where the path no longer exists
      */
-    folder?: BlueprintFileFolder;
-    format: 'madoumaki.blueprints';
-    version: 1;
+    after?: unknown;
+    /**
+     * Absent where the path did not exist
+     */
+    before?: unknown;
+    /**
+     * name, folder, kind, ref, description, pos, config/<key>, config/<list>/<item ID>, inputs/<name>
+     */
+    field: string;
+    /**
+     * The order of a list kept by ID; the values are ID arrays
+     */
+    order?: boolean;
+    /**
+     * The node's position
+     */
+    position?: boolean;
 };
 
-export type BlueprintFileFolder = {
-    name: string;
+export type BlueprintFolderDiff = {
+    after: string | null;
+    before: string | null;
+    change: 'added' | 'removed' | 'changed';
+    key: string;
 };
 
-export type BlueprintFileItem = {
-    description: string;
-    graph: Graph;
-    name: string;
-    on_failure: 'continue' | 'stop';
-};
-
-export type BlueprintFolder = {
-    blueprints: Array<BlueprintItem> | null;
-    enabled: boolean;
-    id: number;
-    is_default: boolean;
+export type BlueprintFolderItem = {
+    key: string;
     name: string;
 };
 
 export type BlueprintGcPreview = {
+    /**
+     * Commits that are not the head, were superseded over 7 days ago and no execution record points at
+     */
+    commits: number;
+    /**
+     * Blueprint versions only those commits use, plus versions no commit uses
+     */
     versions: number;
 };
 
 export type BlueprintGcRun = {
-    deleted: number;
+    commits: number;
+    versions: number;
 };
 
 export type BlueprintGroupLlmUpstream = {
@@ -330,33 +432,81 @@ export type BlueprintGroupLlmUpstream = {
     usable: boolean;
 };
 
+export type BlueprintHistoryEntry = {
+    /**
+     * Keys of the blueprints this commit changed against its first parent, deleted ones included
+     */
+    changed: Array<string> | null;
+    committed_by: RootRef;
+    created_at: string;
+    id: number;
+    kind: 'normal' | 'merge' | 'mine' | 'restore' | 'import';
+    message: string;
+    /**
+     * Only on a merge commit: the commit of the committer's own changes it merged, unless GC removed it
+     */
+    mine?: BlueprintHistoryEntry;
+    /**
+     * The old commit a restore commit took its content from
+     */
+    restored_from: number | null;
+};
+
+export type BlueprintImportPreview = {
+    /**
+     * Sub blueprints in the head commit created by an earlier import of this bundle
+     */
+    imported: Array<ImportedBlueprintItem> | null;
+    /**
+     * The given KV keys and templates this group's KV store already has keys for; always empty when the caller may not view the group KV store
+     */
+    kv_collisions: Array<string> | null;
+};
+
+export type BlueprintIssues = {
+    errors: Array<BlueprintProblem> | null;
+    /**
+     * Node ID to the event kind it runs under
+     */
+    node_events: {
+        [key: string]: string;
+    };
+    /**
+     * Expression scope apart from evt: run, input in a sub blueprint, and the blueprint ref names
+     */
+    scope: {
+        [key: string]: Shape;
+    };
+    warnings: Array<BlueprintProblem> | null;
+};
+
 export type BlueprintItem = {
-    current_version: number;
     /**
      * Debug mode is on while this is in the future
      */
     debug_until: string | null;
     description: string;
-    enabled: boolean;
-    event: 'message' | 'member_join' | 'join_request';
+    /**
+     * Folder key; null when not in a folder
+     */
+    folder: string | null;
+    /**
+     * 0 for the main blueprint of a group that never committed
+     */
     id: number;
+    is_main: boolean;
+    key: string;
     name: string;
-    on_failure: 'continue' | 'stop';
-    updated_at: string;
+    signature: BlueprintSignature;
+    /**
+     * Version in the head commit; 0 for the main blueprint of a group that never committed
+     */
+    version: number;
 };
 
 export type BlueprintLlmUpstreamOptions = {
     group: Array<BlueprintGroupLlmUpstream> | null;
     platform: Array<BlueprintPlatformLlmUpstream> | null;
-};
-
-export type BlueprintLayout = {
-    blueprint_count: number;
-    blueprint_limit: number;
-    blueprint_limit_custom: boolean;
-    folder_count: number;
-    folder_limit: number;
-    folders: Array<BlueprintFolder> | null;
 };
 
 export type BlueprintLimits = {
@@ -370,6 +520,10 @@ export type BlueprintLimits = {
     description: number;
     dm_recipients: number;
     expr: number;
+    /**
+     * Max runes in a folder name; the folder count limit is listBlueprints' folder_limit
+     */
+    folder_name: number;
     instructions: number;
     /**
      * Max seconds a KV node may wait for its group KV store
@@ -397,20 +551,87 @@ export type BlueprintLimits = {
     node_description: number;
     nodes: number;
     options: number;
+    /**
+     * Max runes in a plain input's help
+     */
+    plain_input_help: number;
+    /**
+     * Max runes in a plain input's name
+     */
+    plain_input_name: number;
+    /**
+     * Max plain inputs on a start node
+     */
+    plain_inputs: number;
     questions: number;
     ref: number;
+    /**
+     * Max branches on a switch node, not counting else
+     */
+    switch_branches: number;
     /**
      * Max code points in a message template
      */
     template: number;
+    /**
+     * Max runes in a text constant: a text plain input's default or a value filled in on a call node
+     */
+    text_const: number;
+};
+
+export type BlueprintList = {
+    /**
+     * Sub blueprints in the head commit
+     */
+    blueprint_count: number;
+    /**
+     * Max sub blueprints
+     */
+    blueprint_limit: number;
+    blueprint_limit_custom: boolean;
+    blueprints: Array<BlueprintItem> | null;
+    /**
+     * IDs of the call nodes in the head commit's main blueprint that are bypassed
+     */
+    bypasses: Array<string> | null;
+    folder_limit: number;
+    folders: Array<BlueprintFolderItem> | null;
+    /**
+     * null until the group's first commit
+     */
+    head?: BlueprintCommitRef;
+    main_disabled: boolean;
+};
+
+export type BlueprintNodeDiff = {
+    change: 'added' | 'removed' | 'changed';
+    fields: Array<BlueprintFieldChange> | null;
+    id: string;
+    kind: string;
 };
 
 export type BlueprintNodeKind = {
     kind: string;
     /**
+     * Listed apart in the node panel as a macro node
+     */
+    macro: boolean;
+    /**
+     * Which blueprints the node kind may be placed in
+     */
+    placement: 'main' | 'sub' | 'both';
+    /**
      * Ports that do not depend on the node config
      */
     ports: Array<BlueprintPort> | null;
+    /**
+     * Event kind to data input to the reference filled in when the node is placed; a missing input is left empty
+     */
+    prefill?: {
+        [key: string]: {
+            [key: string]: string;
+        };
+    };
     ref_prefix: string;
 };
 
@@ -424,9 +645,17 @@ export type BlueprintOptions = {
     llm_upstreams: BlueprintLlmUpstreamOptions;
     node_kinds: Array<BlueprintNodeKind> | null;
     /**
-     * Node kinds that send messages and so may wait for the group owner to enable them
+     * Blueprint types a plain input may declare, in display order
      */
-    send_kinds: Array<string> | null;
+    plain_types: Array<string> | null;
+    /**
+     * Root names a blueprint ref name may not take
+     */
+    reserved_roots: Array<string> | null;
+    /**
+     * Graph document schema version the editor must write
+     */
+    schema_version: number;
     /**
      * Service message kinds, in display order
      */
@@ -434,6 +663,27 @@ export type BlueprintOptions = {
     type_groups: {
         [key: string]: Array<string> | null;
     };
+    /**
+     * Fields of each data type, for completing evt.x. paths; run is in a check result scope
+     */
+    type_shapes: Array<RefType> | null;
+};
+
+export type BlueprintPatched = {
+    debug_until: string | null;
+    description: string;
+    id: number;
+    is_main: boolean;
+    key: string;
+};
+
+export type BlueprintPlainInput = {
+    default?: unknown;
+    help: string;
+    id: string;
+    name: string;
+    required: boolean;
+    type: 'message' | 'participant' | 'text' | 'number' | 'bool';
 };
 
 export type BlueprintPlatformLlmUpstream = {
@@ -459,6 +709,17 @@ export type BlueprintPort = {
     type?: string;
 };
 
+export type BlueprintPresence = {
+    /**
+     * The other tabs that reported in the last 60 seconds, this tab left out; empty when Valkey is unavailable
+     */
+    editors: Array<BlueprintEditor> | null;
+    /**
+     * null until the group's first commit
+     */
+    head?: BlueprintCommitRef;
+};
+
 export type BlueprintPresetOption = {
     display_name: string;
     id: number;
@@ -482,6 +743,18 @@ export type BlueprintProblem = {
     to?: number;
 };
 
+export type BlueprintQuickItem = {
+    /**
+     * Ticked on a newly placed quick condition
+     */
+    default: boolean;
+    /**
+     * Equivalent condition expression shown in the inspector; the box itself is judged in Go
+     */
+    expr: string;
+    key: string;
+};
+
 export type BlueprintSettings = {
     /**
      * Dry runs a group may start per minute, 1 to 60
@@ -497,11 +770,18 @@ export type BlueprintSettings = {
     send_per_minute: number;
 };
 
+export type BlueprintSignature = {
+    /**
+     * Event kind of a sub blueprint's start node; empty for the main blueprint
+     */
+    event: string;
+    inputs: Array<BlueprintPlainInput> | null;
+};
+
 export type BlueprintTrace = {
     /**
-     * null when the version has been deleted
+     * Its blueprints come from getBlueprintCommit with trace.commit
      */
-    graph?: Graph;
     trace: Trace;
 };
 
@@ -520,19 +800,24 @@ export type BlueprintTraceSummary = {
      */
     error?: StepError;
     event: 'message' | 'member_join' | 'join_request';
+    /**
+     * Key of the blueprint failed_node is in
+     */
+    failed_blueprint: string | null;
     failed_node: string | null;
     id: string;
     kept_for: 'failed' | 'debug' | 'expired';
-    outcome: 'ended' | 'failed' | 'expired';
+    outcome: 'ok' | 'failed' | 'expired' | 'aborted';
     /**
      * How long the task waited in the queue; absent for dry runs and older logs
      */
     queued_ms?: number;
     /**
-     * true when the execution reached the record node
+     * true when the execution reached a record node
      */
     recorded: boolean;
     started_at: string;
+    task: string;
 };
 
 export type BlueprintTurnedOff = {
@@ -544,23 +829,6 @@ export type BlueprintVar = {
     name: string;
     nullable: boolean;
     type: string;
-};
-
-export type BlueprintVersion = {
-    graph: Graph;
-    /**
-     * IDs of the send nodes in this version that wait for the group owner to enable them
-     */
-    pending_send_nodes: Array<string> | null;
-    saved_at: string;
-    saved_by: RootRef;
-    version: number;
-};
-
-export type BlueprintVersionMeta = {
-    saved_at: string;
-    saved_by: RootRef;
-    version: number;
 };
 
 export type BotLeaderOutputBody = {
@@ -615,9 +883,106 @@ export type BotStatus = {
     username: string;
 };
 
+export type Bundle = {
+    /**
+     * Sub blueprints: the selected ones, the ones the fragment calls, or all of them
+     */
+    blueprints: Array<BundleBlueprint> | null;
+    /**
+     * Only in a group bundle
+     */
+    folders?: Array<BundleFolder> | null;
+    format: string;
+    /**
+     * Only in a fragment bundle
+     */
+    fragment?: BundleFragmentPart;
+    /**
+     * New on every export; an import records it with each blueprint it creates
+     */
+    id: string;
+    kind: 'subs' | 'fragment' | 'group';
+    /**
+     * Already added to every KV node's key; informational
+     */
+    kv_prefix?: string;
+    /**
+     * Only in a group bundle: the whole main blueprint
+     */
+    main?: BundleMain;
+    version: number;
+};
+
+export type BundleBlueprint = {
+    description: string;
+    /**
+     * Folder key; only in a group bundle
+     */
+    folder?: string;
+    graph: Graph;
+    /**
+     * Key in the exporting group; an import records it as bundle_key
+     */
+    key: string;
+    name: string;
+};
+
+export type BundleFolder = {
+    key: string;
+    name: string;
+};
+
+export type BundleFragmentPart = {
+    /**
+     * The event every selected node runs under; null when none is reached from an event source
+     */
+    event: string | null;
+    /**
+     * The selected nodes and the edges between them
+     */
+    graph: Graph;
+};
+
+export type BundleMain = {
+    description: string;
+    graph: Graph;
+    name: string;
+};
+
+export type BundleRefBody = {
+    id: string;
+    key: string;
+};
+
 export type Button = {
     text: string;
     url: string | null;
+};
+
+export type Call = {
+    end: 'returned' | 'stopped' | 'failed' | 'bypassed' | 'aborted';
+    frame?: Frame;
+};
+
+export type CallBlueprintNode = {
+    config?: {
+        blueprint: string;
+    };
+    description?: string;
+    id?: string;
+    inputs?: {
+        [key: string]: {
+            const?: unknown;
+            ref?: string;
+        };
+    };
+    kind: 'call_blueprint';
+    name?: string;
+    pos?: [
+        number,
+        number
+    ];
+    ref?: string;
 };
 
 export type Chat = {
@@ -625,10 +990,6 @@ export type Chat = {
     title?: string;
     type: string;
     username?: string;
-};
-
-export type CheckBlueprintGraphInputBody = {
-    graph: Graph;
 };
 
 export type ClearGroupKvInputBody = {
@@ -642,18 +1003,41 @@ export type ClearProfileCacheInputBody = {
     kind: string | null;
 };
 
-export type Condition = {
-    inputs: Array<ConditionInput> | null;
+export type CommitBlueprintsInputBody = {
+    /**
+     * Commit the workspace started from; null before the group's first commit
+     */
+    base: number | null;
+    /**
+     * Changed blueprints by key; the others are taken from base
+     */
+    blueprints: {
+        [key: string]: WorkspaceBlueprintBody;
+    };
+    /**
+     * Keys of deleted sub blueprints
+     */
+    deleted: Array<string> | null;
+    /**
+     * The whole folder table, key to name
+     */
+    folders: {
+        [key: string]: string;
+    };
+    /**
+     * Commit message, at most 200 runes; may be empty
+     */
+    message: string;
 };
 
-export type ConditionInput = {
-    field?: string;
-    from: number;
-    node: string;
-    port: string;
-    to: number;
-    type: string;
-    var: string;
+export type CommittedBlueprint = {
+    folder: string | null;
+    graph: Graph;
+    id: number;
+    is_main: boolean;
+    key: string;
+    name: string;
+    version: number;
 };
 
 export type ConditionNode = {
@@ -662,12 +1046,18 @@ export type ConditionNode = {
     };
     description?: string;
     id?: string;
+    inputs?: {
+        [key: string]: {
+            const?: unknown;
+            ref?: string;
+        };
+    };
     kind: 'condition';
     name?: string;
-    position?: {
-        x?: number;
-        y?: number;
-    };
+    pos?: [
+        number,
+        number
+    ];
     ref?: string;
 };
 
@@ -676,38 +1066,6 @@ export type ConditionStep = {
     expr: string;
     reads: Array<Read> | null;
     result: boolean | null;
-};
-
-export type CreateBlueprintFolderInputBody = {
-    name: string;
-};
-
-export type CreateBlueprintInputBody = {
-    /**
-     * Plain text, at most 200 runes, no control characters
-     */
-    description?: string;
-    /**
-     * message, member_join or join_request; required without graph, and must match the graph's event source when both are given
-     */
-    event?: string;
-    /**
-     * Blueprint folder to put it in; defaults to the default folder
-     */
-    folder_id?: number;
-    /**
-     * Version 1's graph; a blueprint created with a graph starts disabled
-     */
-    graph?: Graph;
-    name: string;
-    /**
-     * Defaults to continue
-     */
-    on_failure?: 'continue' | 'stop';
-    /**
-     * Name of the event source node in version 1; defaults to 消息源; not allowed with graph
-     */
-    source_name?: string;
 };
 
 export type CreateGroupLlmUpstreamInputBody = {
@@ -762,35 +1120,6 @@ export type CreateTemplateInputBody = {
     protocol: 'jev' | 'openai-compatible' | 'anthropic-compatible' | 'openrouter-llm' | 'openrouter-decisions';
 };
 
-export type CreatedBlueprint = {
-    created_at: string;
-    created_by: RootRef;
-    current_version: number;
-    /**
-     * Debug mode is on while this is in the future
-     */
-    debug_until: string | null;
-    description: string;
-    enabled: boolean;
-    event: 'message' | 'member_join' | 'join_request';
-    folder_id: number;
-    graph: Graph;
-    id: number;
-    name: string;
-    on_failure: 'continue' | 'stop';
-    /**
-     * IDs of the send nodes in this version that wait for the group owner to enable them
-     */
-    pending_send_nodes: Array<string> | null;
-    /**
-     * Switches turned off because the group is not granted them
-     */
-    turned_off: Array<BlueprintTurnedOff> | null;
-    updated_at: string;
-    version: BlueprintVersionMeta;
-    warnings: Array<BlueprintProblem> | null;
-};
-
 export type DecisionImages = {
     reason: '' | 'llm_upstream_disallows_images';
     sent: Array<SentImage> | null;
@@ -823,12 +1152,18 @@ export type DecisionNode = {
     };
     description?: string;
     id?: string;
+    inputs?: {
+        [key: string]: {
+            const?: unknown;
+            ref?: string;
+        };
+    };
     kind: 'decision';
     name?: string;
-    position?: {
-        x?: number;
-        y?: number;
-    };
+    pos?: [
+        number,
+        number
+    ];
     ref?: string;
 };
 
@@ -857,12 +1192,18 @@ export type DeclineJoinRequestNode = {
     };
     description?: string;
     id?: string;
+    inputs?: {
+        [key: string]: {
+            const?: unknown;
+            ref?: string;
+        };
+    };
     kind: 'decline_join_request';
     name?: string;
-    position?: {
-        x?: number;
-        y?: number;
-    };
+    pos?: [
+        number,
+        number
+    ];
     ref?: string;
 };
 
@@ -871,10 +1212,6 @@ export type DelegationBody = {
 };
 
 export type DeleteExecutionRecordsFilter = {
-    /**
-     * Only records of this blueprint
-     */
-    blueprint_id?: number;
     /**
      * Only records of this event kind
      */
@@ -914,12 +1251,18 @@ export type DeleteMessageNode = {
     };
     description?: string;
     id?: string;
+    inputs?: {
+        [key: string]: {
+            const?: unknown;
+            ref?: string;
+        };
+    };
     kind: 'delete_message';
     name?: string;
-    position?: {
-        x?: number;
-        y?: number;
-    };
+    pos?: [
+        number,
+        number
+    ];
     ref?: string;
 };
 
@@ -939,12 +1282,18 @@ export type DmAdminsNode = {
     };
     description?: string;
     id?: string;
+    inputs?: {
+        [key: string]: {
+            const?: unknown;
+            ref?: string;
+        };
+    };
     kind: 'dm_admins';
     name?: string;
-    position?: {
-        x?: number;
-        y?: number;
-    };
+    pos?: [
+        number,
+        number
+    ];
     ref?: string;
 };
 
@@ -966,11 +1315,36 @@ export type DryRunForm = {
 };
 
 export type DryRunInputBody = {
-    graph: Graph;
+    /**
+     * Commit the workspace started from; null before the group's first commit
+     */
+    base: number | null;
+    /**
+     * Changed blueprints by key; the others are taken from base
+     */
+    blueprints: {
+        [key: string]: WorkspaceBlueprintBody;
+    };
+    /**
+     * Keys of deleted sub blueprints
+     */
+    deleted: Array<string> | null;
+    /**
+     * The whole folder table, key to name
+     */
+    folders: {
+        [key: string]: string;
+    };
     /**
      * Base64 images, each at most 4 MiB decoded; only with a hand-filled message
      */
     images?: Array<string> | null;
+    /**
+     * Only with a sub blueprint target: its plain inputs by ID, as on a call node; a message or participant is {ref} to an evt property, text, number and bool are {const}
+     */
+    inputs?: {
+        [key: string]: Input;
+    };
     /**
      * Unix seconds for run.at; defaults to the sample's original start time, or now for a hand-filled sample
      */
@@ -979,6 +1353,10 @@ export type DryRunInputBody = {
      * Exactly one of record_id, trace_id, form
      */
     sample: DryRunSample;
+    /**
+     * Key of the blueprint to run: main walks the whole path, a sub blueprint runs alone from its start node
+     */
+    target: string;
 };
 
 export type DryRunMessage = {
@@ -1024,17 +1402,9 @@ export type DryRunSample = {
 };
 
 export type Edge = {
-    from: PortRef;
-    id: string;
-    to: PortRef;
-};
-
-export type EnableSendNodesInputBody = {
-    base_version: number;
-    /**
-     * Send nodes to enable; each must be waiting in the current version
-     */
-    node_ids: Array<string> | null;
+    from: string;
+    port: string;
+    to: string;
 };
 
 export type Enrichment = {
@@ -1097,28 +1467,27 @@ export type ErrorModel = {
 
 export type EventSourceNode = {
     config?: {
-        edits?: boolean;
-        event?: 'message' | 'member_join' | 'join_request';
-        exclude?: {
-            added_by_admins?: boolean;
-            admins?: boolean;
-            bots?: boolean;
-            channel_forwards?: boolean;
+        enrich?: {
+            images?: boolean;
+            personal_channel?: boolean;
+            public_pages?: boolean;
+            references?: boolean;
         };
-        images?: boolean;
-        personal_channel?: boolean;
-        public_pages?: boolean;
-        references?: boolean;
-        sender_profile?: boolean;
     };
     description?: string;
     id?: string;
+    inputs?: {
+        [key: string]: {
+            const?: unknown;
+            ref?: string;
+        };
+    };
     kind: 'event_source';
     name?: string;
-    position?: {
-        x?: number;
-        y?: number;
-    };
+    pos?: [
+        number,
+        number
+    ];
     ref?: string;
 };
 
@@ -1141,16 +1510,17 @@ export type ExecBotOwner = {
 };
 
 export type ExecutionRecordDetail = {
-    blueprint_id: number;
-    blueprint_name: string;
     /**
      * The bot that ran it
      */
     bot: ExecBot;
+    /**
+     * The blueprint commit the execution ran; its blueprints come from getBlueprintCommit, which is 404 once the commit has been cleaned up
+     */
+    commit_id: number;
     created_at: string;
     edited: boolean;
     event: 'message' | 'member_join' | 'join_request';
-    graph: Graph;
     id: number;
     /**
      * In the order they were added
@@ -1159,16 +1529,17 @@ export type ExecutionRecordDetail = {
     summary: Summary;
     trace: Trace;
     trigger: string;
-    version: number;
 };
 
 export type ExecutionRecordItem = {
-    blueprint_id: number;
-    blueprint_name: string;
     /**
      * The bot that ran it
      */
     bot: ExecBot;
+    /**
+     * The blueprint commit the execution ran; its blueprints come from getBlueprintCommit, which is 404 once the commit has been cleaned up
+     */
+    commit_id: number;
     created_at: string;
     edited: boolean;
     event: 'message' | 'member_join' | 'join_request';
@@ -1179,11 +1550,30 @@ export type ExecutionRecordItem = {
     labels: Array<string> | null;
     summary: Summary;
     trigger: string;
-    version: number;
 };
 
 export type ExecutionRecordRef = {
     record_id: number;
+};
+
+export type ExportBlueprintsInputBody = {
+    /**
+     * subs: the sub blueprint keys to export
+     */
+    blueprints?: Array<string> | null;
+    /**
+     * The commit to export; what is not committed is never exported
+     */
+    commit: number;
+    kind: 'subs' | 'fragment' | 'group';
+    /**
+     * Added in front of every KV node's key; each prefixed key must still be a valid key
+     */
+    kv_prefix?: string;
+    /**
+     * fragment: IDs of the selected main blueprint nodes
+     */
+    nodes?: Array<string> | null;
 };
 
 export type ExprIssue = {
@@ -1195,15 +1585,11 @@ export type ExprIssue = {
     to: number;
 };
 
-export type Facts = {
-    added_by_admin?: boolean;
-    automatic_forward?: boolean;
-    member_is_bot?: boolean;
-    sender_is_admin?: boolean;
-    sender_is_bot?: boolean;
-};
-
 export type FailedSummary = {
+    /**
+     * Key of the blueprint the failed step is in
+     */
+    blueprint: string;
     category: string;
     node: string;
     reason: string;
@@ -1231,6 +1617,22 @@ export type File = {
     height: number;
     role: string;
     width: number;
+};
+
+export type Frame = {
+    blueprint: FrameBlueprint;
+    enrich?: Enrichment;
+    inputs?: {
+        [key: string]: InputGot;
+    };
+    steps: Array<Step> | null;
+};
+
+export type FrameBlueprint = {
+    id: number;
+    key: string;
+    name: string;
+    version: number;
 };
 
 export type GrantExceptions = {
@@ -1266,8 +1668,45 @@ export type GrantSet = {
 
 export type Graph = {
     edges: Array<Edge> | null;
-    nodes: Array<EventSourceNode | DecisionNode | ConditionNode | AddLabelsNode | RecordSinkNode | StopNode | DeleteMessageNode | KickNode | BanNode | MuteNode | ApproveJoinRequestNode | DeclineJoinRequestNode | SendMessageNode | DmAdminsNode | KvReadNode | KvWriteNode> | null;
+    nodes: Array<EventSourceNode | StartNode | CallBlueprintNode | StopNode | SwitchNode | QuickConditionNode | ConditionNode | DecisionNode | RecordSinkNode | AddLabelsNode | DeleteMessageNode | KickNode | BanNode | MuteNode | ApproveJoinRequestNode | DeclineJoinRequestNode | SendMessageNode | DmAdminsNode | KvReadNode | KvWriteNode> | null;
     schema: number;
+};
+
+export type GraphInvalidError = {
+    /**
+     * A human-readable explanation specific to this occurrence of the problem.
+     */
+    detail?: string;
+    /**
+     * Optional list of individual error details
+     */
+    errors?: Array<ErrorDetail> | null;
+    /**
+     * A URI reference that identifies the specific occurrence of the problem.
+     */
+    instance?: string;
+    /**
+     * Issues of each checked blueprint, by key
+     */
+    issues: {
+        [key: string]: BlueprintIssues;
+    };
+    /**
+     * HTTP status code
+     */
+    status?: number;
+    /**
+     * A short, human-readable summary of the problem type. This value should not change between occurrences of the error.
+     */
+    title?: string;
+    /**
+     * A URI reference to human-readable documentation for the error.
+     */
+    type?: string;
+    /**
+     * Only on a refused restore: the old state as a workspace on top of the head, to fix in the editor
+     */
+    workspace?: WorkspaceBody;
 };
 
 export type GroupAdminItem = {
@@ -1297,7 +1736,6 @@ export type GroupBody = {
      */
     not_serving_reason: string | null;
     record_exports: GroupRecordExports;
-    send_nodes: GroupSendNodesBody;
     service_bot: GroupServiceBotBody;
     serving: boolean;
     settings: GroupSettingsBody;
@@ -1306,10 +1744,11 @@ export type GroupBody = {
 };
 
 export type GroupGcResult = {
-    deleted: number;
+    commits: number;
     error: 'internal';
     group_id: number;
     title: string;
+    versions: number;
 };
 
 export type GroupGrants = {
@@ -1633,13 +2072,6 @@ export type GroupRetention = {
     own: RetentionOwn;
 };
 
-export type GroupSendNodesBody = {
-    /**
-     * Admins may configure send nodes
-     */
-    delegation: boolean;
-};
-
 export type GroupServiceBotBody = {
     bot_id: number | null;
     /**
@@ -1718,6 +2150,30 @@ export type ImageStorage = {
     wanted: 'metadata' | 'stored';
 };
 
+export type ImportedBlueprintItem = {
+    bundle_key: string;
+    id: number;
+    /**
+     * The sub blueprint's key in this group
+     */
+    key: string;
+    /**
+     * Its name in the head commit
+     */
+    name: string;
+};
+
+export type Input = {
+    const?: unknown;
+    ref?: string;
+};
+
+export type InputGot = {
+    nil?: boolean;
+    snapshot?: string;
+    value?: unknown;
+};
+
 export type InstanceBotGrantBody = {
     /**
      * What the access mode allows: yes in allowlist mode, no in open mode
@@ -1778,12 +2234,18 @@ export type KickNode = {
     };
     description?: string;
     id?: string;
+    inputs?: {
+        [key: string]: {
+            const?: unknown;
+            ref?: string;
+        };
+    };
     kind: 'kick';
     name?: string;
-    position?: {
-        x?: number;
-        y?: number;
-    };
+    pos?: [
+        number,
+        number
+    ];
     ref?: string;
 };
 
@@ -1797,12 +2259,18 @@ export type KvReadNode = {
     };
     description?: string;
     id?: string;
+    inputs?: {
+        [key: string]: {
+            const?: unknown;
+            ref?: string;
+        };
+    };
     kind: 'kv_read';
     name?: string;
-    position?: {
-        x?: number;
-        y?: number;
-    };
+    pos?: [
+        number,
+        number
+    ];
     ref?: string;
 };
 
@@ -1822,12 +2290,18 @@ export type KvWriteNode = {
     };
     description?: string;
     id?: string;
+    inputs?: {
+        [key: string]: {
+            const?: unknown;
+            ref?: string;
+        };
+    };
     kind: 'kv_write';
     name?: string;
-    position?: {
-        x?: number;
-        y?: number;
-    };
+    pos?: [
+        number,
+        number
+    ];
     ref?: string;
 };
 
@@ -1955,11 +2429,6 @@ export type LlmUpstreamTestResult = {
     upstream_status: number | null;
 };
 
-export type LayoutFolderInput = {
-    blueprint_ids: Array<number> | null;
-    id: number;
-};
-
 export type ListGroupQuotasOutputBody = {
     items: Array<LlmUpstreamGroupQuota> | null;
 };
@@ -2006,6 +2475,13 @@ export type LookupBudgetOverride = {
     window_seconds: number | null;
 };
 
+export type MainBlueprintDisabledBody = {
+    /**
+     * While true, events are dropped at intake and queued tasks at dequeue; nothing is run later
+     */
+    disabled: boolean;
+};
+
 export type MeBody = {
     display_name: string;
     is_root: boolean;
@@ -2029,6 +2505,121 @@ export type Media = {
     title?: string;
     type: string;
     user_id?: number;
+};
+
+export type MergeActor = {
+    /**
+     * Telegram user ID
+     */
+    id: number;
+    /**
+     * Display name; empty when unknown
+     */
+    name: string;
+};
+
+export type MergeConflictError = {
+    conflicts: Array<MergeConflictItem> | null;
+    /**
+     * A human-readable explanation specific to this occurrence of the problem.
+     */
+    detail?: string;
+    /**
+     * Optional list of individual error details
+     */
+    errors?: Array<ErrorDetail> | null;
+    head: MergeHead;
+    /**
+     * A URI reference that identifies the specific occurrence of the problem.
+     */
+    instance?: string;
+    /**
+     * Check of the merged blueprints when it failed; empty otherwise
+     */
+    issues: {
+        [key: string]: BlueprintIssues;
+    };
+    renamed: Array<MergeRenamed> | null;
+    /**
+     * HTTP status code
+     */
+    status?: number;
+    /**
+     * A short, human-readable summary of the problem type. This value should not change between occurrences of the error.
+     */
+    title?: string;
+    /**
+     * A URI reference to human-readable documentation for the error.
+     */
+    type?: string;
+    /**
+     * The merge so far as changes on the head; my value at each conflict, the kept copy where one side deleted
+     */
+    workspace: WorkspaceBody;
+};
+
+export type MergeConflictItem = {
+    /**
+     * null when the item is not in the base
+     */
+    base: unknown | null;
+    /**
+     * Blueprint key; empty for a folder
+     */
+    blueprint?: string;
+    /**
+     * Who made the head commit
+     */
+    by: MergeActor;
+    /**
+     * Folder key, only for a folder name
+     */
+    folder?: string;
+    /**
+     * c1, c2, … in this response
+     */
+    id: string;
+    /**
+     * value: both sides changed it; order: both reordered a list kept by ID; deleted: one side deleted the node or blueprint the other changed; edge_target: an edge to a node the other side deleted; callee: a call to a sub blueprint the other side deleted
+     */
+    kind: 'value' | 'order' | 'deleted' | 'edge_target' | 'callee';
+    /**
+     * null when mine has none (deleted)
+     */
+    mine: unknown | null;
+    node?: string;
+    /**
+     * Field within the node, blueprint or folder, segments joined by dots (config.questions.ad); empty for an edge
+     */
+    path?: string;
+    /**
+     * Execution output, only for an edge
+     */
+    port?: string;
+    /**
+     * The head's value; null when the head has none (deleted)
+     */
+    theirs: unknown | null;
+};
+
+export type MergeHead = {
+    at: string;
+    by: MergeActor;
+    id: number;
+};
+
+export type MergeRenamed = {
+    blueprint: string;
+    from: string;
+    /**
+     * A node ID, a node's ref name, or a new sub blueprint's name
+     */
+    kind: 'id' | 'ref' | 'name';
+    /**
+     * The node's ID after the change
+     */
+    node?: string;
+    to: string;
 };
 
 export type Message = {
@@ -2061,12 +2652,18 @@ export type MuteNode = {
     };
     description?: string;
     id?: string;
+    inputs?: {
+        [key: string]: {
+            const?: unknown;
+            ref?: string;
+        };
+    };
     kind: 'mute';
     name?: string;
-    position?: {
-        x?: number;
-        y?: number;
-    };
+    pos?: [
+        number,
+        number
+    ];
     ref?: string;
 };
 
@@ -2202,8 +2799,8 @@ export type PageAllowlistItem = {
     next_cursor: string | null;
 };
 
-export type PageBlueprintVersionMeta = {
-    items: Array<BlueprintVersionMeta> | null;
+export type PageBlueprintHistoryEntry = {
+    items: Array<BlueprintHistoryEntry> | null;
     next_cursor: string | null;
 };
 
@@ -2273,11 +2870,6 @@ export type PollBody = {
     status: 'pending' | 'confirmed' | 'cancelled' | 'expired' | 'not_eligible';
 };
 
-export type PortRef = {
-    node: string;
-    port: string;
-};
-
 export type PreviewAccessModeOutputBody = {
     /**
      * Groups the bot is in that the switch would add to the allowlist
@@ -2287,6 +2879,22 @@ export type PreviewAccessModeOutputBody = {
      * Groups that never chose a service bot and would start being served by the instance bot
      */
     instance_bot_groups: number;
+};
+
+export type PreviewBlueprintImportInputBody = {
+    bundle_id: string;
+    /**
+     * Keys of the bundle's sub blueprints; empty matches all of them
+     */
+    keys: Array<string> | null;
+    /**
+     * Literal KV keys the bundle's KV nodes use
+     */
+    kv_keys: Array<string> | null;
+    /**
+     * KV keys the bundle builds from a template; judged by their literal start
+     */
+    kv_templates: Array<string> | null;
 };
 
 export type ProfileCache = {
@@ -2340,6 +2948,31 @@ export type ProgramIdentityInput = {
      * Empty restores the default
      */
     title?: string;
+};
+
+export type QuickConditionNode = {
+    config?: {
+        not_added_by_admin?: boolean;
+        not_admin?: boolean;
+        not_auto_forward?: boolean;
+        not_bot?: boolean;
+        not_edited?: boolean;
+    };
+    description?: string;
+    id?: string;
+    inputs?: {
+        [key: string]: {
+            const?: unknown;
+            ref?: string;
+        };
+    };
+    kind: 'quick_condition';
+    name?: string;
+    pos?: [
+        number,
+        number
+    ];
+    ref?: string;
 };
 
 export type QuotaFailureItem = {
@@ -2543,19 +3176,65 @@ export type RecordSinkNode = {
     };
     description?: string;
     id?: string;
+    inputs?: {
+        [key: string]: {
+            const?: unknown;
+            ref?: string;
+        };
+    };
     kind: 'record_sink';
     name?: string;
-    position?: {
-        x?: number;
-        y?: number;
-    };
+    pos?: [
+        number,
+        number
+    ];
     ref?: string;
+};
+
+export type RecordedAt = {
+    /**
+     * Blueprint key
+     */
+    blueprint: string;
+    node: string;
+};
+
+export type RefField = {
+    name: string;
+    shape: Shape;
+};
+
+export type RefType = {
+    fields: Array<RefField> | null;
+    type: string;
 };
 
 export type RefreshBody = {
     group: GroupBody;
     result: 'refreshed' | 'cooldown' | 'failed';
     retry_after_seconds: number;
+};
+
+export type ReportBlueprintPresenceInputBody = {
+    /**
+     * Keys of the blueprints with uncommitted changes in this tab
+     */
+    dirty: Array<string> | null;
+    /**
+     * Key of the blueprint the tab shows; null when none
+     */
+    open: string | null;
+    /**
+     * Random ID of the browser tab, one per page load
+     */
+    tab: string;
+};
+
+export type RestoreBlueprintCommitInputBody = {
+    /**
+     * The head commit the user saw; another head gives 409 head_moved
+     */
+    seen_head: number;
 };
 
 export type RetentionCapped = {
@@ -2679,24 +3358,6 @@ export type RootUserBotItem = {
     username: string;
 };
 
-export type SaveBlueprintVersionInputBody = {
-    base_version: number;
-    graph: Graph;
-};
-
-export type SavedBlueprintVersion = {
-    /**
-     * IDs of all send nodes in the new version that wait for the group owner to enable them
-     */
-    pending_send_nodes: Array<string> | null;
-    /**
-     * Switches turned off on save because the group is not granted them
-     */
-    turned_off: Array<BlueprintTurnedOff> | null;
-    version: BlueprintVersionMeta;
-    warnings: Array<BlueprintProblem> | null;
-};
-
 export type SendMessageNode = {
     config?: {
         delete_after: number;
@@ -2709,12 +3370,18 @@ export type SendMessageNode = {
     };
     description?: string;
     id?: string;
+    inputs?: {
+        [key: string]: {
+            const?: unknown;
+            ref?: string;
+        };
+    };
     kind: 'send_message';
     name?: string;
-    position?: {
-        x?: number;
-        y?: number;
-    };
+    pos?: [
+        number,
+        number
+    ];
     ref?: string;
 };
 
@@ -2813,10 +3480,6 @@ export type SetAccessModeOutputBody = {
     mode: 'open' | 'allowlist';
 };
 
-export type SetBlueprintLayoutInputBody = {
-    folders: Array<LayoutFolderInput> | null;
-};
-
 export type SetBotRegistrantInputBody = {
     banned: boolean;
     /**
@@ -2893,13 +3556,53 @@ export type Snapshot = {
     v: number;
 };
 
+export type StartNode = {
+    config?: {
+        enrich?: {
+            images?: boolean;
+            personal_channel?: boolean;
+            public_pages?: boolean;
+            references?: boolean;
+        };
+        event: 'message' | 'member_join' | 'join_request';
+        inputs?: Array<{
+            default?: unknown;
+            help?: string;
+            id?: string;
+            name?: string;
+            required?: boolean;
+            type?: 'message' | 'participant' | 'text' | 'number' | 'bool';
+        }>;
+    };
+    description?: string;
+    id?: string;
+    inputs?: {
+        [key: string]: {
+            const?: unknown;
+            ref?: string;
+        };
+    };
+    kind: 'start';
+    name?: string;
+    pos?: [
+        number,
+        number
+    ];
+    ref?: string;
+};
+
 export type Step = {
     action?: ActionStep;
+    branch?: string;
+    call?: Call;
     condition?: ConditionStep;
     decision?: DecisionStep;
     duration_ms: number;
     error?: StepError;
-    held?: 'owner_enable';
+    evals?: Array<SwitchEval> | null;
+    inputs?: {
+        [key: string]: StepInput;
+    };
     kind: string;
     kv?: KvStep;
     labels?: StepLabels;
@@ -2907,14 +3610,22 @@ export type Step = {
     node_id: string;
     port: string | null;
     record?: StepRecord;
+    result?: '' | 'yes' | 'no';
     started_at: string;
     status: string;
     stop?: 'would_stop';
+    unmet?: Array<string> | null;
 };
 
 export type StepError = {
     category: 'unavailable' | 'upstream' | 'timeout' | 'internal' | 'nil_input' | 'expression' | 'action' | 'quota' | 'group_kv' | 'service_bot_changed';
     reason: string;
+};
+
+export type StepInput = {
+    const?: unknown;
+    got: InputGot;
+    ref?: string;
 };
 
 export type StepLabels = {
@@ -2923,10 +3634,11 @@ export type StepLabels = {
 };
 
 export type StepRecord = {
-    downgraded: boolean;
-    image_storage: 'metadata' | 'stored';
-    labels: Array<string> | null;
-    would_record: boolean;
+    downgraded?: boolean;
+    image_storage?: 'metadata' | 'stored';
+    labels?: Array<string> | null;
+    subject_missing?: boolean;
+    would_record?: boolean;
 };
 
 export type StopNode = {
@@ -2935,12 +3647,18 @@ export type StopNode = {
     };
     description?: string;
     id?: string;
+    inputs?: {
+        [key: string]: {
+            const?: unknown;
+            ref?: string;
+        };
+    };
     kind: 'stop';
     name?: string;
-    position?: {
-        x?: number;
-        y?: number;
-    };
+    pos?: [
+        number,
+        number
+    ];
     ref?: string;
 };
 
@@ -2960,40 +3678,67 @@ export type Summary = {
     subject: Subject;
 };
 
+export type SwitchEval = {
+    branch: string;
+    error?: ExprIssue;
+    reads: Array<Read> | null;
+    value: boolean | null;
+};
+
+export type SwitchNode = {
+    config?: {
+        branches: Array<{
+            expr?: string;
+            id?: string;
+            name?: string;
+        }>;
+    };
+    description?: string;
+    id?: string;
+    inputs?: {
+        [key: string]: {
+            const?: unknown;
+            ref?: string;
+        };
+    };
+    kind: 'switch';
+    name?: string;
+    pos?: [
+        number,
+        number
+    ];
+    ref?: string;
+};
+
 export type Trace = {
-    blueprint_id: number;
-    blueprint_name: string;
     bot?: TraceBot;
+    commit: number | null;
+    dry_run: boolean;
     duration_ms: number;
     edit_date: string | null;
     edited: boolean;
-    enrichment?: Enrichment;
     error?: StepError;
     event: string;
-    facts: Facts;
     group_id: number;
-    id: string;
-    image_storage?: ImageStorage;
+    image_store?: ImageStorage;
     images?: Array<ImageEntry> | null;
     kept_for?: string;
     labels: Array<string> | null;
+    main: Frame;
     outcome: string;
     profiles: Array<ProfileUse> | null;
     queued_ms?: number;
-    recorded: string | null;
+    recorded: Array<RecordedAt> | null;
     snapshot: Snapshot;
     started_at: string;
-    steps: Array<Step> | null;
-    stopped_folder: boolean;
     /**
      * Which message in the snapshot the record is about; absent means the event itself
      */
     subject?: 'event' | 'reply';
-    task_id: string;
+    task: string;
     trigger: 'auto' | 'dry_run';
     v: number;
-    version: number;
-    version_id: number;
+    workspace: boolean;
 };
 
 export type TraceBot = {
@@ -3005,11 +3750,6 @@ export type UnbindMyBotInputBody = {
     group_id: number;
 };
 
-export type UpdateBlueprintFolderInputBody = {
-    enabled?: boolean;
-    name?: string;
-};
-
 export type UpdateBlueprintInputBody = {
     /**
      * true turns debug mode on for 24 hours from now; false turns it off
@@ -3019,12 +3759,6 @@ export type UpdateBlueprintInputBody = {
      * Empty string clears it
      */
     description?: string;
-    enabled?: boolean;
-    name?: string;
-    /**
-     * continue or stop
-     */
-    on_failure?: string;
 };
 
 export type UpdateGroupLlmUpstreamInputBody = {
@@ -3129,6 +3863,46 @@ export type UsageRow = {
 
 export type UserBotDisabledOutputBody = {
     disabled: boolean;
+};
+
+export type WorkspaceBlueprintBody = {
+    /**
+     * Where an imported blueprint came from; only used when the commit creates the blueprint
+     */
+    bundle?: BundleRefBody;
+    /**
+     * Only used when the commit creates the blueprint
+     */
+    description?: string;
+    /**
+     * Folder key; null when not in a folder
+     */
+    folder: string | null;
+    graph: Graph;
+    name: string;
+};
+
+export type WorkspaceBody = {
+    /**
+     * Commit the workspace started from; null before the group's first commit
+     */
+    base: number | null;
+    /**
+     * Changed blueprints by key; the others are taken from base
+     */
+    blueprints: {
+        [key: string]: WorkspaceBlueprintBody;
+    };
+    /**
+     * Keys of deleted sub blueprints
+     */
+    deleted: Array<string> | null;
+    /**
+     * The whole folder table, key to name
+     */
+    folders: {
+        [key: string]: string;
+    };
 };
 
 export type LlmUpstreamSettingsBodyWritable = {
@@ -3504,8 +4278,8 @@ export type ListActionLogsResponses = {
 
 export type ListActionLogsResponse = ListActionLogsResponses[keyof ListActionLogsResponses];
 
-export type CheckBlueprintGraphData = {
-    body: CheckBlueprintGraphInputBody;
+export type CheckBlueprintSetData = {
+    body: WorkspaceBody;
     path: {
         group_id: number;
     };
@@ -3513,7 +4287,7 @@ export type CheckBlueprintGraphData = {
     url: '/api/groups/{group_id}/blueprint-check';
 };
 
-export type CheckBlueprintGraphErrors = {
+export type CheckBlueprintSetErrors = {
     /**
      * Bad Request
      */
@@ -3535,9 +4309,21 @@ export type CheckBlueprintGraphErrors = {
      */
     409: ErrorModel;
     /**
+     * Gone
+     */
+    410: ErrorModel;
+    /**
+     * Request Entity Too Large
+     */
+    413: ErrorModel;
+    /**
      * Unprocessable Entity
      */
     422: ErrorModel;
+    /**
+     * Too Many Requests
+     */
+    429: ErrorModel;
     /**
      * Internal Server Error
      */
@@ -3548,27 +4334,84 @@ export type CheckBlueprintGraphErrors = {
     503: ErrorModel;
 };
 
-export type CheckBlueprintGraphError = CheckBlueprintGraphErrors[keyof CheckBlueprintGraphErrors];
+export type CheckBlueprintSetError = CheckBlueprintSetErrors[keyof CheckBlueprintSetErrors];
 
-export type CheckBlueprintGraphResponses = {
+export type CheckBlueprintSetResponses = {
     /**
      * OK
      */
     200: BlueprintCheck;
 };
 
-export type CheckBlueprintGraphResponse = CheckBlueprintGraphResponses[keyof CheckBlueprintGraphResponses];
+export type CheckBlueprintSetResponse = CheckBlueprintSetResponses[keyof CheckBlueprintSetResponses];
 
-export type CreateBlueprintFolderData = {
-    body: CreateBlueprintFolderInputBody;
+export type ListBlueprintCommitsData = {
+    body?: never;
+    path: {
+        group_id: number;
+    };
+    query?: {
+        /**
+         * Opaque cursor from next_cursor of the previous page
+         */
+        cursor?: string;
+        limit?: number;
+    };
+    url: '/api/groups/{group_id}/blueprint-commits';
+};
+
+export type ListBlueprintCommitsErrors = {
+    /**
+     * Bad Request
+     */
+    400: ErrorModel;
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type ListBlueprintCommitsError = ListBlueprintCommitsErrors[keyof ListBlueprintCommitsErrors];
+
+export type ListBlueprintCommitsResponses = {
+    /**
+     * OK
+     */
+    200: PageBlueprintHistoryEntry;
+};
+
+export type ListBlueprintCommitsResponse = ListBlueprintCommitsResponses[keyof ListBlueprintCommitsResponses];
+
+export type CommitBlueprintsData = {
+    body: CommitBlueprintsInputBody;
     path: {
         group_id: number;
     };
     query?: never;
-    url: '/api/groups/{group_id}/blueprint-folders';
+    url: '/api/groups/{group_id}/blueprint-commits';
 };
 
-export type CreateBlueprintFolderErrors = {
+export type CommitBlueprintsErrors = {
     /**
      * Bad Request
      */
@@ -3588,11 +4431,19 @@ export type CreateBlueprintFolderErrors = {
     /**
      * Conflict
      */
-    409: ErrorModel;
+    409: MergeConflictError;
+    /**
+     * Gone
+     */
+    410: ErrorModel;
+    /**
+     * Request Entity Too Large
+     */
+    413: ErrorModel;
     /**
      * Unprocessable Entity
      */
-    422: ErrorModel;
+    422: GraphInvalidError;
     /**
      * Internal Server Error
      */
@@ -3603,28 +4454,32 @@ export type CreateBlueprintFolderErrors = {
     503: ErrorModel;
 };
 
-export type CreateBlueprintFolderError = CreateBlueprintFolderErrors[keyof CreateBlueprintFolderErrors];
+export type CommitBlueprintsError = CommitBlueprintsErrors[keyof CommitBlueprintsErrors];
 
-export type CreateBlueprintFolderResponses = {
+export type CommitBlueprintsResponses = {
+    /**
+     * Nothing changed; no commit was written
+     */
+    200: BlueprintCommitResult;
     /**
      * Created
      */
-    201: BlueprintFolder;
+    201: BlueprintCommitResult;
 };
 
-export type CreateBlueprintFolderResponse = CreateBlueprintFolderResponses[keyof CreateBlueprintFolderResponses];
+export type CommitBlueprintsResponse = CommitBlueprintsResponses[keyof CommitBlueprintsResponses];
 
-export type DeleteBlueprintFolderData = {
+export type GetBlueprintCommitData = {
     body?: never;
     path: {
         group_id: number;
-        folder_id: number;
+        commit_id: number;
     };
     query?: never;
-    url: '/api/groups/{group_id}/blueprint-folders/{folder_id}';
+    url: '/api/groups/{group_id}/blueprint-commits/{commit_id}';
 };
 
-export type DeleteBlueprintFolderErrors = {
+export type GetBlueprintCommitErrors = {
     /**
      * Bad Request
      */
@@ -3642,10 +4497,6 @@ export type DeleteBlueprintFolderErrors = {
      */
     404: ErrorModel;
     /**
-     * Conflict
-     */
-    409: ErrorModel;
-    /**
      * Unprocessable Entity
      */
     422: ErrorModel;
@@ -3659,84 +4510,80 @@ export type DeleteBlueprintFolderErrors = {
     503: ErrorModel;
 };
 
-export type DeleteBlueprintFolderError = DeleteBlueprintFolderErrors[keyof DeleteBlueprintFolderErrors];
+export type GetBlueprintCommitError = GetBlueprintCommitErrors[keyof GetBlueprintCommitErrors];
 
-export type DeleteBlueprintFolderResponses = {
-    /**
-     * No Content
-     */
-    204: void;
-};
-
-export type DeleteBlueprintFolderResponse = DeleteBlueprintFolderResponses[keyof DeleteBlueprintFolderResponses];
-
-export type UpdateBlueprintFolderData = {
-    body: UpdateBlueprintFolderInputBody;
-    path: {
-        group_id: number;
-        folder_id: number;
-    };
-    query?: never;
-    url: '/api/groups/{group_id}/blueprint-folders/{folder_id}';
-};
-
-export type UpdateBlueprintFolderErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorModel;
-    /**
-     * Unauthorized
-     */
-    401: ErrorModel;
-    /**
-     * Forbidden
-     */
-    403: ErrorModel;
-    /**
-     * Not Found
-     */
-    404: ErrorModel;
-    /**
-     * Conflict
-     */
-    409: ErrorModel;
-    /**
-     * Unprocessable Entity
-     */
-    422: ErrorModel;
-    /**
-     * Internal Server Error
-     */
-    500: ErrorModel;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorModel;
-};
-
-export type UpdateBlueprintFolderError = UpdateBlueprintFolderErrors[keyof UpdateBlueprintFolderErrors];
-
-export type UpdateBlueprintFolderResponses = {
+export type GetBlueprintCommitResponses = {
     /**
      * OK
      */
-    200: BlueprintFolder;
+    200: BlueprintCommitDetail;
 };
 
-export type UpdateBlueprintFolderResponse = UpdateBlueprintFolderResponses[keyof UpdateBlueprintFolderResponses];
+export type GetBlueprintCommitResponse = GetBlueprintCommitResponses[keyof GetBlueprintCommitResponses];
 
-export type ExportBlueprintFolderData = {
+export type DiffBlueprintCommitData = {
     body?: never;
     path: {
         group_id: number;
-        folder_id: number;
+        commit_id: number;
     };
     query?: never;
-    url: '/api/groups/{group_id}/blueprint-folders/{folder_id}/file';
+    url: '/api/groups/{group_id}/blueprint-commits/{commit_id}/diff';
 };
 
-export type ExportBlueprintFolderErrors = {
+export type DiffBlueprintCommitErrors = {
+    /**
+     * Bad Request
+     */
+    400: ErrorModel;
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type DiffBlueprintCommitError = DiffBlueprintCommitErrors[keyof DiffBlueprintCommitErrors];
+
+export type DiffBlueprintCommitResponses = {
+    /**
+     * OK
+     */
+    200: BlueprintCommitDiff;
+};
+
+export type DiffBlueprintCommitResponse = DiffBlueprintCommitResponses[keyof DiffBlueprintCommitResponses];
+
+export type RestoreBlueprintCommitData = {
+    body: RestoreBlueprintCommitInputBody;
+    path: {
+        group_id: number;
+        commit_id: number;
+    };
+    query?: never;
+    url: '/api/groups/{group_id}/blueprint-commits/{commit_id}/restore';
+};
+
+export type RestoreBlueprintCommitErrors = {
     /**
      * Bad Request
      */
@@ -3760,6 +4607,124 @@ export type ExportBlueprintFolderErrors = {
     /**
      * Unprocessable Entity
      */
+    422: GraphInvalidError;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type RestoreBlueprintCommitError = RestoreBlueprintCommitErrors[keyof RestoreBlueprintCommitErrors];
+
+export type RestoreBlueprintCommitResponses = {
+    /**
+     * The old content equals the head; no commit was written
+     */
+    200: BlueprintCommitResult;
+    /**
+     * Created
+     */
+    201: BlueprintCommitResult;
+};
+
+export type RestoreBlueprintCommitResponse = RestoreBlueprintCommitResponses[keyof RestoreBlueprintCommitResponses];
+
+export type RunBlueprintDryRunData = {
+    body: DryRunInputBody;
+    path: {
+        group_id: number;
+    };
+    query?: never;
+    url: '/api/groups/{group_id}/blueprint-dry-run';
+};
+
+export type RunBlueprintDryRunErrors = {
+    /**
+     * Bad Request
+     */
+    400: ErrorModel;
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Gone
+     */
+    410: ErrorModel;
+    /**
+     * Request Entity Too Large
+     */
+    413: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: GraphInvalidError;
+    /**
+     * Too Many Requests
+     */
+    429: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type RunBlueprintDryRunError = RunBlueprintDryRunErrors[keyof RunBlueprintDryRunErrors];
+
+export type RunBlueprintDryRunResponses = {
+    /**
+     * OK
+     */
+    200: DryRunOutputBody;
+};
+
+export type RunBlueprintDryRunResponse = RunBlueprintDryRunResponses[keyof RunBlueprintDryRunResponses];
+
+export type ExportBlueprintsData = {
+    body: ExportBlueprintsInputBody;
+    path: {
+        group_id: number;
+    };
+    query?: never;
+    url: '/api/groups/{group_id}/blueprint-export';
+};
+
+export type ExportBlueprintsErrors = {
+    /**
+     * Bad Request
+     */
+    400: ErrorModel;
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
     422: ErrorModel;
     /**
      * Internal Server Error
@@ -3771,16 +4736,16 @@ export type ExportBlueprintFolderErrors = {
     503: ErrorModel;
 };
 
-export type ExportBlueprintFolderError = ExportBlueprintFolderErrors[keyof ExportBlueprintFolderErrors];
+export type ExportBlueprintsError = ExportBlueprintsErrors[keyof ExportBlueprintsErrors];
 
-export type ExportBlueprintFolderResponses = {
+export type ExportBlueprintsResponses = {
     /**
      * OK
      */
-    200: BlueprintFile;
+    200: Bundle;
 };
 
-export type ExportBlueprintFolderResponse = ExportBlueprintFolderResponses[keyof ExportBlueprintFolderResponses];
+export type ExportBlueprintsResponse = ExportBlueprintsResponses[keyof ExportBlueprintsResponses];
 
 export type PreviewBlueprintGcData = {
     body?: never;
@@ -3898,16 +4863,16 @@ export type RunBlueprintGcResponses = {
 
 export type RunBlueprintGcResponse = RunBlueprintGcResponses[keyof RunBlueprintGcResponses];
 
-export type SetBlueprintLayoutData = {
-    body: SetBlueprintLayoutInputBody;
+export type PreviewBlueprintImportData = {
+    body: PreviewBlueprintImportInputBody;
     path: {
         group_id: number;
     };
     query?: never;
-    url: '/api/groups/{group_id}/blueprint-layout';
+    url: '/api/groups/{group_id}/blueprint-import-preview';
 };
 
-export type SetBlueprintLayoutErrors = {
+export type PreviewBlueprintImportErrors = {
     /**
      * Bad Request
      */
@@ -3925,10 +4890,6 @@ export type SetBlueprintLayoutErrors = {
      */
     404: ErrorModel;
     /**
-     * Conflict
-     */
-    409: ErrorModel;
-    /**
      * Unprocessable Entity
      */
     422: ErrorModel;
@@ -3942,16 +4903,16 @@ export type SetBlueprintLayoutErrors = {
     503: ErrorModel;
 };
 
-export type SetBlueprintLayoutError = SetBlueprintLayoutErrors[keyof SetBlueprintLayoutErrors];
+export type PreviewBlueprintImportError = PreviewBlueprintImportErrors[keyof PreviewBlueprintImportErrors];
 
-export type SetBlueprintLayoutResponses = {
+export type PreviewBlueprintImportResponses = {
     /**
      * OK
      */
-    200: BlueprintLayout;
+    200: BlueprintImportPreview;
 };
 
-export type SetBlueprintLayoutResponse = SetBlueprintLayoutResponses[keyof SetBlueprintLayoutResponses];
+export type PreviewBlueprintImportResponse = PreviewBlueprintImportResponses[keyof PreviewBlueprintImportResponses];
 
 export type GetBlueprintOptionsData = {
     body?: never;
@@ -4011,6 +4972,53 @@ export type GetBlueprintOptionsResponses = {
 
 export type GetBlueprintOptionsResponse = GetBlueprintOptionsResponses[keyof GetBlueprintOptionsResponses];
 
+export type ReportBlueprintPresenceData = {
+    body: ReportBlueprintPresenceInputBody;
+    path: {
+        group_id: number;
+    };
+    query?: never;
+    url: '/api/groups/{group_id}/blueprint-presence';
+};
+
+export type ReportBlueprintPresenceErrors = {
+    /**
+     * Bad Request
+     */
+    400: ErrorModel;
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type ReportBlueprintPresenceError = ReportBlueprintPresenceErrors[keyof ReportBlueprintPresenceErrors];
+
+export type ReportBlueprintPresenceResponses = {
+    /**
+     * OK
+     */
+    200: BlueprintPresence;
+};
+
+export type ReportBlueprintPresenceResponse = ReportBlueprintPresenceResponses[keyof ReportBlueprintPresenceResponses];
+
 export type ListBlueprintsData = {
     body?: never;
     path: {
@@ -4064,177 +5072,10 @@ export type ListBlueprintsResponses = {
     /**
      * OK
      */
-    200: BlueprintLayout;
+    200: BlueprintList;
 };
 
 export type ListBlueprintsResponse = ListBlueprintsResponses[keyof ListBlueprintsResponses];
-
-export type CreateBlueprintData = {
-    body: CreateBlueprintInputBody;
-    path: {
-        group_id: number;
-    };
-    query?: never;
-    url: '/api/groups/{group_id}/blueprints';
-};
-
-export type CreateBlueprintErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorModel;
-    /**
-     * Unauthorized
-     */
-    401: ErrorModel;
-    /**
-     * Forbidden
-     */
-    403: ErrorModel;
-    /**
-     * Not Found
-     */
-    404: ErrorModel;
-    /**
-     * Conflict
-     */
-    409: ErrorModel;
-    /**
-     * Unprocessable Entity
-     */
-    422: ErrorModel;
-    /**
-     * Internal Server Error
-     */
-    500: ErrorModel;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorModel;
-};
-
-export type CreateBlueprintError = CreateBlueprintErrors[keyof CreateBlueprintErrors];
-
-export type CreateBlueprintResponses = {
-    /**
-     * Created
-     */
-    201: CreatedBlueprint;
-};
-
-export type CreateBlueprintResponse = CreateBlueprintResponses[keyof CreateBlueprintResponses];
-
-export type DeleteBlueprintData = {
-    body?: never;
-    path: {
-        group_id: number;
-        blueprint_id: number;
-    };
-    query?: never;
-    url: '/api/groups/{group_id}/blueprints/{blueprint_id}';
-};
-
-export type DeleteBlueprintErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorModel;
-    /**
-     * Unauthorized
-     */
-    401: ErrorModel;
-    /**
-     * Forbidden
-     */
-    403: ErrorModel;
-    /**
-     * Not Found
-     */
-    404: ErrorModel;
-    /**
-     * Conflict
-     */
-    409: ErrorModel;
-    /**
-     * Unprocessable Entity
-     */
-    422: ErrorModel;
-    /**
-     * Internal Server Error
-     */
-    500: ErrorModel;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorModel;
-};
-
-export type DeleteBlueprintError = DeleteBlueprintErrors[keyof DeleteBlueprintErrors];
-
-export type DeleteBlueprintResponses = {
-    /**
-     * No Content
-     */
-    204: void;
-};
-
-export type DeleteBlueprintResponse = DeleteBlueprintResponses[keyof DeleteBlueprintResponses];
-
-export type GetBlueprintData = {
-    body?: never;
-    path: {
-        group_id: number;
-        blueprint_id: number;
-    };
-    query?: never;
-    url: '/api/groups/{group_id}/blueprints/{blueprint_id}';
-};
-
-export type GetBlueprintErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorModel;
-    /**
-     * Unauthorized
-     */
-    401: ErrorModel;
-    /**
-     * Forbidden
-     */
-    403: ErrorModel;
-    /**
-     * Not Found
-     */
-    404: ErrorModel;
-    /**
-     * Conflict
-     */
-    409: ErrorModel;
-    /**
-     * Unprocessable Entity
-     */
-    422: ErrorModel;
-    /**
-     * Internal Server Error
-     */
-    500: ErrorModel;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorModel;
-};
-
-export type GetBlueprintError = GetBlueprintErrors[keyof GetBlueprintErrors];
-
-export type GetBlueprintResponses = {
-    /**
-     * OK
-     */
-    200: BlueprintDetail;
-};
-
-export type GetBlueprintResponse = GetBlueprintResponses[keyof GetBlueprintResponses];
 
 export type UpdateBlueprintData = {
     body: UpdateBlueprintInputBody;
@@ -4287,182 +5128,10 @@ export type UpdateBlueprintResponses = {
     /**
      * OK
      */
-    200: BlueprintDetail;
+    200: BlueprintPatched;
 };
 
 export type UpdateBlueprintResponse = UpdateBlueprintResponses[keyof UpdateBlueprintResponses];
-
-export type RunBlueprintDryRunData = {
-    body: DryRunInputBody;
-    path: {
-        group_id: number;
-        blueprint_id: number;
-    };
-    query?: never;
-    url: '/api/groups/{group_id}/blueprints/{blueprint_id}/dry-run';
-};
-
-export type RunBlueprintDryRunErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorModel;
-    /**
-     * Unauthorized
-     */
-    401: ErrorModel;
-    /**
-     * Forbidden
-     */
-    403: ErrorModel;
-    /**
-     * Not Found
-     */
-    404: ErrorModel;
-    /**
-     * Request Entity Too Large
-     */
-    413: ErrorModel;
-    /**
-     * Unprocessable Entity
-     */
-    422: ErrorModel;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorModel;
-    /**
-     * Internal Server Error
-     */
-    500: ErrorModel;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorModel;
-};
-
-export type RunBlueprintDryRunError = RunBlueprintDryRunErrors[keyof RunBlueprintDryRunErrors];
-
-export type RunBlueprintDryRunResponses = {
-    /**
-     * OK
-     */
-    200: DryRunOutputBody;
-};
-
-export type RunBlueprintDryRunResponse = RunBlueprintDryRunResponses[keyof RunBlueprintDryRunResponses];
-
-export type ExportBlueprintData = {
-    body?: never;
-    path: {
-        group_id: number;
-        blueprint_id: number;
-    };
-    query?: never;
-    url: '/api/groups/{group_id}/blueprints/{blueprint_id}/file';
-};
-
-export type ExportBlueprintErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorModel;
-    /**
-     * Unauthorized
-     */
-    401: ErrorModel;
-    /**
-     * Forbidden
-     */
-    403: ErrorModel;
-    /**
-     * Not Found
-     */
-    404: ErrorModel;
-    /**
-     * Conflict
-     */
-    409: ErrorModel;
-    /**
-     * Unprocessable Entity
-     */
-    422: ErrorModel;
-    /**
-     * Internal Server Error
-     */
-    500: ErrorModel;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorModel;
-};
-
-export type ExportBlueprintError = ExportBlueprintErrors[keyof ExportBlueprintErrors];
-
-export type ExportBlueprintResponses = {
-    /**
-     * OK
-     */
-    200: BlueprintFile;
-};
-
-export type ExportBlueprintResponse = ExportBlueprintResponses[keyof ExportBlueprintResponses];
-
-export type EnableSendNodesData = {
-    body: EnableSendNodesInputBody;
-    path: {
-        group_id: number;
-        blueprint_id: number;
-    };
-    query?: never;
-    url: '/api/groups/{group_id}/blueprints/{blueprint_id}/send-nodes/enable';
-};
-
-export type EnableSendNodesErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorModel;
-    /**
-     * Unauthorized
-     */
-    401: ErrorModel;
-    /**
-     * Forbidden
-     */
-    403: ErrorModel;
-    /**
-     * Not Found
-     */
-    404: ErrorModel;
-    /**
-     * Conflict
-     */
-    409: ErrorModel;
-    /**
-     * Unprocessable Entity
-     */
-    422: ErrorModel;
-    /**
-     * Internal Server Error
-     */
-    500: ErrorModel;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorModel;
-};
-
-export type EnableSendNodesError = EnableSendNodesErrors[keyof EnableSendNodesErrors];
-
-export type EnableSendNodesResponses = {
-    /**
-     * Created
-     */
-    201: SavedBlueprintVersion;
-};
-
-export type EnableSendNodesResponse = EnableSendNodesResponses[keyof EnableSendNodesResponses];
 
 export type ClearBlueprintTracesData = {
     body?: never;
@@ -4642,181 +5311,6 @@ export type GetBlueprintTraceResponses = {
 };
 
 export type GetBlueprintTraceResponse = GetBlueprintTraceResponses[keyof GetBlueprintTraceResponses];
-
-export type ListBlueprintVersionsData = {
-    body?: never;
-    path: {
-        group_id: number;
-        blueprint_id: number;
-    };
-    query?: {
-        /**
-         * Opaque cursor from next_cursor of the previous page
-         */
-        cursor?: string;
-        limit?: number;
-    };
-    url: '/api/groups/{group_id}/blueprints/{blueprint_id}/versions';
-};
-
-export type ListBlueprintVersionsErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorModel;
-    /**
-     * Unauthorized
-     */
-    401: ErrorModel;
-    /**
-     * Forbidden
-     */
-    403: ErrorModel;
-    /**
-     * Not Found
-     */
-    404: ErrorModel;
-    /**
-     * Conflict
-     */
-    409: ErrorModel;
-    /**
-     * Unprocessable Entity
-     */
-    422: ErrorModel;
-    /**
-     * Internal Server Error
-     */
-    500: ErrorModel;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorModel;
-};
-
-export type ListBlueprintVersionsError = ListBlueprintVersionsErrors[keyof ListBlueprintVersionsErrors];
-
-export type ListBlueprintVersionsResponses = {
-    /**
-     * OK
-     */
-    200: PageBlueprintVersionMeta;
-};
-
-export type ListBlueprintVersionsResponse = ListBlueprintVersionsResponses[keyof ListBlueprintVersionsResponses];
-
-export type SaveBlueprintVersionData = {
-    body: SaveBlueprintVersionInputBody;
-    path: {
-        group_id: number;
-        blueprint_id: number;
-    };
-    query?: never;
-    url: '/api/groups/{group_id}/blueprints/{blueprint_id}/versions';
-};
-
-export type SaveBlueprintVersionErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorModel;
-    /**
-     * Unauthorized
-     */
-    401: ErrorModel;
-    /**
-     * Forbidden
-     */
-    403: ErrorModel;
-    /**
-     * Not Found
-     */
-    404: ErrorModel;
-    /**
-     * Conflict
-     */
-    409: ErrorModel;
-    /**
-     * Unprocessable Entity
-     */
-    422: ErrorModel;
-    /**
-     * Internal Server Error
-     */
-    500: ErrorModel;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorModel;
-};
-
-export type SaveBlueprintVersionError = SaveBlueprintVersionErrors[keyof SaveBlueprintVersionErrors];
-
-export type SaveBlueprintVersionResponses = {
-    /**
-     * Created
-     */
-    201: SavedBlueprintVersion;
-};
-
-export type SaveBlueprintVersionResponse = SaveBlueprintVersionResponses[keyof SaveBlueprintVersionResponses];
-
-export type GetBlueprintVersionData = {
-    body?: never;
-    path: {
-        group_id: number;
-        blueprint_id: number;
-        version: number;
-    };
-    query?: never;
-    url: '/api/groups/{group_id}/blueprints/{blueprint_id}/versions/{version}';
-};
-
-export type GetBlueprintVersionErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorModel;
-    /**
-     * Unauthorized
-     */
-    401: ErrorModel;
-    /**
-     * Forbidden
-     */
-    403: ErrorModel;
-    /**
-     * Not Found
-     */
-    404: ErrorModel;
-    /**
-     * Conflict
-     */
-    409: ErrorModel;
-    /**
-     * Unprocessable Entity
-     */
-    422: ErrorModel;
-    /**
-     * Internal Server Error
-     */
-    500: ErrorModel;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorModel;
-};
-
-export type GetBlueprintVersionError = GetBlueprintVersionErrors[keyof GetBlueprintVersionErrors];
-
-export type GetBlueprintVersionResponses = {
-    /**
-     * OK
-     */
-    200: BlueprintVersion;
-};
-
-export type GetBlueprintVersionResponse = GetBlueprintVersionResponses[keyof GetBlueprintVersionResponses];
 
 export type ListFailedTracesData = {
     body?: never;
@@ -5689,6 +6183,123 @@ export type TestGroupLlmUpstreamResponses = {
 
 export type TestGroupLlmUpstreamResponse = TestGroupLlmUpstreamResponses[keyof TestGroupLlmUpstreamResponses];
 
+export type SetMainBlueprintDisabledData = {
+    body: MainBlueprintDisabledBody;
+    path: {
+        /**
+         * Internal group ID; stays the same when a group is upgraded to a supergroup
+         */
+        group_id: number;
+    };
+    query?: never;
+    url: '/api/groups/{group_id}/main-blueprint/disabled';
+};
+
+export type SetMainBlueprintDisabledErrors = {
+    /**
+     * Bad Request
+     */
+    400: ErrorModel;
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type SetMainBlueprintDisabledError = SetMainBlueprintDisabledErrors[keyof SetMainBlueprintDisabledErrors];
+
+export type SetMainBlueprintDisabledResponses = {
+    /**
+     * OK
+     */
+    200: MainBlueprintDisabledBody;
+};
+
+export type SetMainBlueprintDisabledResponse = SetMainBlueprintDisabledResponses[keyof SetMainBlueprintDisabledResponses];
+
+export type SetBlueprintBypassData = {
+    body: BlueprintBypassBody;
+    path: {
+        /**
+         * Internal group ID; stays the same when a group is upgraded to a supergroup
+         */
+        group_id: number;
+        node_id: string;
+    };
+    query?: never;
+    url: '/api/groups/{group_id}/main-blueprint/nodes/{node_id}/bypass';
+};
+
+export type SetBlueprintBypassErrors = {
+    /**
+     * Bad Request
+     */
+    400: ErrorModel;
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type SetBlueprintBypassError = SetBlueprintBypassErrors[keyof SetBlueprintBypassErrors];
+
+export type SetBlueprintBypassResponses = {
+    /**
+     * OK
+     */
+    200: BlueprintBypassBody;
+};
+
+export type SetBlueprintBypassResponse = SetBlueprintBypassResponses[keyof SetBlueprintBypassResponses];
+
 export type ListQuotaFailuresData = {
     body?: never;
     path: {
@@ -6168,10 +6779,6 @@ export type ListExecutionRecordsData = {
     };
     query?: {
         /**
-         * Only records of this blueprint
-         */
-        blueprint_id?: number;
-        /**
          * Only records of this event kind
          */
         event?: 'message' | 'member_join' | 'join_request';
@@ -6187,6 +6794,14 @@ export type ListExecutionRecordsData = {
          * Only records created at or before this time
          */
         until?: string;
+        /**
+         * Only records whose execution entered this sub blueprint (blueprint ID)
+         */
+        through_blueprint?: number;
+        /**
+         * Only records whose execution passed a record node in this sub blueprint (blueprint ID)
+         */
+        recorded_in_blueprint?: number;
         /**
          * 1-based page number
          */
@@ -6243,7 +6858,7 @@ export type FindExecutionRecordByTraceData = {
     path: {
         group_id: number;
         /**
-         * An execution ID, {task ID}-{blueprint ID}
+         * A temporary execution log ID: the task ID for the main blueprint, {task ID}-{blueprint ID} for a sub blueprint
          */
         trace_id: string;
     };
@@ -6547,53 +7162,6 @@ export type SetGroupRetentionResponses = {
 };
 
 export type SetGroupRetentionResponse = SetGroupRetentionResponses[keyof SetGroupRetentionResponses];
-
-export type SetSendNodesDelegationData = {
-    body: DelegationBody;
-    path: {
-        group_id: number;
-    };
-    query?: never;
-    url: '/api/groups/{group_id}/send-nodes-delegation';
-};
-
-export type SetSendNodesDelegationErrors = {
-    /**
-     * Unauthorized
-     */
-    401: ErrorModel;
-    /**
-     * Forbidden
-     */
-    403: ErrorModel;
-    /**
-     * Not Found
-     */
-    404: ErrorModel;
-    /**
-     * Unprocessable Entity
-     */
-    422: ErrorModel;
-    /**
-     * Internal Server Error
-     */
-    500: ErrorModel;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorModel;
-};
-
-export type SetSendNodesDelegationError = SetSendNodesDelegationErrors[keyof SetSendNodesDelegationErrors];
-
-export type SetSendNodesDelegationResponses = {
-    /**
-     * OK
-     */
-    200: DelegationBody;
-};
-
-export type SetSendNodesDelegationResponse = SetSendNodesDelegationResponses[keyof SetSendNodesDelegationResponses];
 
 export type ClearGroupServiceBotData = {
     body?: never;

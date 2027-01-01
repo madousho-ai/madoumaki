@@ -19,6 +19,9 @@ type StaticShapes struct {
 	Decision []blueprint.RefDecisionAnswer `json:"decision"`
 	KVOps    []blueprint.RefKVOp           `json:"kv_ops"`
 	Run      blueprint.RefRun              `json:"run"`
+	// IDLists is node kind → config list → the item field merged by; not in blueprint-options because
+	// only the editor's conflict view needs it and it never changes at run time.
+	IDLists map[string]map[string]string `json:"id_lists"`
 }
 
 func Static() StaticData {
@@ -26,6 +29,6 @@ func Static() StaticData {
 	return StaticData{
 		BlueprintOptions: blueprintOptions(blueprint.StaticOptions()),
 		GroupActions:     authz.GroupActions(),
-		Shapes:           StaticShapes{Types: ref.Types, Decision: ref.Decision, KVOps: ref.KVOps, Run: ref.Run},
+		Shapes:           StaticShapes{Types: ref.Types, Decision: ref.Decision, KVOps: ref.KVOps, Run: ref.Run, IDLists: ref.IDLists},
 	}
 }

@@ -46,8 +46,6 @@ const (
 	ActionGroupKVManage              = "group.kv.manage"
 	ActionGroupServiceBotManage      = "group.service_bot.manage"
 	ActionGroupServiceBotDelegate    = "group.service_bot.delegate"
-	ActionGroupSendNodesManage       = "group.send_nodes.manage"
-	ActionGroupSendNodesEnable       = "group.send_nodes.enable"
 	ActionInstanceBots               = "instance.bots.manage"
 )
 
@@ -55,7 +53,6 @@ const (
 	SwitchLLMUpstreamDelegation  = "llm_upstream_delegation"
 	SwitchRecordExportDelegation = "record_export_delegation"
 	SwitchServiceBotDelegation   = "service_bot_delegation"
-	SwitchSendNodesDelegation    = "send_nodes_delegation"
 )
 
 // Entry is one 群操作: the 群管理类型 allowed to do it (empty means Root only), plus an optional
@@ -91,8 +88,6 @@ var Table = map[string]Entry{
 	ActionGroupKVManage:              {Types: []string{store.AdminTypeOwner, store.AdminTypeAdmin}},
 	ActionGroupServiceBotManage:      {Types: []string{store.AdminTypeOwner}, AdminSwitch: SwitchServiceBotDelegation},
 	ActionGroupServiceBotDelegate:    {Types: []string{store.AdminTypeOwner}},
-	ActionGroupSendNodesManage:       {Types: []string{store.AdminTypeOwner}, AdminSwitch: SwitchSendNodesDelegation},
-	ActionGroupSendNodesEnable:       {Types: []string{store.AdminTypeOwner}},
 	ActionInstanceBots:               {},
 }
 
@@ -107,7 +102,6 @@ var groupActions = []string{
 	ActionGroupRecordsExport, ActionGroupRecordsExportDelegate,
 	ActionGroupKVView, ActionGroupKVManage,
 	ActionGroupServiceBotManage, ActionGroupServiceBotDelegate,
-	ActionGroupSendNodesManage, ActionGroupSendNodesEnable,
 }
 
 func switchOn(g *store.Group, name string) bool {
@@ -121,8 +115,6 @@ func switchOn(g *store.Group, name string) bool {
 		return g.RecordExportDelegation
 	case SwitchServiceBotDelegation:
 		return g.ServiceBotDelegation
-	case SwitchSendNodesDelegation:
-		return g.SendNodesDelegation
 	}
 	return false
 }

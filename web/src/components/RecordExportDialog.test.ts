@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, h } from 'vue'
 import { i18n } from '../i18n'
-import type { BlueprintItem, RecordExportBody, RecordExportListBody } from '../api/gen/types.gen'
+import type { RecordExportBody, RecordExportListBody } from '../api/gen/types.gen'
 import { dateTime } from '../format'
 import { emptyFilters, filterOf, type Filters } from '../recordFilter'
 import RecordExportDialog from './RecordExportDialog.vue'
@@ -70,14 +70,9 @@ function created(): RecordExportBody {
   }
 }
 
-const BLUEPRINTS = [
-  { id: 5, name: 'ad-check' },
-  { id: 6, name: 'welcome' },
-] as BlueprintItem[]
-
 function mountDialog(filters: Filters = emptyFilters()) {
   return mount(RecordExportDialog, {
-    props: { show: true, groupId: 12, filters, blueprints: BLUEPRINTS },
+    props: { show: true, groupId: 12, filters },
     global: { plugins: [i18n], stubs: { NModal: Show, Modal: Show } },
   })
 }
@@ -174,15 +169,18 @@ describe('RecordExportDialog', () => {
   })
 
   it('carries in the filters from the records page and previews them', async () => {
-    const filters: Filters = { blueprint: '5', event: 'message', labels: ['广告'], since: '2026-12-01T00:00', until: '' }
+    const filters: Filters = { event: 'message', labels: ['广告'], since: '2026-12-01T00:00', until: '' }
     const w = await opened(filters)
-    expect((w.get('[data-testid="export-filter-blueprint"]').element as HTMLSelectElement).value).toBe('5')
+    expect(w.find('[data-testid="export-filter-blueprint"]').exists()).toBe(false)
     expect(w.get('[data-testid="export-filter-event-message"]').attributes('aria-pressed')).toBe('true')
     expect(w.get('[data-testid="export-filter-label-tag-0"]').text()).toContain('广告')
     expect((w.get('[data-testid="export-filter-since"]').element as HTMLInputElement).value).toBe('2026-12-01T00:00')
     expect(api.listRecordExports).toHaveBeenCalledWith(expect.objectContaining({ path: { group_id: 12 } }))
     expect(api.previewRecordExport).toHaveBeenCalledTimes(1)
-    expect(api.previewRecordExport).toHaveBeenCalledWith({ path: { group_id: 12 }, body: { filter: filterOf(filters), limit: { mode: 'all' } } })
+    expect(api.previewRecordExport).toHaveBeenCalledWith({
+      path: { group_id: 12 },
+      body: { filter: { event: 'message', labels: ['广告'], since: new Date('2026-12-01T00:00').toISOString() }, limit: { mode: 'all' } },
+    })
     expect(w.get('[data-testid="export-preview"]').text()).toBe('5230 match, exporting all')
 
     await w.get('[data-testid="export-filter-event-member_join"]').trigger('click')
@@ -197,10 +195,10 @@ describe('RecordExportDialog', () => {
   })
 
   it('does not change the page filters it was handed', async () => {
-    const filters: Filters = { blueprint: '', event: '', labels: ['a'], since: '', until: '' }
+    const filters: Filters = { event: '', labels: ['a'], since: '', until: '' }
     const w = await opened(filters)
     await w.get('[data-testid="export-filter-event-message"]').trigger('click')
-    expect(filters).toEqual({ blueprint: '', event: '', labels: ['a'], since: '', until: '' })
+    expect(filters).toEqual({ event: '', labels: ['a'], since: '', until: '' })
     expect(w.emitted('update:filters')).toBeUndefined()
   })
 

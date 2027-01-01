@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/madousho-ai/madoumaki/internal/enrich"
+	"github.com/madousho-ai/madoumaki/internal/nodes"
 	"github.com/madousho-ai/madoumaki/internal/records"
 	"github.com/madousho-ai/madoumaki/internal/testutil"
 	"github.com/madousho-ai/madoumaki/internal/testutil/bp"
@@ -17,8 +18,11 @@ import (
 func (f *fixture) referencesBlueprint(t *testing.T, pages bool) {
 	t.Helper()
 	f.setGrants(t, grantSet{References: true, PublicPages: pages})
-	src := bp.MessageSource().Set("references", true).Set("public_pages", pages).Set("sender_profile", false)
-	f.EnableBlueprint(t, f.owner, f.g.ID, "refs", bp.ChainFrom(src, f.decision(), bp.Record()))
+	src := bp.MessageSource().Enrich(nodes.EnrichReferences)
+	if pages {
+		src = src.Enrich(nodes.EnrichPublicPages)
+	}
+	bp.CommitMain(t, f, f.g.ID, f.owner.TelegramID, bp.ChainFrom(src, f.decision(), bp.Record()))
 }
 
 // MAT-3: a mention written with a full-width ＠ is looked up, its title and description reach the
@@ -105,7 +109,7 @@ func TestMAT4_LookupBudget(t *testing.T) {
 	if st := decisionStep(t, tr); st.Status != records.StatusOK || st.Decision.Requests != 1 {
 		t.Fatalf("decision step %s with %d requests, want ok with 1", st.Status, st.Decision.Requests)
 	}
-	if tr.Outcome != records.OutcomeEnded {
+	if tr.Outcome != records.OutcomeOK {
 		t.Fatalf("outcome %s, want ended", tr.Outcome)
 	}
 }
@@ -139,7 +143,7 @@ func TestMAT5_PublicPagesOnlyTme(t *testing.T) {
 		if st := decisionStep(t, tr); st.Status != records.StatusOK {
 			t.Fatalf("message %d: decision step %s, want ok", n, st.Status)
 		}
-		if tr.Outcome != records.OutcomeEnded {
+		if tr.Outcome != records.OutcomeOK {
 			t.Fatalf("message %d: outcome %s, want ended", n, tr.Outcome)
 		}
 		for _, path := range []string{"/+Redir111", "/+Huge2222", "/+Slow3333"} {

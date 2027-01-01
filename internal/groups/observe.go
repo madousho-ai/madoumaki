@@ -39,7 +39,7 @@ var errInsertRace = errors.New("group inserted concurrently")
 // stale read would undo a binding change or a switch committed in between; those columns are only
 // ever written by name through their own functions.
 var writeBackOmit = []string{"service_bot_kind", "service_bot_id", "service_bot_epoch", "unbound_reason", "unbound_at",
-	"service_bot_down_since", "service_bot_delegation", "send_nodes_delegation"}
+	"service_bot_down_since", "service_bot_delegation", "head_commit_id", "main_blueprint_disabled"}
 
 func (s *Service) observeTx(ctx context.Context, obs Observation) (Result, []Notice, error) {
 	var res Result

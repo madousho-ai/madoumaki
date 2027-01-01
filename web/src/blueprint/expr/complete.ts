@@ -1,4 +1,4 @@
-import type { Shape } from '../../api/gen/types.gen'
+import type { BlueprintOptions, BlueprintVar, Shape } from '../../api/gen/types.gen'
 import { tokenize, type Token } from './tokenize'
 import { segmentAt } from './segments'
 
@@ -8,6 +8,7 @@ export interface Candidate {
   label: string
   kind: Shape['kind']
   nullable?: boolean
+  dim?: boolean
 }
 
 export interface Completion {
@@ -110,4 +111,76 @@ export function completeTemplate(text: string, cursor: number, scope: Scope): Co
   if (!seg) return null
   const r = complete(text.slice(seg.from, cursor), cursor - seg.from, scope)
   return r && { ...r, from: r.from + seg.from, to: r.to + seg.from }
+}
+
+export const EVT_ROOT = 'evt'
+export const INPUT_ROOT = 'input'
+
+const REF_PATH = new RegExp(`^(?:${EVT_ROOT}(?:\\.[\\p{L}_][\\p{L}\\p{N}_]*)?|${INPUT_ROOT}\\.[^\\s.]+)$`, 'u')
+
+// 引用路径不是条件表达式：只有 evt、evt.<属性>、input.<名字>，再往下一层或带空格都不收
+export function isRefPath(path: string): boolean {
+  return REF_PATH.test(path)
+}
+
+function flat(shape: Shape): Shape {
+  return { kind: shape.kind, ...(shape.nullable ? { nullable: true } : {}) }
+}
+
+export type RefOptions = Pick<BlueprintOptions, 'events' | 'type_shapes' | 'type_groups'>
+
+export function eventVars(options: Partial<RefOptions> | null | undefined, event: string | undefined): BlueprintVar[] {
+  if (!event) return []
+  return options?.events?.find((e) => e.event === event)?.vars ?? []
+}
+
+export function typeAccepts(want: string | undefined, have: string, groups: RefOptions['type_groups'] | undefined): boolean {
+  return !want || want === have || (groups?.[want] ?? []).includes(have)
+}
+
+function typeShape(options: Partial<RefOptions> | null | undefined, type: string, nullable: boolean): Shape {
+  const t = options?.type_shapes?.find((x) => x.type === type)
+  return { kind: 'struct', ...(t ? { fields: Object.fromEntries((t.fields ?? []).map((f) => [f.name, f.shape])) } : {}), ...(nullable ? { nullable: true } : {}) }
+}
+
+// 条件表达式和文案模板的作用域：检查结果给的蓝图变量和 run，加上这个节点所在执行线的 evt。没接上的节点没有事件种类，就没有 evt
+export function exprScope(scope: Scope | undefined, options: Partial<RefOptions> | null | undefined, event: string | undefined): Scope {
+  const vars = eventVars(options, event)
+  const out: Scope = { ...(scope ?? {}) }
+  if (vars.length) out[EVT_ROOT] = { kind: 'struct', fields: Object.fromEntries(vars.map((v) => [v.name, typeShape(options, v.type, v.nullable)])) }
+  return out
+}
+
+// 引用输入框的补全：evt 的属性里类型不被这个数据输入接受的灰掉、排到后面，但仍然能选（后端会报 ref_type）
+export function completeRef(
+  text: string,
+  cursor: number,
+  ctx: { vars: readonly BlueprintVar[]; scope?: Scope; want?: string; groups?: RefOptions['type_groups'] },
+): Completion | null {
+  const r = complete(text, cursor, refScope(ctx.vars, ctx.scope))
+  if (!r) return r
+  const before = text.slice(0, r.from)
+  const typeOf = (label: string): string | undefined => {
+    if (before.endsWith(`${EVT_ROOT}.`) && !before.slice(0, -EVT_ROOT.length - 1).trim()) return ctx.vars.find((v) => v.name === label)?.type
+    if (!before.trim() && label === EVT_ROOT) return ctx.vars[0]?.type
+    return undefined
+  }
+  const options = r.options.map((o) => {
+    const type = typeOf(o.label)
+    return type && !typeAccepts(ctx.want, type, ctx.groups) ? { ...o, dim: true } : o
+  })
+  return { ...r, options: [...options.filter((o) => !o.dim), ...options.filter((o) => o.dim)] }
+}
+
+// 补全只到属性这一层：evt 的属性来自 blueprint-options 里这种事件的属性表，input 来自检查结果的作用域
+export function refScope(vars: readonly BlueprintVar[] | null | undefined, scope: Scope | undefined): Scope {
+  const out: Scope = {}
+  if (vars?.length) {
+    out[EVT_ROOT] = { kind: 'struct', fields: Object.fromEntries(vars.map((v) => [v.name, { kind: 'struct', ...(v.nullable ? { nullable: true } : {}) }])) }
+  }
+  const input = scope?.[INPUT_ROOT]
+  if (input?.kind === 'struct' && input.fields && Object.keys(input.fields).length) {
+    out[INPUT_ROOT] = { kind: 'struct', fields: Object.fromEntries(Object.entries(input.fields).map(([k, s]) => [k, flat(s)])) }
+  }
+  return out
 }

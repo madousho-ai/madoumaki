@@ -14,11 +14,18 @@ import type {
   ProfileCache,
   RecordExportSettingsBody,
   RetentionSettings,
-  BlueprintDetail,
-  BlueprintLayout,
+  BlueprintCommitRef,
+  BlueprintEditor,
+  BlueprintFolderItem,
+  BlueprintHistoryEntry,
+  BlueprintItem,
+  BlueprintList,
+  CommittedBlueprint,
   BlueprintOptions,
+  BlueprintPlainInput,
+  StartNode,
   BlueprintTraceList,
-  BlueprintVersionMeta,
+  BlueprintTraceSummary,
   BotStatus,
   GroupKvBusyFailure,
   GroupKvEntry,
@@ -45,7 +52,6 @@ import type {
   MyGroupItem,
   PageAdmissionRequestItem,
   PageAllowlistItem,
-  PageBlueprintVersionMeta,
   PageRootGroupItem,
   PlatformLlmUpstream,
   PlatformLlmUpstreamDetail,
@@ -67,15 +73,14 @@ import type {
   MyBotsBody,
 } from '../api/gen/types.gen'
 import { STATIC } from './static'
-import { GRAPH_SCHEMA } from '../blueprint/import/file'
+import { newMainGraph } from '../blueprint/workspace'
 
 export const GROUP_ID = 12
 export const BLUEPRINT_ID = 5
 export const RECORD_ID = 1001
 export const TRACE_ID = 'task1-5'
-export const KV_BLUEPRINT_ID = 10
 export const KV_RECORD_ID = 1002
-export const KV_TRACE_ID = 'task7-10'
+export const KV_TRACE_ID = 'task7-5'
 
 const NOW = new Date('2026-12-22T10:00:00Z')
 const ago = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000).toISOString()
@@ -85,6 +90,7 @@ const ROOT: RootRef = { telegram_id: 999, display_name: 'Root' }
 const ALICE = { telegram_id: 111, display_name: 'Alice' } satisfies RootRef
 
 export const ME: MeBody = { telegram_id: 999, display_name: 'Root', username: 'root', is_root: true, scope: 'full' }
+export const ME_REF: RootRef = { telegram_id: ME.telegram_id, display_name: ME.display_name }
 
 export const LOGIN_REQUEST: LoginRequestBody = {
   deep_link: 'https://t.me/',
@@ -105,6 +111,7 @@ export const MY_GROUPS: MyGroupItem[] = [
   { id: 13, chat_id: -1009876543210, title: 'Other group', type: 'supergroup', admin_type: 'admin', serving: true, bot_status: 'present', left_at: null },
   { id: 14, chat_id: -555, title: 'Blocked group', type: 'group', admin_type: 'admin', serving: false, bot_status: 'present', left_at: null },
   { id: 15, chat_id: -1005789628539, title: 'Kicked group', type: 'supergroup', admin_type: 'owner', serving: false, bot_status: 'left', left_at: '2026-12-22T18:13:00Z' },
+  { id: 16, chat_id: -1004455667788, title: 'New group', type: 'supergroup', admin_type: 'owner', serving: true, bot_status: 'present', left_at: null },
 ]
 
 export const ALL_ACTIONS = STATIC.group_actions
@@ -133,27 +140,122 @@ export function group(id: number): GroupBody {
     record_exports: { available: true, delegation: true },
     not_serving_reason: null,
     service_bot: { kind: 'instance', bot_id: null, username: 'madoumaki_bot', implicit: false, delegation: false },
-    send_nodes: { delegation: false },
   }
 }
 
-export const GRAPH: Graph = {
-  schema: GRAPH_SCHEMA,
+// 主蓝图里三个消息源的节点 ID 就是事件种类，和 workspace.ts 的 newMainGraph 同一份来源
+function sources(enrich: Partial<Record<string, Record<string, boolean>>> = {}, pos: Record<string, [number, number]> = {}): GraphNode[] {
+  return (newMainGraph(STATIC.blueprint_options).nodes ?? []).map((n) => {
+    const id = n.id ?? ''
+    const base = (n.config as { enrich?: Record<string, boolean> } | undefined)?.enrich ?? {}
+    return { ...n, pos: pos[id] ?? n.pos, config: { enrich: { ...base, ...enrich[id] } } } as GraphNode
+  })
+}
+
+type GraphNode = NonNullable<Graph['nodes']>[number]
+
+const ref = (path: string) => ({ ref: path })
+
+const KV_NODES = [
+  { id: 'n2', kind: 'kv_read', name: '读警告次数', ref: 'kvdb1', pos: [780, 160], config: { op: 'get', key: 'warn:{{ evt.sender.id }}', max_wait: 10 } },
+  { id: 'n3', kind: 'kv_write', name: '警告加一', ref: 'kvdb2', pos: [1040, 160], config: { op: 'incr', key: 'warn:{{ evt.sender.id }}', amount: '1', max_wait: 10 } },
+  { id: 'n4', kind: 'kv_write', name: '记下见过', ref: 'kvdb3', pos: [1300, 160], config: { op: 'set_add', key: 'seen', member: '{{ evt.sender.id }}', max_wait: 10 } },
+  {
+    id: 'n5',
+    kind: 'kv_write',
+    name: '留言',
+    ref: 'kvdb4',
+    pos: [1560, 160],
+    config: { op: 'set', key: 'note:{{ evt.sender.id }}', value: '{{ evt.message.text }}', if: 'always', expiry: 'seconds', expires_in: '600', max_wait: 30 },
+  },
+  { id: 'n6', kind: 'kv_write', name: '今日计数', ref: 'kvdb5', pos: [1820, 160], config: { op: 'incr', key: 'daily:{{ evt.sender.id }}', amount: '1', max_wait: 30 } },
+] satisfies (KvReadNode | KvWriteNode)[]
+
+// 示例群提交过的子蓝图：广告检测被主蓝图调用；入群欢迎没人调用；旧的举报处理缺了必填的数据输入，检查时报 required
+export const AD_SUB_KEY = 'kad0001'
+export const AD_BLUEPRINT_ID = 6
+export const UNCALLED_SUB_KEY = 'kwel001'
+export const BROKEN_SUB_KEY = 'kbrk001'
+export const CALL_NODE_ID = 'cl1'
+export const QUICK_NODE_ID = 'q1'
+export const SWITCH_NODE_ID = 'sw1'
+
+export function quickDefaults(event: string): Record<string, boolean> {
+  const items = STATIC.blueprint_options.events?.find((e) => e.event === event)?.quick_items ?? []
+  return Object.fromEntries(items.filter((i) => i.default).map((i) => [i.key, true]))
+}
+export const SUB_FOLDER = { key: 'f1', name: '反垃圾' }
+export const WELCOME_FOLDER = { key: 'f2', name: '欢迎' }
+// 后端的 MaxFolders，是全局常量，listBlueprints 的 folder_limit 照它给；生成物里没有，只能抄
+export const FOLDER_LIMIT = 20
+
+function start(event: string, inputs: BlueprintPlainInput[]): GraphNode {
+  const fields = STATIC.blueprint_options.events?.find((e) => e.event === event)?.config_fields ?? []
+  const node: StartNode = { id: 'start', kind: 'start', ref: '', pos: [0, 0], config: { event: event as 'message', inputs, enrich: Object.fromEntries(fields.map((f) => [f, false])) } }
+  return node
+}
+
+const AD_INPUTS: BlueprintPlainInput[] = [
+  { id: 'i_msg', name: '消息', type: 'message', required: true, help: '要检测的消息' },
+  { id: 'i_who', name: '发送者', type: 'participant', required: true, help: '' },
+  { id: 'i_thr', name: '阈值', type: 'number', required: false, default: 0.8, help: '广告概率到这个值就停下' },
+  { id: 'i_note', name: '备注', type: 'text', required: false, help: '' },
+]
+
+export const AD_SUB_GRAPH: Graph = {
+  schema: STATIC.blueprint_options.schema_version,
   nodes: [
+    start('message', AD_INPUTS),
     {
-      id: 'src',
-      kind: 'event_source',
-      name: '消息源',
-      ref: 'src',
-      position: { x: 0, y: 0 },
-      config: { event: 'message', edits: false, exclude: { admins: true, bots: true, channel_forwards: true }, sender_profile: true },
+      id: 'k1',
+      kind: 'decision',
+      name: '像广告吗',
+      ref: 'd1',
+      pos: [260, 0],
+      inputs: { material: ref('input.消息') },
+      config: { llm_upstream: { kind: 'platform', id: 3 }, model: { preset_id: 11 }, blocks: ['message'], questions: [{ name: 'ad', type: 'yes_no', instructions: '这条消息是不是广告？', options: [] }] },
     },
+    { id: 'c1', kind: 'condition', name: '够格了吗', ref: 'c1', pos: [520, 0], config: { expr: 'd1.ad.prob >= input.阈值' } },
+    { id: 'r1', kind: 'record_sink', name: '记录被回复的那条', ref: 'r1', pos: [780, -60], inputs: { subject: ref('evt.reply_message') }, config: { image_storage: 'metadata' } },
+    { id: 'a1', kind: 'delete_message', name: '删掉', ref: 'a1', pos: [1040, -60], inputs: { message: ref('input.消息') }, config: {} },
+    { id: 's1', kind: 'stop', name: '到此为止', ref: 's1', pos: [1300, -60], config: {} },
+  ],
+  edges: [
+    { from: 'start', port: 'out', to: 'k1' },
+    { from: 'k1', port: 'out', to: 'c1' },
+    { from: 'c1', port: 'yes', to: 'r1' },
+    { from: 'r1', port: 'out', to: 'a1' },
+    { from: 'a1', port: 'out', to: 's1' },
+  ],
+}
+
+export const UNCALLED_SUB_GRAPH: Graph = {
+  schema: STATIC.blueprint_options.schema_version,
+  nodes: [
+    start('member_join', [{ id: 'i_who', name: '新人', type: 'participant', required: true, help: '' }]),
+    { id: 'w1', kind: 'send_message', name: '欢迎', ref: 'w1', pos: [260, 0], inputs: { '@mention': ref('input.新人') }, config: { text: '欢迎！', mentions: [], mention_admins: false, delete_after: 60 } },
+  ],
+  edges: [{ from: 'start', port: 'out', to: 'w1' }],
+}
+
+export const BROKEN_SUB_GRAPH: Graph = {
+  schema: STATIC.blueprint_options.schema_version,
+  nodes: [start('message', []), { id: 'a1', kind: 'delete_message', name: '删掉被举报的', ref: 'a1', pos: [260, 0], config: {} }],
+  edges: [{ from: 'start', port: 'out', to: 'a1' }],
+}
+
+// 示例群提交过的主蓝图：消息事件判广告、删封，不是广告的记警告次数；入群事件发欢迎；入群申请先看一眼再批准
+export const MAIN_GRAPH: Graph = {
+  schema: STATIC.blueprint_options.schema_version,
+  nodes: [
+    ...sources({ join_request: { references: true, personal_channel: true } }, { message: [0, 0], member_join: [0, 420], join_request: [0, 640] }),
     {
       id: 'k1',
       kind: 'decision',
       name: '广告判断',
       ref: 'd1',
-      position: { x: 260, y: 0 },
+      pos: [260, 0],
+      inputs: { material: ref('evt.message') },
       config: {
         llm_upstream: { kind: 'platform', id: 3 },
         model: { preset_id: 11 },
@@ -161,73 +263,28 @@ export const GRAPH: Graph = {
         questions: [{ name: 'ad', type: 'yes_no', instructions: '这条消息是不是广告？', options: [] }],
       },
     },
-    { id: 'r1', kind: 'record_sink', name: '记录', ref: 'r1', position: { x: 520, y: 0 }, config: { image_storage: 'metadata' } },
-  ],
-  edges: [
-    { id: 'e1', from: { node: 'src', port: 'out' }, to: { node: 'k1', port: 'in' } },
-    { id: 'e2', from: { node: 'src', port: 'message' }, to: { node: 'k1', port: 'event' } },
-    { id: 'e3', from: { node: 'k1', port: 'out' }, to: { node: 'r1', port: 'in' } },
-    { id: 'e4', from: { node: 'src', port: 'message' }, to: { node: 'r1', port: 'event' } },
-  ],
-}
-
-type KVNodeSeed = (KvReadNode | KvWriteNode) & { id: string; name: string; ref: string }
-
-const KV_NODES: KVNodeSeed[] = [
-  { id: 'n2', kind: 'kv_read', name: '读警告次数', ref: 'kvdb1', config: { op: 'get', key: 'warn:{{ src.sender.id }}', max_wait: 10 } },
-  { id: 'n3', kind: 'kv_write', name: '警告加一', ref: 'kvdb2', config: { op: 'incr', key: 'warn:{{ src.sender.id }}', amount: '1', max_wait: 10 } },
-  { id: 'n4', kind: 'kv_write', name: '记下见过', ref: 'kvdb3', config: { op: 'set_add', key: 'seen', member: '{{ src.sender.id }}', max_wait: 10 } },
-  {
-    id: 'n5',
-    kind: 'kv_write',
-    name: '留言',
-    ref: 'kvdb4',
-    config: { op: 'set', key: 'note:{{ src.sender.id }}', value: '{{ src.message.text }}', if: 'always', expiry: 'seconds', expires_in: '600', max_wait: 30 },
-  },
-  { id: 'n6', kind: 'kv_write', name: '今日计数', ref: 'kvdb5', config: { op: 'incr', key: 'daily:{{ src.sender.id }}', amount: '1', max_wait: 30 } },
-]
-
-const KV_CHAIN = ['src', ...KV_NODES.map((n) => n.id), 'r1']
-
-export const KV_GRAPH: Graph = {
-  schema: GRAPH_SCHEMA,
-  nodes: [
+    { id: 'c0', kind: 'condition', name: '是广告吗', ref: 'c0', pos: [520, 0], config: { expr: 'd1.ad.prob >= 0.8' } },
+    { id: 'a3', kind: 'delete_message', name: '删除消息', ref: 'a3', pos: [780, -60], inputs: { message: ref('evt.message') }, config: {} },
+    { id: 'a6', kind: 'ban', name: '封禁', ref: 'a6', pos: [1040, -60], inputs: { participant: ref('evt.sender') }, config: {} },
+    { id: 'r1', kind: 'record_sink', name: '记录', ref: 'r1', pos: [1300, -60], inputs: { subject: ref('evt') }, config: { image_storage: 'metadata' } },
+    ...KV_NODES,
+    { id: 'r2', kind: 'record_sink', name: '记录警告', ref: 'r2', pos: [2080, 160], inputs: { subject: ref('evt') }, config: { image_storage: 'metadata' } },
     {
-      id: 'src',
-      kind: 'event_source',
-      name: '消息源',
-      ref: 'src',
-      position: { x: 0, y: 0 },
-      config: { event: 'message', edits: false, exclude: { admins: true, bots: true, channel_forwards: true }, sender_profile: false },
-    },
-    ...KV_NODES.map((n, i) => ({ ...n, position: { x: 260 * (i + 1), y: i % 2 === 0 ? 0 : 120 } })),
-    { id: 'r1', kind: 'record_sink', name: '记录', ref: 'r1', position: { x: 260 * 6, y: 0 }, config: { image_storage: 'metadata' } },
-  ],
-  edges: [
-    ...KV_CHAIN.slice(1).map((to, i) => ({ id: `e${i + 1}`, from: { node: KV_CHAIN[i], port: 'out' }, to: { node: to, port: 'in' } })),
-    { id: `e${KV_CHAIN.length}`, from: { node: 'src', port: 'message' }, to: { node: 'r1', port: 'event' } },
-  ],
-}
-
-export const JOIN_BLUEPRINT_ID = 11
-
-export const JOIN_GRAPH: Graph = {
-  schema: GRAPH_SCHEMA,
-  nodes: [
-    {
-      id: 'src',
-      kind: 'event_source',
-      name: '入群申请',
-      ref: 'src',
-      position: { x: 0, y: 40 },
-      config: { event: 'join_request', references: true, public_pages: false, personal_channel: true },
+      id: 'w1',
+      kind: 'send_message',
+      name: '欢迎',
+      ref: 'w1',
+      pos: [260, 420],
+      inputs: { '@mention': ref('evt.member') },
+      config: { text: '欢迎新朋友！', mentions: [], mention_admins: false, delete_after: 60 },
     },
     {
-      id: 'd1',
+      id: 'd2',
       kind: 'decision',
       name: '看看申请人',
-      ref: 'd1',
-      position: { x: 260, y: 40 },
+      ref: 'd2',
+      pos: [260, 640],
+      inputs: { material: ref('evt.join_request') },
       config: {
         llm_upstream: { kind: 'platform', id: 4 },
         model: { preset_id: 12 },
@@ -247,103 +304,72 @@ export const JOIN_GRAPH: Graph = {
         ],
       },
     },
-    {
-      id: 'c1',
-      kind: 'condition',
-      name: '要请管理员看吗',
-      ref: 'c1',
-      position: { x: 520, y: 40 },
-      config: { expr: 'd1.human.prob < 0.8' },
-    },
+    { id: 'c1', kind: 'condition', name: '要请管理员看吗', ref: 'c1', pos: [520, 640], config: { expr: 'd2.human.prob < 0.8' } },
     {
       id: 'a1',
       kind: 'dm_admins',
       name: '请管理员看看',
       ref: 'a1',
-      position: { x: 780, y: -50 },
+      pos: [780, 560],
+      inputs: { '@about': ref('evt.join_request') },
       config: { to: 'admins', selected: [], text: '有一条入群申请拿不准，请看一下' },
     },
+    { id: 'a2', kind: 'approve_join_request', name: '批准入群', ref: 'a2', pos: [780, 740], inputs: { join_request: ref('evt.join_request') }, config: {} },
+    { id: 'r3', kind: 'record_sink', name: '记录申请', ref: 'r3', pos: [1040, 740], inputs: { subject: ref('evt') }, config: { image_storage: 'metadata' } },
+    { id: 'l1', kind: 'add_labels', name: '添加标签', ref: 'l1', pos: [1300, 420], config: { labels: ['新人'] } },
     {
-      id: 'a2',
-      kind: 'approve_join_request',
-      name: '批准入群',
-      ref: 'a2',
-      position: { x: 780, y: 160 },
-      config: {},
+      id: CALL_NODE_ID,
+      kind: 'call_blueprint',
+      name: '先过一遍广告检测',
+      ref: 'call1',
+      pos: [260, -260],
+      inputs: { i_msg: ref('evt.message'), i_who: ref('evt.sender'), i_thr: { const: 0.9 } },
+      config: { blueprint: AD_SUB_KEY },
     },
-    { id: 'r1', kind: 'record_sink', name: '记录', ref: 'r1', position: { x: 1040, y: 40 }, config: { image_storage: 'metadata' } },
-  ],
-  edges: [
-    { id: 'e1', from: { node: 'src', port: 'out' }, to: { node: 'd1', port: 'in' } },
-    { id: 'e2', from: { node: 'src', port: 'join_request' }, to: { node: 'd1', port: 'event' } },
-    { id: 'e3', from: { node: 'd1', port: 'out' }, to: { node: 'c1', port: 'in' } },
-    { id: 'e4', from: { node: 'd1', port: 'result' }, to: { node: 'c1', port: 'd1' } },
-    { id: 'e5', from: { node: 'c1', port: 'yes' }, to: { node: 'a1', port: 'in' } },
-    { id: 'e6', from: { node: 'c1', port: 'no' }, to: { node: 'a2', port: 'in' } },
-    { id: 'e7', from: { node: 'src', port: 'join_request' }, to: { node: 'a2', port: 'join_request' } },
-    { id: 'e8', from: { node: 'a1', port: 'out' }, to: { node: 'r1', port: 'in' } },
-    { id: 'e9', from: { node: 'a2', port: 'out' }, to: { node: 'r1', port: 'in' } },
-    { id: 'e10', from: { node: 'src', port: 'join_request' }, to: { node: 'r1', port: 'event' } },
-  ],
-}
-
-export const JOIN_REF_INPUTS = {
-  c1: { inputs: [{ port: 'd1', node: 'd1', var: 'result', type: 'decision', from: 0, to: 2 }] },
-}
-
-export const ALL_NODES_BLUEPRINT_ID = 12
-
-const COL = 225
-const ROW = 150
-const at = (col: number, row: number) => ({ x: COL * col, y: ROW * row })
-
-export const ALL_NODES_GRAPH: Graph = {
-  schema: GRAPH_SCHEMA,
-  nodes: [
+    { id: QUICK_NODE_ID, kind: 'quick_condition', name: '常规排除', ref: 'q1', pos: [130, -560], config: quickDefaults('message') },
     {
-      id: 'src',
-      kind: 'event_source',
-      name: '消息源',
-      ref: 'src',
-      position: at(0, 0),
-      config: { event: 'message', edits: false, exclude: { admins: true, bots: true, channel_forwards: false }, sender_profile: true },
-    },
-    {
-      id: 'd1',
-      kind: 'decision',
-      name: '决策节点',
-      ref: 'd1',
-      position: at(0, 1.3),
+      id: SWITCH_NODE_ID,
+      kind: 'switch',
+      name: '看是不是命令',
+      ref: 'sw1',
+      pos: [390, -560],
       config: {
-        llm_upstream: { kind: 'platform', id: 4 },
-        model: { preset_id: 12 },
-        blocks: ['message', 'sender'],
-        questions: [{ name: 'ask', type: 'yes_no', instructions: '这条消息是在提问吗？', options: [] }],
+        branches: [
+          { id: 'b_help', name: '/help', expr: 'evt.message.text == "/help"' },
+          { id: 'b_report', name: '/report', expr: 'evt.message.text == "/report" && evt.reply_message != nil' },
+          { id: 'b_reply', name: '', expr: 'evt.reply_sender != nil && evt.reply_sender.is_bot' },
+        ],
       },
     },
-    { id: 'c1', kind: 'condition', name: '条件节点', ref: 'c1', position: at(0, 2.6), config: { expr: 'd1.ask.prob >= 0.7' } },
-    {
-      id: 'a1',
-      kind: 'send_message',
-      name: '发送消息',
-      ref: 'a1',
-      position: at(1, 0),
-      config: { text: '欢迎新朋友！', mentions: [], mention_admins: false, delete_after: 60 },
-    },
-    { id: 'a2', kind: 'dm_admins', name: '私聊管理员', ref: 'a2', position: at(1, 1), config: { to: 'admins', selected: [], text: '请看一下这条' } },
-    { id: 'a3', kind: 'delete_message', name: '删除消息', ref: 'a3', position: at(1, 2), config: {} },
-    { id: 'a4', kind: 'mute', name: '禁言', ref: 'a4', position: at(1, 3), config: { seconds: 600 } },
-    { id: 'a5', kind: 'kick', name: '踢出', ref: 'a5', position: at(2, 0), config: {} },
-    { id: 'a6', kind: 'ban', name: '封禁', ref: 'a6', position: at(2, 1), config: {} },
-    { id: 'a7', kind: 'approve_join_request', name: '批准入群申请', ref: 'a7', position: at(2, 2), config: {} },
-    { id: 'a8', kind: 'decline_join_request', name: '拒绝入群申请', ref: 'a8', position: at(2, 3), config: {} },
-    { id: 'kv1', kind: 'kv_read', name: '读 KV', ref: 'kvdb1', position: at(3, 0), config: { op: 'get', key: 'warn:{{ src.sender.id }}', max_wait: 10 } },
-    { id: 'kv2', kind: 'kv_write', name: '写 KV', ref: 'kvdb2', position: at(3, 1), config: { op: 'incr', key: 'warn:{{ src.sender.id }}', amount: '1', max_wait: 10 } },
-    { id: 'l1', kind: 'add_labels', name: '添加标签', ref: 'l1', position: at(3, 2), config: { labels: ['提问', '新人'] } },
-    { id: 'r1', kind: 'record_sink', name: '记录节点', ref: 'r1', position: at(3, 3), config: { image_storage: 'metadata' } },
-    { id: 's1', kind: 'stop', name: '终结节点', ref: 's1', position: at(3, 4), config: {} },
+    { id: 'h1', kind: 'send_message', name: '回帮助', ref: 'h1', pos: [650, -700], inputs: { '@reply': ref('evt.message') }, config: { text: '可用命令：/help、/report', mentions: [], mention_admins: false, delete_after: 60 } },
+    { id: 'rp1', kind: 'dm_admins', name: '转给管理员', ref: 'rp1', pos: [650, -560], inputs: { '@about': ref('evt.reply_message') }, config: { to: 'admins', selected: [], text: '有人举报了一条消息' } },
+    { id: 'r4', kind: 'record_sink', name: '记录检测失败', ref: 'r4', pos: [520, -260], inputs: { subject: ref('evt') }, config: { image_storage: 'metadata' } },
   ],
-  edges: [],
+  edges: [
+    { from: 'message', port: 'out', to: QUICK_NODE_ID },
+    { from: QUICK_NODE_ID, port: 'yes', to: SWITCH_NODE_ID },
+    { from: SWITCH_NODE_ID, port: 'b_help', to: 'h1' },
+    { from: SWITCH_NODE_ID, port: 'b_report', to: 'rp1' },
+    { from: SWITCH_NODE_ID, port: 'else', to: CALL_NODE_ID },
+    { from: CALL_NODE_ID, port: 'out', to: 'k1' },
+    { from: CALL_NODE_ID, port: 'failed', to: 'r4' },
+    { from: 'k1', port: 'out', to: 'c0' },
+    { from: 'c0', port: 'yes', to: 'a3' },
+    { from: 'a3', port: 'out', to: 'a6' },
+    { from: 'a6', port: 'out', to: 'r1' },
+    { from: 'c0', port: 'no', to: 'n2' },
+    { from: 'n2', port: 'out', to: 'n3' },
+    { from: 'n3', port: 'out', to: 'n4' },
+    { from: 'n4', port: 'out', to: 'n5' },
+    { from: 'n5', port: 'out', to: 'n6' },
+    { from: 'n6', port: 'out', to: 'r2' },
+    { from: 'member_join', port: 'out', to: 'w1' },
+    { from: 'join_request', port: 'out', to: 'd2' },
+    { from: 'd2', port: 'out', to: 'c1' },
+    { from: 'c1', port: 'yes', to: 'a1' },
+    { from: 'c1', port: 'no', to: 'a2' },
+    { from: 'a2', port: 'out', to: 'r3' },
+  ],
 }
 
 export const BLUEPRINT_OPTIONS: BlueprintOptions = {
@@ -358,78 +384,110 @@ export const BLUEPRINT_OPTIONS: BlueprintOptions = {
   grants: { references: true, public_pages: false, images: true, personal_channel: true, image_storage: true },
 }
 
-const VERSION: BlueprintVersionMeta = { version: 3, saved_by: ALICE, saved_at: ago(60) }
+// 没提交过的群：蓝图页打开就是只有三个消息源的空主蓝图
+export const EMPTY_GROUP_ID = 16
+export const MAIN_KEY_NAME = '主蓝图'
+export const HEAD_COMMIT_ID = 41
 
-export const BLUEPRINT_VERSIONS: PageBlueprintVersionMeta = {
-  items: [VERSION, { version: 2, saved_by: ALICE, saved_at: ago(600) }, { version: 1, saved_by: ROOT, saved_at: ago(3000) }],
-  next_cursor: null,
+export interface MockCommit {
+  ref: BlueprintCommitRef
+  blueprints: CommittedBlueprint[]
+  folders: BlueprintFolderItem[]
+  parent?: number | null
+  kind?: BlueprintHistoryEntry['kind']
+  message?: string
+  restored_from?: number | null
+  mine?: BlueprintHistoryEntry
 }
 
-export function blueprint(id: number): BlueprintDetail {
-  const item = BLUEPRINTS.folders?.flatMap((f) => f.blueprints ?? []).find((b) => b.id === id)
+export function firstCommit(): MockCommit {
   return {
-    id,
-    name: item?.name ?? 'ad-check',
-    description: item?.description ?? '删除广告',
-    event: id === JOIN_BLUEPRINT_ID ? 'join_request' : 'message',
-    enabled: item?.enabled ?? true,
-    debug_until: null,
-    on_failure: 'continue',
-    folder_id: 7,
-    current_version: 3,
-    version: VERSION,
-    graph: { [KV_BLUEPRINT_ID]: KV_GRAPH, [JOIN_BLUEPRINT_ID]: JOIN_GRAPH, [ALL_NODES_BLUEPRINT_ID]: ALL_NODES_GRAPH }[id] ?? GRAPH,
-    warnings: [],
-    created_by: ALICE,
-    created_at: ago(3000),
-    pending_send_nodes: [],
-    updated_at: ago(60),
+    ref: { id: HEAD_COMMIT_ID, changed: ['main'], committed_by: ALICE, created_at: ago(60) },
+    blueprints: [
+      { id: BLUEPRINT_ID, key: 'main', is_main: true, name: MAIN_KEY_NAME, folder: null, version: 3, graph: MAIN_GRAPH },
+      { id: AD_BLUEPRINT_ID, key: AD_SUB_KEY, is_main: false, name: '广告检测', folder: SUB_FOLDER.key, version: 1, graph: AD_SUB_GRAPH },
+      { id: 7, key: UNCALLED_SUB_KEY, is_main: false, name: '入群欢迎词', folder: WELCOME_FOLDER.key, version: 1, graph: UNCALLED_SUB_GRAPH },
+      { id: 8, key: BROKEN_SUB_KEY, is_main: false, name: '旧的举报处理', folder: null, version: 1, graph: BROKEN_SUB_GRAPH },
+    ],
+    folders: [SUB_FOLDER, WELCOME_FOLDER],
   }
 }
 
-export const BLUEPRINTS: BlueprintLayout = {
-  blueprint_count: 6,
-  blueprint_limit: 10,
-  blueprint_limit_custom: false,
-  folder_count: 2,
-  folder_limit: 10,
-  folders: [
-    {
-      id: 7,
-      name: '默认',
-      is_default: true,
-      enabled: true,
-      blueprints: [
-        { id: BLUEPRINT_ID, name: 'ad-check', description: '删除广告', event: 'message', enabled: true, debug_until: null, on_failure: 'continue', current_version: 3, updated_at: ago(60) },
-        { id: 6, name: 'welcome', description: '新成员欢迎', event: 'member_join', enabled: true, debug_until: null, on_failure: 'stop', current_version: 1, updated_at: ago(900) },
-        { id: JOIN_BLUEPRINT_ID, name: 'join-review', description: '看一眼入群申请再批准', event: 'join_request', enabled: true, debug_until: null, on_failure: 'continue', current_version: 3, updated_at: ago(20) },
-        { id: ALL_NODES_BLUEPRINT_ID, name: 'all-nodes', description: '全部节点一览', event: 'message', enabled: false, debug_until: null, on_failure: 'continue', current_version: 1, updated_at: ago(10) },
-        { id: KV_BLUEPRINT_ID, name: 'warn-count', description: '记警告次数', event: 'message', enabled: true, debug_until: null, on_failure: 'continue', current_version: 3, updated_at: ago(30) },
-      ],
-    },
-    {
-      id: 8,
-      name: '实验',
-      is_default: false,
-      enabled: false,
-      blueprints: [
-        { id: 9, name: 'link-audit', description: '链接审查', event: 'message', enabled: false, debug_until: null, on_failure: 'continue', current_version: 2, updated_at: ago(2000) },
-      ],
-    },
-  ],
+// 演示「主蓝图停用」的群；主演示群保持启用
+export const MAIN_DISABLED_GROUP_ID = 13
+
+export const SUB_LIMIT = 5
+
+// 群 12 的正在编辑名单：Bob 开着广告检测、它和主蓝图都没提交；我的另一个标签页只开着主蓝图；Alice 在建一张本地没有的子蓝图
+export const PRESENCE_NEW_SUB_KEY = 'knew042'
+export const PRESENCE_SELF_TAB = 'demo-self-tab'
+
+export function presenceEditors(now: number): BlueprintEditor[] {
+  const at = (s: number) => new Date(now - s * 1000).toISOString()
+  return [
+    { user: { telegram_id: 222, display_name: 'Bob' }, tab: 'demo-bob-tab', open: AD_SUB_KEY, dirty: [AD_SUB_KEY, 'main'], at: at(4) },
+    { user: ME_REF, tab: PRESENCE_SELF_TAB, open: 'main', dirty: [], at: at(9) },
+    { user: ALICE, tab: 'demo-alice-tab', open: PRESENCE_NEW_SUB_KEY, dirty: [PRESENCE_NEW_SUB_KEY], at: at(15) },
+  ]
+}
+
+// 演示 Valkey 不可用：名单空、head 照给
+export const PRESENCE_UNAVAILABLE_GROUP_ID = 13
+
+// 导入预览里演示「没有查看群KV库的权限」：撞键列表恒空
+export const KV_HIDDEN_GROUP_ID = 13
+
+// 开关直通时演示 503
+export const BYPASS_UNAVAILABLE_GROUP_ID = 14
+
+export function signature(graph: Graph): BlueprintItem['signature'] {
+  const s = (graph.nodes ?? []).find((n) => n.kind === 'start')
+  if (!s) return { event: '', inputs: [] }
+  const cfg = s.config as { event: string; inputs?: BlueprintPlainInput[] }
+  return { event: cfg.event, inputs: cfg.inputs ?? [] }
+}
+
+// 广告检测开着调试模式，演示树上的「调试中」；页面拿 Date.now() 比，所以要跟着真实时间走
+const debugUntil = () => new Date(Date.now() + 45 * 60_000).toISOString()
+
+export const MAIN_DESCRIPTION = '本群唯一的主蓝图'
+
+export function blueprintList(head: MockCommit | null, mainDisabled = false, bypasses: string[] = []): BlueprintList {
+  const items: BlueprintItem[] = head
+    ? head.blueprints.map((b) => ({
+        id: b.id,
+        key: b.key,
+        is_main: b.is_main,
+        name: b.name,
+        folder: b.folder,
+        version: b.version,
+        description: b.is_main ? MAIN_DESCRIPTION : '',
+        debug_until: b.key === AD_SUB_KEY ? debugUntil() : null,
+        signature: signature(b.graph),
+      }))
+    : [{ id: 0, key: 'main', is_main: true, name: MAIN_KEY_NAME, folder: null, version: 0, description: '', debug_until: null, signature: { event: '', inputs: [] } }]
+  return {
+    ...(head ? { head: head.ref } : {}),
+    blueprints: items,
+    blueprint_count: items.filter((b) => !b.is_main).length,
+    blueprint_limit: SUB_LIMIT,
+    blueprint_limit_custom: false,
+    folders: head?.folders ?? [],
+    folder_limit: FOLDER_LIMIT,
+    bypasses: [...bypasses].sort(),
+    main_disabled: mainDisabled,
+  }
 }
 
 export const INSTANCE_EXEC_BOT: ExecBot = { id: 1000000001, username: 'madoumaki_bot', is_instance: true }
 export const USER_EXEC_BOT: ExecBot = { id: 7001, username: 'alice_guard_bot', is_instance: false, owner: { telegram_id: 111, display_name: 'Alice' } }
 
-function recordItem(id: number, i: number): ExecutionRecordItem {
+export function recordItem(id: number, i: number): ExecutionRecordItem {
   return {
     id,
     created_at: ago(i * 37),
-    blueprint_id: BLUEPRINT_ID,
-    blueprint_name: 'ad-check',
+    commit_id: HEAD_COMMIT_ID,
     bot: i % 4 === 3 ? INSTANCE_EXEC_BOT : USER_EXEC_BOT,
-    version: 3,
     event: 'message',
     trigger: 'auto',
     edited: i % 5 === 0,
@@ -446,64 +504,73 @@ function recordItem(id: number, i: number): ExecutionRecordItem {
 const KV_RECORD_ITEM: ExecutionRecordItem = {
   ...recordItem(KV_RECORD_ID, 0),
   created_at: ago(2),
-  blueprint_id: KV_BLUEPRINT_ID,
-  blueprint_name: 'warn-count',
   labels: [],
   summary: { excerpt: '加我领福利', subject: { name: 'Alice', username: 'alice' }, answers: [], link: 'https://t.me/c/1234567890/52' },
 }
 
-const TRACE: Trace = {
-  v: 3,
-  id: TRACE_ID,
-  task_id: 'task1',
-  group_id: GROUP_ID,
-  blueprint_id: BLUEPRINT_ID,
-  blueprint_name: 'ad-check',
-  version: 3,
-  version_id: 3,
-  event: 'message',
-  trigger: 'auto',
-  outcome: 'ended',
-  recorded: 'r1',
-  labels: ['疑似广告', '链接'],
-  edited: false,
-  edit_date: null,
-  started_at: ago(5),
-  duration_ms: 1240,
-  stopped_folder: false,
-  profiles: [],
-  steps: [],
-  facts: {},
-  snapshot: {} as Trace['snapshot'],
-}
+export const MAIN_FRAME_BLUEPRINT = { id: BLUEPRINT_ID, key: 'main', name: MAIN_KEY_NAME, version: 3 }
 
-export const RECORD: ExecutionRecordDetail = {
-  ...recordItem(RECORD_ID, 1),
-  trace: TRACE,
-  graph: GRAPH,
-}
-
-function kvStep(i: number, kv: NonNullable<Step['kv']>, over: Partial<Step> = {}): Step {
-  const node = KV_NODES[i]
+export function trace(steps: Step[], over: Partial<Trace> = {}): Trace {
   return {
-    node_id: node.id,
-    kind: node.kind,
-    name: node.name,
-    started_at: ago(2),
-    duration_ms: 6 + kv.waited_ms,
-    status: 'ok',
-    port: 'out',
-    kv,
+    v: 4,
+    task: 'task1',
+    group_id: GROUP_ID,
+    commit: HEAD_COMMIT_ID,
+    workspace: false,
+    dry_run: false,
+    event: 'message',
+    trigger: 'auto',
+    outcome: 'ok',
+    recorded: [{ blueprint: 'main', node: 'r1' }],
+    labels: ['疑似广告', '链接'],
+    edited: false,
+    edit_date: null,
+    started_at: ago(5),
+    duration_ms: 1240,
+    profiles: [],
+    main: { blueprint: MAIN_FRAME_BLUEPRINT, steps },
+    snapshot: {} as Trace['snapshot'],
     ...over,
   }
 }
 
-const SOURCE_STEP: Step = { node_id: 'src', kind: 'event_source', name: '消息源', started_at: ago(2), duration_ms: 0, status: 'ok', port: 'out' }
+function kvStep(i: number, kv: NonNullable<Step['kv']>, over: Partial<Step> = {}): Step {
+  const node = KV_NODES[i]
+  return { node_id: node.id, kind: node.kind, name: node.name, started_at: ago(2), duration_ms: 6 + kv.waited_ms, status: 'ok', port: 'out', kv, ...over }
+}
+
+export const SOURCE_STEP: Step = { node_id: 'message', kind: 'event_source', name: '消息事件', started_at: ago(2), duration_ms: 0, status: 'ok', port: 'out' }
 
 const BUSY = { category: 'group_kv', reason: 'group_kv_busy' } as const
 
+const BRANCHES = ['b_help', 'b_report', 'b_reply']
+const textRead = (text: string) => ({ path: 'evt.message.text', nil: false, value: text })
+
+export function quickStep(over: Partial<Step>): Step {
+  return { node_id: QUICK_NODE_ID, kind: 'quick_condition', name: '常规排除', started_at: ago(2), duration_ms: 0, status: 'ok', port: 'yes', result: 'yes', unmet: [], ...over }
+}
+
+function switchStep(over: Partial<Step>): Step {
+  return { node_id: SWITCH_NODE_ID, kind: 'switch', name: '看是不是命令', started_at: ago(2), duration_ms: 0, status: 'ok', port: 'else', ...over }
+}
+
+export const SWITCH_ELSE = switchStep({
+  branch: 'else',
+  evals: [
+    { branch: 'b_help', value: false, reads: [textRead('加我领福利 速来')] },
+    { branch: 'b_report', value: false, reads: [textRead('加我领福利 速来')] },
+    { branch: 'b_reply', value: false, reads: [{ path: 'evt.reply_sender', nil: true }] },
+  ],
+})
+
+// 群 12 默认开着 cl1 的直通：没有帧、没有输入，直接走 out
+export const CALL_BYPASSED: Step = { node_id: CALL_NODE_ID, kind: 'call_blueprint', name: '先过一遍广告检测', started_at: ago(2), duration_ms: 0, status: 'ok', port: 'out', call: { end: 'bypassed' } }
+
 const KV_STEPS: Step[] = [
   SOURCE_STEP,
+  quickStep({}),
+  SWITCH_ELSE,
+  CALL_BYPASSED,
   kvStep(0, { op: 'get', args: { key: 'warn:111' }, write: false, waited_ms: 0, result: { exists: true, value: '2', number: 2, full: false } }),
   kvStep(1, { op: 'incr', args: { key: 'warn:111', amount: '1' }, write: true, waited_ms: 0, result: { value: 3, full: false } }),
   kvStep(2, { op: 'set_add', args: { key: 'seen', member: '111' }, write: true, waited_ms: 0, result: { value: 0, full: true } }),
@@ -512,55 +579,140 @@ const KV_STEPS: Step[] = [
 ]
 
 function kvTrace(over: Partial<Trace>): Trace {
-  return {
-    ...TRACE,
-    id: KV_TRACE_ID,
-    task_id: 'task7',
-    blueprint_id: KV_BLUEPRINT_ID,
-    blueprint_name: 'warn-count',
-    outcome: 'failed',
-    recorded: null,
-    labels: [],
-    started_at: ago(2),
-    duration_ms: 31_260,
-    steps: KV_STEPS,
-    ...over,
-  }
+  return trace(KV_STEPS, { task: 'task7', outcome: 'failed', recorded: [], labels: [], started_at: ago(2), duration_ms: 31_260, ...over })
 }
 
 export const KV_TRACE = kvTrace({})
 
+const KV_RECORD_STEP: Step = {
+  node_id: 'r2',
+  kind: 'record_sink',
+  name: '记录警告',
+  started_at: ago(2),
+  duration_ms: 4,
+  status: 'ok',
+  port: 'out',
+  inputs: { subject: { ref: 'evt', got: { snapshot: 'message' } } },
+  record: { downgraded: false, image_storage: 'metadata', labels: [] },
+}
+
 export const KV_RECORD: ExecutionRecordDetail = {
   ...KV_RECORD_ITEM,
-  trace: kvTrace({ outcome: 'ended', recorded: 'r1', duration_ms: 1260, steps: [...KV_STEPS.slice(0, 3), kvStep(2, { op: 'set_add', args: { key: 'seen', member: '111' }, write: true, waited_ms: 0, result: { value: 0, full: false } }), KV_STEPS[4], kvStep(4, { op: 'incr', args: { key: 'daily:111', amount: '1' }, write: true, waited_ms: 0, result: { value: 17, full: false } }), { node_id: 'r1', kind: 'record_sink', name: '记录', started_at: ago(2), duration_ms: 4, status: 'ok', port: 'out', record: { downgraded: false, image_storage: 'metadata', labels: [], would_record: false } }] }),
-  graph: KV_GRAPH,
+  trace: kvTrace({
+    outcome: 'ok',
+    recorded: [{ blueprint: 'main', node: 'r2' }],
+    duration_ms: 1260,
+    main: {
+      blueprint: MAIN_FRAME_BLUEPRINT,
+      steps: [
+        ...KV_STEPS.slice(0, 6),
+        kvStep(2, { op: 'set_add', args: { key: 'seen', member: '111' }, write: true, waited_ms: 0, result: { value: 0, full: false } }),
+        KV_STEPS[7],
+        kvStep(4, { op: 'incr', args: { key: 'daily:111', amount: '1' }, write: true, waited_ms: 0, result: { value: 17, full: false } }),
+        KV_RECORD_STEP,
+      ],
+    },
+  }),
 }
 
 export const KV_TRACES: BlueprintTraceList = {
-  items: [{ id: KV_TRACE_ID, event: 'message', edited: false, started_at: ago(2), outcome: 'failed', kept_for: 'failed', failed_node: 'n6', recorded: false, error: BUSY, queued_ms: 40 }],
+  items: [
+    { id: KV_TRACE_ID, task: 'task7', event: 'message', edited: false, started_at: ago(2), outcome: 'failed', kept_for: 'failed', failed_blueprint: 'main', failed_node: 'n6', recorded: false, error: BUSY, queued_ms: 40 },
+  ],
   total: 1,
 }
 
-export const KV_DRY_RUN: Trace = kvTrace({
-  id: 'dry1-10',
-  task_id: 'dry1',
+// 主蓝图试跑照直通的实际状态走：开着是 CALL_BYPASSED，关着由 handlers 换成进子蓝图的那一步
+export const kvDryRun = (call: Step): Trace => kvTrace({
+  task: 'dry1',
   trigger: 'dry_run',
-  outcome: 'ended',
-  recorded: 'r1',
+  dry_run: true,
+  workspace: true,
+  outcome: 'ok',
+  recorded: [{ blueprint: 'main', node: 'r2' }],
   duration_ms: 48,
-  steps: [
-    SOURCE_STEP,
-    kvStep(0, { op: 'get', args: { key: 'warn:111' }, write: false, waited_ms: 0, result: { exists: false, value: null, number: null, full: false } }),
-    kvStep(1, { op: 'incr', args: { key: 'warn:111', amount: '1' }, write: true, dry_run: true, waited_ms: 0, result: { value: 1, full: false } }),
-    kvStep(2, { op: 'set_add', args: { key: 'seen', member: '111' }, write: true, dry_run: true, waited_ms: 0, result: { value: 1, full: false } }),
-    kvStep(3, { op: 'set', args: { key: 'note:111', value: '加我领福利 速来', expires_in: '600' }, write: true, dry_run: true, waited_ms: 0, result: { ok: true, full: false } }),
-    kvStep(4, { op: 'incr', args: { key: 'daily:111', amount: '1' }, write: true, dry_run: true, waited_ms: 0, result: { value: 1, full: false } }),
-    { node_id: 'r1', kind: 'record_sink', name: '记录', started_at: ago(2), duration_ms: 1, status: 'ok', port: 'out', record: { downgraded: false, image_storage: 'metadata', labels: [], would_record: true } },
-  ],
+  main: {
+    blueprint: { ...MAIN_FRAME_BLUEPRINT, version: 0 },
+    steps: [
+      SOURCE_STEP,
+      quickStep({}),
+      SWITCH_ELSE,
+      call,
+      kvStep(0, { op: 'get', args: { key: 'warn:111' }, write: false, waited_ms: 0, result: { exists: false, value: null, number: null, full: false } }),
+      kvStep(1, { op: 'incr', args: { key: 'warn:111', amount: '1' }, write: true, dry_run: true, waited_ms: 0, result: { value: 1, full: false } }),
+      kvStep(2, { op: 'set_add', args: { key: 'seen', member: '111' }, write: true, dry_run: true, waited_ms: 0, result: { value: 1, full: false } }),
+      kvStep(3, { op: 'set', args: { key: 'note:111', value: '加我领福利 速来', expires_in: '600' }, write: true, dry_run: true, waited_ms: 0, result: { ok: true, full: false } }),
+      kvStep(4, { op: 'incr', args: { key: 'daily:111', amount: '1' }, write: true, dry_run: true, waited_ms: 0, result: { value: 1, full: false } }),
+      { ...KV_RECORD_STEP, duration_ms: 1, record: { downgraded: false, image_storage: 'metadata', labels: [], would_record: true } },
+    ],
+  },
 })
 
+export const KV_DRY_RUN = kvDryRun(CALL_BYPASSED)
+
+// 宏节点的几种走法，放在示例群主蓝图的执行日志里
+export const MACRO_TRACE_IDS = { adminSkipped: 'task11-5', quickFailed: 'task12-5', report: 'task13-5', switchFailed: 'task14-5' } as const
+
+function macroTrace(task: string, steps: Step[], outcome: Trace['outcome']): Trace {
+  return trace([SOURCE_STEP, ...steps], { task, outcome, recorded: [], labels: [], duration_ms: 12 })
+}
+
+export const MACRO_TRACES: Record<string, Trace> = {
+  [MACRO_TRACE_IDS.adminSkipped]: macroTrace('task11', [quickStep({ port: 'no', result: 'no', unmet: ['not_admin'] })], 'ok'),
+  [MACRO_TRACE_IDS.quickFailed]: macroTrace('task12', [quickStep({ status: 'failed', port: null, result: undefined, unmet: undefined, error: { category: 'internal', reason: 'internal' } })], 'failed'),
+  [MACRO_TRACE_IDS.report]: macroTrace(
+    'task13',
+    [
+      quickStep({}),
+      switchStep({
+        port: 'b_report',
+        branch: 'b_report',
+        evals: [
+          { branch: 'b_help', value: false, reads: [textRead('/report')] },
+          { branch: 'b_report', value: true, reads: [textRead('/report'), { path: 'evt.reply_message', nil: false }] },
+        ],
+      }),
+    ],
+    'ok',
+  ),
+  [MACRO_TRACE_IDS.switchFailed]: macroTrace(
+    'task14',
+    [
+      quickStep({}),
+      switchStep({
+        status: 'failed',
+        port: null,
+        error: { category: 'expression', reason: 'expr_other' },
+        evals: [{ branch: BRANCHES[0], value: null, reads: [{ path: 'evt.message.text', nil: true }], error: { code: 'expr_other', detail: 'evt.message.text is nil', from: 0, to: 16, param: 'evt.message.text' } }],
+      }),
+    ],
+    'failed',
+  ),
+}
+
+export const MACRO_TRACE_LIST: BlueprintTraceList = {
+  items: Object.entries(MACRO_TRACES).map(([id, t]): BlueprintTraceSummary => {
+    const failed = t.main.steps?.find((st) => st.status === 'failed')
+    return {
+      id,
+      task: t.task,
+      event: 'message',
+      edited: false,
+      started_at: t.started_at,
+      outcome: t.outcome as BlueprintTraceSummary['outcome'],
+      kept_for: failed ? 'failed' : 'debug',
+      failed_blueprint: failed ? 'main' : null,
+      failed_node: failed?.node_id ?? null,
+      recorded: false,
+      error: failed?.error,
+      queued_ms: 30,
+    }
+  }),
+  total: Object.keys(MACRO_TRACES).length,
+}
+
 export const JOIN_RECORD_ID = 1003
-export const JOIN_TRACE_ID = 'task9-11'
+export const JOIN_TRACE_ID = 'task9-5'
 
 const APPLICANT = { id: 5203348817, name: '林小舟', username: 'xiaozhou_lin', is_bot: false, is_premium: false }
 const APPLICANT_BIO = '周末玩陶艺，作品都记在 @kiln_notes'
@@ -571,10 +723,8 @@ const JOIN_DM_TEXT = '有一条入群申请拿不准，请看一下'
 const JOIN_RECORD_ITEM: ExecutionRecordItem = {
   id: JOIN_RECORD_ID,
   created_at: ago(1),
-  blueprint_id: JOIN_BLUEPRINT_ID,
-  blueprint_name: 'join-review',
+  commit_id: HEAD_COMMIT_ID,
   bot: INSTANCE_EXEC_BOT,
-  version: 3,
   event: 'join_request',
   trigger: 'auto',
   edited: false,
@@ -588,9 +738,9 @@ const JOIN_RECORD_ITEM: ExecutionRecordItem = {
 }
 
 const JOIN_STEPS: Step[] = [
-  { node_id: 'src', kind: 'event_source', name: '入群申请', started_at: ago(1), duration_ms: 0, status: 'ok', port: 'out' },
+  { node_id: 'join_request', kind: 'event_source', name: '入群申请', started_at: ago(1), duration_ms: 0, status: 'ok', port: 'out' },
   {
-    node_id: 'd1',
+    node_id: 'd2',
     kind: 'decision',
     name: '看看申请人',
     started_at: ago(1),
@@ -639,7 +789,7 @@ const JOIN_STEPS: Step[] = [
     duration_ms: 0,
     status: 'ok',
     port: 'yes',
-    condition: { expr: 'd1.human.prob < 0.8', result: true, reads: [{ path: 'd1.human.prob', nil: false, value: 0.62 }] },
+    condition: { expr: 'd2.human.prob < 0.8', result: true, reads: [{ path: 'd2.human.prob', nil: false, value: 0.62 }] },
   },
   {
     node_id: 'a1',
@@ -671,37 +821,22 @@ const JOIN_STEPS: Step[] = [
       ],
     },
   },
-  {
-    node_id: 'r1',
-    kind: 'record_sink',
-    name: '记录',
-    started_at: ago(1),
-    duration_ms: 3,
-    status: 'ok',
-    port: 'out',
-    record: { downgraded: false, image_storage: 'metadata', labels: [], would_record: false },
-  },
 ]
 
-export const JOIN_TRACE: Trace = {
-  ...TRACE,
-  id: JOIN_TRACE_ID,
-  task_id: 'task9',
-  blueprint_id: JOIN_BLUEPRINT_ID,
-  blueprint_name: 'join-review',
+export const JOIN_TRACE: Trace = trace(JOIN_STEPS, {
+  task: 'task9',
   event: 'join_request',
   bot: { id: INSTANCE_EXEC_BOT.id },
+  recorded: [],
   labels: [],
   started_at: ago(1),
   duration_ms: 1712,
   queued_ms: 35,
-  enrichment: { references: 'on', public_pages: 'off', images: 'off', personal_channel: 'on' },
   profiles: [
     { kind: 'sender', target: String(APPLICANT.id), source: 'cache', fetched_at: ago(40), status: 'ok' },
     { kind: 'reference', target: 'kiln_notes', source: 'fetched', fetched_at: ago(1), status: 'ok' },
     { kind: 'personal_channel', target: '-1001987654321', source: 'fetched', fetched_at: ago(1), status: 'ok' },
   ],
-  facts: {},
   snapshot: {
     v: 1,
     event: 'join_request',
@@ -713,25 +848,25 @@ export const JOIN_TRACE: Trace = {
       invite_link: { creator: { id: 111, name: 'Alice', username: 'alice', is_bot: false, is_premium: false }, name: '公开邀请' },
     },
   },
-  steps: JOIN_STEPS,
-}
+})
 
-export const JOIN_RECORD: ExecutionRecordDetail = { ...JOIN_RECORD_ITEM, trace: JOIN_TRACE, graph: JOIN_GRAPH }
+export const JOIN_RECORD: ExecutionRecordDetail = { ...JOIN_RECORD_ITEM, trace: JOIN_TRACE }
 
 export const JOIN_DRY_RUN: Trace = {
   ...JOIN_TRACE,
-  id: 'dry1-11',
-  task_id: 'dry1',
+  task: 'dry1',
   trigger: 'dry_run',
+  dry_run: true,
+  workspace: true,
   queued_ms: 0,
-  steps: JOIN_STEPS.map((st): Step => {
-    if (st.action) return { ...st, duration_ms: 0, action: { ...st.action, result: 'dry_run', recipients: st.action.recipients?.map((r) => ({ ...r, result: 'dry_run' as const })) ?? null } }
-    if (st.record) return { ...st, record: { ...st.record, would_record: true } }
-    return st
-  }),
+  main: {
+    blueprint: { ...MAIN_FRAME_BLUEPRINT, version: 0 },
+    steps: JOIN_STEPS.map((st): Step => {
+      if (st.action) return { ...st, duration_ms: 0, action: { ...st.action, result: 'dry_run', recipients: st.action.recipients?.map((r) => ({ ...r, result: 'dry_run' as const })) ?? null } }
+      return st
+    }),
+  },
 }
-
-export const RECORDS: ExecutionRecordItem[] = [JOIN_RECORD_ITEM, KV_RECORD_ITEM, ...Array.from({ length: 12 }, (_, i) => recordItem(RECORD_ID - i, i))]
 
 const inMinutes = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString()
 
@@ -751,8 +886,8 @@ export function kvStatus(groupId: number): GroupKvStatus {
 export function kvBusyFailures(groupId: number): GroupKvBusyFailure[] {
   if (groupId !== KV_BUSY_GROUP_ID) return []
   return [
-    { blueprint_id: KV_BLUEPRINT_ID, blueprint_name: 'warn-count', node_id: 'n6', node_name: '今日计数', at: inMinutes(-2) },
-    { blueprint_id: KV_BLUEPRINT_ID, blueprint_name: 'warn-count', node_id: 'n5', node_name: '留言', at: inMinutes(-95) },
+    { blueprint_id: BLUEPRINT_ID, blueprint_name: MAIN_KEY_NAME, node_id: 'n6', node_name: '今日计数', at: inMinutes(-2) },
+    { blueprint_id: BLUEPRINT_ID, blueprint_name: MAIN_KEY_NAME, node_id: 'n5', node_name: '留言', at: inMinutes(-95) },
   ]
 }
 
@@ -768,6 +903,7 @@ const KV_MEMBERS: Record<string, GroupKvMember[]> = {
 }
 
 const KV_STRINGS: Record<string, string> = {
+  'ad:hits': '42',
   'cd:111': '1',
   'daily:111': '17',
   'note:111': '加我领福利 速来',
@@ -844,7 +980,7 @@ export const ACTION_LOGS: ActionLogItem[] = Array.from({ length: 8 }, (_, i) => 
   id: 100 - i,
   action: (['delete_message', 'mute', 'kick', 'ban'] as const)[i % 4],
   blueprint_id: BLUEPRINT_ID,
-  blueprint_name: 'ad-check',
+  blueprint_name: MAIN_KEY_NAME,
   bot: i % 4 === 3 ? INSTANCE_EXEC_BOT : USER_EXEC_BOT,
   created_at: ago(i * 45),
   delete_after: null,

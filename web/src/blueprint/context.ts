@@ -5,7 +5,7 @@ import type { IsValidConnection } from '@xyflow/vue'
 import type { Issue } from './issues'
 import { EMPTY_PORTS, type PortSpec } from './ports'
 
-export type Category = 'trigger' | 'condition' | 'action' | 'data'
+export type Category = 'call' | 'trigger' | 'condition' | 'action' | 'data'
 
 export const ACTION_KINDS = [
   'delete_message',
@@ -26,8 +26,12 @@ export type KnownKind = NodeKind | (typeof ACTION_KINDS)[number]
 
 export const CATEGORY: Record<KnownKind, Category> = {
   event_source: 'trigger',
+  start: 'trigger',
+  call_blueprint: 'call',
   decision: 'condition',
   condition: 'condition',
+  switch: 'condition',
+  quick_condition: 'condition',
   delete_message: 'action',
   kick: 'action',
   ban: 'action',
@@ -45,8 +49,12 @@ export const CATEGORY: Record<KnownKind, Category> = {
 
 export const ICON: Record<KnownKind, IconName> = {
   event_source: 'bolt',
+  start: 'arrow',
+  call_blueprint: 'blueprint',
   decision: 'decision',
   condition: 'branch',
+  switch: 'switch',
+  quick_condition: 'filter',
   delete_message: 'trash',
   kick: 'logout',
   ban: 'ban',
@@ -62,7 +70,7 @@ export const ICON: Record<KnownKind, IconName> = {
   stop: 'stop',
 }
 
-export const KIND_ORDER = ['event_source', 'decision', 'condition', ...ACTION_KINDS, 'add_labels', 'kv_read', 'kv_write', 'record_sink', 'stop'] as NodeKind[]
+export const KIND_ORDER = ['event_source', 'call_blueprint', 'quick_condition', 'switch', 'decision', 'condition', ...ACTION_KINDS, 'add_labels', 'kv_read', 'kv_write', 'record_sink', 'stop'] as NodeKind[]
 
 export interface CanvasHost {
   errorCount: (nodeId: string) => number
@@ -70,7 +78,14 @@ export interface CanvasHost {
   nodeWarnings: (nodeId: string) => Issue[]
   portIssues: (nodeId: string, port: string) => Issue[]
   upstreamName: (ref: { kind?: string; id?: number } | undefined) => string | null
-  pendingSend?: (nodeId: string) => boolean
+  // 合到一半时这个节点上还没处理的冲突
+  conflictCount?: (nodeId: string) => number
+  // 刚放下的片段：哪些节点是入口、哪些执行输出空着（出口），接线时看
+  placedMark?: (nodeId: string) => { entry: boolean; exits: string[] } | null
+  // 子蓝图引用调用的那张的名字：不给时从工作区读。字符串 = 在，null = 确实不在，undefined = 判断不了（不标「不存在」）
+  calleeName?: (key: string) => string | null | undefined
+  // 没接线的执行输出：主蓝图里到此为止，子蓝图里回到主蓝图
+  inSub?: () => boolean
 }
 
 export interface PortLink {

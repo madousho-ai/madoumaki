@@ -13,7 +13,7 @@ const emit = defineEmits<{ update: [config: AddLabelsConfig] }>()
 const { t } = useI18n()
 
 const labels = computed(() => props.config.labels ?? [])
-const notKept = computed(() => (props.warnings ?? []).some((w) => w.code === 'labels_not_kept'))
+const notKept = computed(() => (props.warnings ?? []).some((w) => w.code === 'labels_unrecorded'))
 const listIssues = computed(() => fieldIssues(props.issues, 'config/labels'))
 const itemIssues = computed(() =>
   issuesUnder(props.issues, 'config/labels')

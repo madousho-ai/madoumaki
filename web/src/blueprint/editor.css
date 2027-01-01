@@ -343,6 +343,9 @@
 .bp-palette-item.cat-data {
   --cat: var(--kv);
 }
+.bp-palette-item.cat-call {
+  --cat: var(--call);
+}
 .bp-palette-item:hover:not(:disabled) {
   border-color: var(--cat);
   background: color-mix(in srgb, var(--cat) 14%, var(--surface));
@@ -397,6 +400,9 @@
 }
 .bp-kind.cat-data {
   --cat: var(--kv);
+}
+.bp-kind.cat-call {
+  --cat: var(--call);
 }
 .bp-node-title {
   font-family: var(--display);
@@ -1074,4 +1080,24 @@ textarea.rg-input.bp-short {
 .bp-trace-spin {
   margin-left: auto;
   color: var(--muted);
+}
+/* 执行线按起点的事件种类着色；类名里的事件种类来自检查结果，和 blueprint-options 的事件同名 */
+.bp-edge.exec.event-message {
+  --bp-exec: var(--wire-message);
+}
+.bp-edge.exec.event-member_join {
+  --bp-exec: var(--good);
+}
+.bp-edge.exec.event-join_request {
+  --bp-exec: var(--violet);
+}
+.bp-base-gone p {
+  max-width: 46ch;
+}
+.bp-base-gone-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 4px;
 }

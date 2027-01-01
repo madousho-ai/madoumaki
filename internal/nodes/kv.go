@@ -41,11 +41,8 @@ type KVConfig struct {
 	ExpiresIn *KVField
 	MaxWait   int
 	Cmd       groupkv.Command
-	Refs      []RefInput
-	src       refSource
+	refs      []fieldRefs
 }
-
-func (c *KVConfig) RefInputs() []RefInput { return c.Refs }
 
 func (c *KVConfig) RefTexts() []RefText {
 	out := make([]RefText, 0, len(c.Fields)+1)
@@ -83,14 +80,13 @@ func (n kvNode) Name() string { return n.kind }
 
 func (kvNode) RefPrefix() string { return "kvdb" }
 
-func (n kvNode) ParseConfig(raw json.RawMessage, src *Source) (Config, []FieldError) {
+func (n kvNode) ParseConfig(raw json.RawMessage) (Config, []FieldError) {
 	var errs []FieldError
 	o, ok := parseObj(raw, "", &errs)
 	if !ok {
 		return nil, errs
 	}
-	rs := newRefSource(src)
-	c := KVConfig{src: rs}
+	var c KVConfig
 	used := map[string]bool{}
 	if op, ok := o.str("op"); ok {
 		cmd, known := groupkv.OpCommand(op, n.write)
@@ -100,7 +96,7 @@ func (n kvNode) ParseConfig(raw json.RawMessage, src *Source) (Config, []FieldEr
 			c.Op, c.Cmd = op, cmd
 			for i, name := range cmd.Params() {
 				used[name] = true
-				text, ok := n.templateField(o, name, rs, &errs, &c.Refs)
+				text, ok := n.templateField(o, name, &errs, &c.refs)
 				if !ok {
 					if name != "amount" || o.has(name) {
 						continue
@@ -119,7 +115,7 @@ func (n kvNode) ParseConfig(raw json.RawMessage, src *Source) (Config, []FieldEr
 			}
 			if op == "set" {
 				used["if"], used["expiry"] = true, true
-				c.parseSetOptions(n, o, rs, &errs, used)
+				c.parseSetOptions(n, o, &errs, used)
 			}
 		}
 	}
@@ -154,7 +150,7 @@ func checkKVParam(cmd groupkv.Command, i int, name, text string) (FieldError, bo
 	return FieldError{}, false
 }
 
-func (c *KVConfig) parseSetOptions(n kvNode, o *obj, rs refSource, errs *[]FieldError, used map[string]bool) {
+func (c *KVConfig) parseSetOptions(n kvNode, o *obj, errs *[]FieldError, used map[string]bool) {
 	switch v := optEnum(o, "if", KVIfAlways, KVIfAbsent, KVIfPresent); v {
 	case KVIfAbsent:
 		c.Cmd.NX = true
@@ -166,7 +162,7 @@ func (c *KVConfig) parseSetOptions(n kvNode, o *obj, rs refSource, errs *[]Field
 		c.Cmd.KeepTTL = true
 	case KVExpirySeconds:
 		used["expires_in"] = true
-		text, ok := n.templateField(o, "expires_in", rs, errs, &c.Refs)
+		text, ok := n.templateField(o, "expires_in", errs, &c.refs)
 		if !ok {
 			return
 		}
@@ -201,7 +197,7 @@ func optEnum(o *obj, key string, def string, allowed ...string) string {
 	return def
 }
 
-func (kvNode) templateField(o *obj, name string, rs refSource, errs *[]FieldError, refs *[]RefInput) (string, bool) {
+func (kvNode) templateField(o *obj, name string, errs *[]FieldError, refs *[]fieldRefs) (string, bool) {
 	if raw, ok := o.fields[name]; !ok || isNull(raw) {
 		o.get(name)
 		if name != "amount" {
@@ -210,19 +206,12 @@ func (kvNode) templateField(o *obj, name string, rs refSource, errs *[]FieldErro
 		return "", false
 	}
 	n := len(*errs)
-	text, rf := parseTemplateField(o, name, rs, errs)
+	text, rf := parseTemplateField(o, name, errs)
 	if len(*errs) > n {
 		return "", false
 	}
-	for _, r := range rf {
-		r.In = name
-		dup := false
-		for _, have := range *refs {
-			dup = dup || have.Port == r.Port
-		}
-		if !dup {
-			*refs = append(*refs, r)
-		}
+	if len(rf) > 0 {
+		*refs = append(*refs, fieldRefs{Field: name, Refs: rf})
 	}
 	return text, true
 }
@@ -247,18 +236,16 @@ func utf16Len(s string) int {
 	return n
 }
 
-func (kvNode) Ports(c Config) []Port {
-	ps := []Port{
-		{Name: PortIn, Kind: PortExecIn, Required: true},
-		{Name: PortOut, Kind: PortExecOut},
-		{Name: PortResult, Kind: PortVar, Type: TypeKV},
+func (kvNode) Bind(c Config, ctx ParseContext) []FieldError {
+	kc, ok := c.(*KVConfig)
+	if !ok || kc == nil {
+		return nil
 	}
-	if kc, ok := c.(*KVConfig); ok && kc != nil {
-		for _, r := range kc.Refs {
-			ps = append(ps, Port{Name: r.Port, Kind: PortDataIn, Type: TypeRef, Required: true})
-		}
-	}
-	return ps
+	return bindRefs(ctx, kc.refs)
+}
+
+func (kvNode) Ports(Config) []Port {
+	return []Port{{Name: PortIn, Kind: PortExecIn, Required: true}, {Name: PortOut, Kind: PortExecOut}}
 }
 
 func (kvNode) AcceptsNil() bool { return true }
@@ -271,18 +258,16 @@ func (kvNode) Shape(c Config, _ string) (condexpr.Shape, bool) {
 	return kc.Cmd.Shape(), true
 }
 
-func (kvNode) RefVar(string) string { return PortResult }
-
 func (kvNode) Warnings(context.Context, Checker, int64, Config) []Warning { return nil }
 
-func (n kvNode) Run(ctx context.Context, env Env, c Config, in map[string]Value) (Result, error) {
+func (n kvNode) Run(ctx context.Context, env Env, c Config, _ map[string]Value) (Result, error) {
 	kc, ok := c.(*KVConfig)
 	if !ok || kc == nil {
 		return Result{}, fmt.Errorf("nodes: %s config is %T", n.kind, c)
 	}
 	cmd := kc.Cmd
 	tr := &KVTrace{Op: kc.Op, Write: cmd.Write, Args: map[string]string{}}
-	scope, values := refValues(ctx, env, kc.src, kc.Refs, in)
+	scope, values := env.Frame().exprValues(ctx, env, flatRefs(kc.refs))
 	render := func(f KVField) ([]byte, error) {
 		r, iss := condexpr.Render(f.Text, scope, values)
 		if iss != nil {
@@ -325,5 +310,5 @@ func (n kvNode) Run(ctx context.Context, env Env, c Config, in map[string]Value)
 	}
 	res := out.Result
 	tr.Result = &res
-	return Result{Port: PortOut, Vars: map[string]Value{PortResult: KVValue{Cmd: cmd, Result: res}}, Step: StepOutput{KV: tr}}, nil
+	return Result{Port: PortOut, Var: KVValue{Cmd: cmd, Result: res}, Step: StepOutput{KV: tr}}, nil
 }

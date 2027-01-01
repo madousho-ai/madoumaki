@@ -9,6 +9,10 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
+// Each blueprint's log keeps its own body, under an ID no other blueprint uses (the main blueprint's
+// is the task ID, a sub-blueprint's is task-blueprint): clearing one blueprint's log deletes the
+// bodies it lists, so a body shared between blueprints would vanish from the others' logs too.
+//
 // The failed set mirrors the failed members of the traces set so the blueprint list can count them
 // without reading every trace body; counting intersects the two so caps and expiry apply to both.
 func (s *Store) PutTrace(ctx context.Context, blueprintID int64, traceID string, body []byte, now time.Time, ttl time.Duration, keep int, failed bool) error {
@@ -57,7 +61,12 @@ func (s *Store) FailedTraceCounts(ctx context.Context, blueprintIDs []int64, now
 	return out, nil
 }
 
-func (s *Store) RecentTraces(ctx context.Context, blueprintID int64, n int) ([][]byte, error) {
+type StoredTrace struct {
+	ID   string
+	Body []byte
+}
+
+func (s *Store) RecentTraces(ctx context.Context, blueprintID int64, n int) ([]StoredTrace, error) {
 	ids, err := s.c.ZRangeArgs(ctx, redis.ZRangeArgs{Key: BlueprintTracesKey(blueprintID), Start: 0, Stop: int64(n - 1), Rev: true}).Result()
 	if err != nil || len(ids) == 0 {
 		return nil, err
@@ -70,10 +79,10 @@ func (s *Store) RecentTraces(ctx context.Context, blueprintID int64, n int) ([][
 	if err != nil {
 		return nil, err
 	}
-	out := make([][]byte, 0, len(vals))
-	for _, v := range vals {
+	out := make([]StoredTrace, 0, len(vals))
+	for i, v := range vals {
 		if str, ok := v.(string); ok {
-			out = append(out, []byte(str))
+			out = append(out, StoredTrace{ID: ids[i], Body: []byte(str)})
 		}
 	}
 	return out, nil
@@ -105,6 +114,9 @@ func (s *Store) ClearTraces(ctx context.Context, blueprintID int64) error {
 	return s.dropTraces(ctx, blueprintID)
 }
 
+// dropTraces deletes the bodies along with the index. That is only safe because every temporary
+// execution log stores its own body, a sub blueprint's under {task}-{blueprint ID} too: with one body
+// shared across the blueprints of an execution, clearing one blueprint's log would empty the others'.
 func (s *Store) dropTraces(ctx context.Context, blueprintID int64, extra ...string) error {
 	set := BlueprintTracesKey(blueprintID)
 	ids, err := s.c.ZRange(ctx, set, 0, -1).Result()

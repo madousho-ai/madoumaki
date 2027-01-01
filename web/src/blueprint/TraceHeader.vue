@@ -5,35 +5,71 @@ import type { Enrichment, Graph, Trace } from '../api/gen/types.gen'
 import { dateTimeSeconds } from '../format'
 import AppIcon from '../components/AppIcon.vue'
 import TraceProfiles from './TraceProfiles.vue'
-import { failedStep, formatMs, KEPT_TONE, OUTCOME_TONE, RECORDED_TONE, useTraceText } from './trace'
+import { startInputs } from './workspace'
+import { failedAt, formatMs, KEPT_TONE, MAIN_FRAME, OUTCOME_TONE, RECORDED_TONE, useTraceText, walkTrace } from './trace'
 
-const props = defineProps<{ trace: Trace; graph: Graph | null | undefined; profiles?: boolean; jumpFailed?: boolean }>()
-const emit = defineEmits<{ showFailed: [nodeId: string] }>()
+const props = defineProps<{ trace: Trace; graph: Graph | null | undefined; graphs?: Record<string, Graph | null | undefined>; profiles?: boolean; jumpFailed?: boolean }>()
+const emit = defineEmits<{ showFailed: [nodeId: string, frame: string] }>()
 
 const { t } = useI18n()
 const text = useTraceText()
 
-const failed = computed(() => failedStep(props.trace))
-const recorded = computed(() => !!props.trace.recorded)
+const failedHere = computed(() => failedAt(props.trace))
+const failed = computed(() => failedHere.value?.step)
+// 失败在子蓝图里时前面带上那张子蓝图的名字
+const failedWhere = computed(() => {
+  const f = failedHere.value
+  if (!f) return ''
+  const name = f.step.name || f.step.node_id
+  return f.frame === MAIN_FRAME ? name : t('trace.inBlueprint', { blueprint: f.blueprint.name || f.blueprint.key, node: name })
+})
+const recorded = computed(() => !!props.trace.recorded?.length)
 const labels = computed(() => props.trace.labels ?? [])
 const verdictIcon = computed(() => {
-  if (props.trace.outcome === 'failed') return 'warn'
+  if (props.trace.outcome === 'failed' || props.trace.outcome === 'aborted') return 'warn'
   if (props.trace.outcome === 'expired') return 'clock'
   return recorded.value ? 'record' : 'check'
 })
 const recordWriteFailed = computed(() => props.trace.error?.reason === 'record_write')
+// 没走到任何节点就失败（试跑子蓝图时必填输入读到空）：原因只在整次执行的 error 上，没有失败的步骤可指。
+// nil_input 的 reason 是子蓝图的输入 ID，换成开始节点里的输入名
+const traceFailure = computed(() => {
+  const e = props.trace.error
+  if (!e || failed.value?.error || recordWriteFailed.value) return ''
+  if (e.category !== 'nil_input') return text.failure(e)
+  const graph = props.graphs?.[props.trace.main.blueprint.key] ?? props.graph ?? undefined
+  const name = startInputs(graph)?.find((x) => x.id === e.reason)?.name || e.reason
+  return `${text.category(e.category)} · ${name}`
+})
 const ENRICH_ITEMS: (keyof Enrichment)[] = ['references', 'public_pages', 'images', 'personal_channel']
 const ENRICH_TONE: Record<string, string> = { on: 'tone-good', off: '', not_granted: 'tone-warning' }
 const enrichment = computed(() => {
-  const e = props.trace.enrichment
+  const e = props.trace.main.enrich
   return e ? ENRICH_ITEMS.map((item) => ({ item, status: e[item] })) : []
 })
-const storage = computed(() => props.trace.image_storage ?? null)
+const storage = computed(() => props.trace.image_store ?? null)
+// 记录节点可能在任意一帧；按蓝图键和节点 ID 在走过的步骤里找名字，找不到再看图
 const recordNode = computed(() => {
-  const id = props.trace.recorded
-  if (!id) return ''
-   
-  return props.trace.steps?.find((x) => x.node_id === id)?.name || props.graph?.nodes?.find((n) => n.id === id)?.name || id
+  const mainKey = props.trace.main.blueprint.key
+  const names = (props.trace.recorded ?? []).map((r) => {
+    let step: string | undefined
+    let blueprint = r.blueprint
+    walkTrace(props.trace, (f, s) => {
+      if (step === undefined && f.frame.blueprint.key === r.blueprint && s.node_id === r.node) {
+        step = s.name
+        blueprint = f.frame.blueprint.name || r.blueprint
+      }
+    })
+    const graph = r.blueprint === mainKey ? props.graph : props.graphs?.[r.blueprint]
+    const name = step || graph?.nodes?.find((n) => n.id === r.node)?.name || r.node
+    return r.blueprint === mainKey ? name : t('trace.inBlueprint', { blueprint, node: name })
+  })
+  return [...new Set(names)].join(t('blueprintTerms.listSep'))
+})
+const commitText = computed(() => {
+  const c = props.trace.commit
+  if (props.trace.workspace) return c === null ? t('trace.workspaceNoBase') : t('trace.workspaceOn', { id: c })
+  return c === null ? t('trace.noCommit') : `#${c}`
 })
 </script>
 
@@ -52,7 +88,7 @@ const recordNode = computed(() => {
   <header class="tv-head">
     <div
       class="tv-verdict"
-      :class="trace.outcome === 'ended' && recorded ? RECORDED_TONE : OUTCOME_TONE[trace.outcome]"
+      :class="trace.outcome === 'ok' && recorded ? RECORDED_TONE : OUTCOME_TONE[trace.outcome]"
       data-testid="trace-outcome"
     >
       <AppIcon
@@ -69,7 +105,13 @@ const recordNode = computed(() => {
         <span
           v-if="failed?.error"
           class="tv-verdict-sub"
-        >{{ failed.name }} · {{ text.stepFailure(failed) }}</span>
+          data-testid="trace-failed-at"
+        >{{ failedWhere }} · {{ text.stepFailure(failed) }}</span>
+        <span
+          v-else-if="traceFailure"
+          class="tv-verdict-sub"
+          data-testid="trace-failure"
+        >{{ traceFailure }}</span>
         <span
           v-if="recorded"
           class="tv-verdict-sub"
@@ -80,7 +122,7 @@ const recordNode = computed(() => {
           type="button"
           class="tv-verdict-jump"
           data-testid="trace-show-failed"
-          @click="emit('showFailed', failed.node_id)"
+          @click="emit('showFailed', failed.node_id, failedHere?.frame ?? MAIN_FRAME)"
         >
           {{ t('trace.showFailed') }}<AppIcon
             name="chevron"
@@ -123,7 +165,22 @@ const recordNode = computed(() => {
       <div>
         <dt>{{ t('trace.blueprint') }}</dt>
         <dd data-testid="trace-blueprint">
-          {{ trace.blueprint_name }} <span class="mono muted">v{{ trace.version }}</span>
+          {{ trace.main.blueprint.name }} <span
+            v-if="trace.main.blueprint.version"
+            class="mono muted"
+          >v{{ trace.main.blueprint.version }}</span>
+        </dd>
+      </div>
+      <div>
+        <dt>{{ t('trace.commit') }}</dt>
+        <dd data-testid="trace-commit">
+          <span :class="{ mono: !trace.workspace }">{{ commitText }}</span>
+          <span
+            v-if="trace.workspace"
+            class="badge compact tone-warning"
+            :title="t('trace.workspaceHint')"
+            data-testid="trace-workspace"
+          >{{ t('trace.workspace') }}</span>
         </dd>
       </div>
       <div>
@@ -234,16 +291,6 @@ const recordNode = computed(() => {
         />{{ t('trace.imageStorageDowngraded') }}</span>
       </span>
     </div>
-    <p
-      v-if="trace.stopped_folder"
-      class="tv-stopped"
-      data-testid="trace-stopped-folder"
-    >
-      <AppIcon
-        name="stop"
-        :size="14"
-      />{{ t('trace.stoppedFolder') }}
-    </p>
     <div
       v-if="profiles"
       class="tv-head-profiles"
@@ -448,19 +495,6 @@ const recordNode = computed(() => {
 }
 .tv-storage-arrow {
   color: var(--muted);
-}
-.tv-stopped {
-  display: inline-flex;
-  align-items: center;
-  justify-self: start;
-  gap: 6px;
-  padding: 4px 9px;
-  border: 1px solid color-mix(in srgb, var(--coral) 40%, var(--edge));
-  border-radius: 5px;
-  background: color-mix(in srgb, var(--coral) 10%, var(--surface));
-  color: var(--coral);
-  font-size: 12px;
-  font-weight: 600;
 }
 .tv-head-profiles {
   display: grid;

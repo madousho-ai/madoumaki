@@ -4,41 +4,88 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
+	"strconv"
 
 	"github.com/madousho-ai/madoumaki/internal/blueprint"
 	"github.com/madousho-ai/madoumaki/internal/nodes"
+	"github.com/madousho-ai/madoumaki/internal/records"
 	"github.com/madousho-ai/madoumaki/internal/store"
 )
 
 const graphCacheSize = 64
 
-type versionGetter func(ctx context.Context, groupID, id int64) (*store.BlueprintVersion, error)
+// graphSource reads the graphs a record ran with. A frame's graph is looked up through the record's
+// commit (commit item -> version id); the version number in the frame is the fallback once GC has
+// removed the commit but kept the version.
+type graphSource struct {
+	commit    func(ctx context.Context, groupID, id int64) ([]store.BlueprintCommitItem, error)
+	version   func(ctx context.Context, groupID, id int64) (*store.BlueprintVersion, error)
+	versionOf func(ctx context.Context, groupID, blueprintID int64, version int) (*store.BlueprintVersion, error)
+}
 
 type graphCache struct {
-	get    versionGetter
-	order  []int64
-	graphs map[int64]*blueprint.Graph
+	src     graphSource
+	order   []string
+	graphs  map[string]*blueprint.Graph
+	commits map[int64]map[int64]int64
 }
 
-func newGraphCache(get versionGetter) *graphCache {
-	return &graphCache{get: get, graphs: map[int64]*blueprint.Graph{}}
+func newGraphCache(src graphSource) *graphCache {
+	return &graphCache{src: src, graphs: map[string]*blueprint.Graph{}, commits: map[int64]map[int64]int64{}}
 }
 
-func (c *graphCache) graph(ctx context.Context, groupID, versionID int64) (*blueprint.Graph, error) {
-	if g, ok := c.graphs[versionID]; ok {
-		i := slices.Index(c.order, versionID)
-		c.order = append(slices.Delete(c.order, i, i+1), versionID)
+func (c *graphCache) commitItems(ctx context.Context, groupID, commitID int64) (map[int64]int64, error) {
+	if m, ok := c.commits[commitID]; ok {
+		return m, nil
+	}
+	items, err := c.src.commit(ctx, groupID, commitID)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return nil, err
+	}
+	m := map[int64]int64{}
+	for _, it := range items {
+		m[it.BlueprintID] = it.VersionID
+	}
+	if len(c.commits) >= graphCacheSize {
+		clear(c.commits)
+	}
+	c.commits[commitID] = m
+	return m, nil
+}
+
+// graph returns nil, not an error, when neither the commit nor the version is left: the record is
+// still exported, only without questions and without values that need the graph to be classified.
+func (c *graphCache) graph(ctx context.Context, groupID, commitID int64, bp records.FrameBlueprint, main bool) (*blueprint.Graph, error) {
+	items, err := c.commitItems(ctx, groupID, commitID)
+	if err != nil {
+		return nil, err
+	}
+	versionID, inCommit := items[bp.ID]
+	key := fmt.Sprintf("%d/%d", bp.ID, bp.Version)
+	if inCommit {
+		key = "v" + strconv.FormatInt(versionID, 10)
+	}
+	if g, ok := c.graphs[key]; ok {
+		i := slices.Index(c.order, key)
+		c.order = append(slices.Delete(c.order, i, i+1), key)
 		return g, nil
 	}
+	var v *store.BlueprintVersion
+	if inCommit {
+		v, err = c.src.version(ctx, groupID, versionID)
+	} else {
+		v, err = c.src.versionOf(ctx, groupID, bp.ID, bp.Version)
+	}
 	var g *blueprint.Graph
-	v, err := c.get(ctx, groupID, versionID)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 	case err != nil:
 		return nil, err
+	case v.BlueprintID != 0 && v.BlueprintID != bp.ID:
 	default:
-		if decoded, err := blueprint.DecodeGraph(v.Graph); err == nil {
+		if decoded, err := blueprint.DecodeGraph([]byte(v.Graph), main); err == nil {
 			g = &decoded
 		}
 	}
@@ -46,8 +93,8 @@ func (c *graphCache) graph(ctx context.Context, groupID, versionID int64) (*blue
 		delete(c.graphs, c.order[0])
 		c.order = c.order[1:]
 	}
-	c.graphs[versionID] = g
-	c.order = append(c.order, versionID)
+	c.graphs[key] = g
+	c.order = append(c.order, key)
 	return g, nil
 }
 

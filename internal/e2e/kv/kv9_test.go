@@ -26,7 +26,7 @@ func TestKV9_GroupKVPage(t *testing.T) {
 		env := testutil.StartApp(t, testutil.AppOptions{})
 		g := env.ServeGroup(t, testutil.GroupOptions{Members: []int64{42}})
 		owner := env.Login(t, g.Owner)
-		env.EnableBlueprint(t, owner, g.ID, "warn", bp.Chain(bp.Message, bp.Record(), bp.KVWrite("incr", "warn:{{ src.sender.id }}")))
+		bp.CommitMain(t, env, g.ID, owner.TelegramID, bp.Chain(bp.Message, bp.Record(), bp.KVWrite("incr", "warn:{{ evt.sender.id }}")))
 		setString(t, owner, g.ID, "warn:42", "5")
 
 		var out struct {
@@ -48,8 +48,8 @@ func TestKV9_GroupKVPage(t *testing.T) {
 		env := testutil.StartApp(t, testutil.AppOptions{})
 		g := env.ServeGroup(t, testutil.GroupOptions{Members: []int64{42, 43}})
 		owner := env.Login(t, g.Owner)
-		env.EnableBlueprint(t, owner, g.ID, "vip", bp.Chain(bp.Message, bp.Record(),
-			bp.KVRead("set_has", "vip").Set("member", "{{ src.sender.id }}")))
+		bp.CommitMain(t, env, g.ID, owner.TelegramID, bp.Chain(bp.Message, bp.Record(),
+			bp.KVRead("set_has", "vip").Set("member", "{{ evt.sender.id }}")))
 		edit(t, owner, g.ID, map[string]any{"op": "add_member", "name": "vip", "member": "42"}).MustStatus(t, http.StatusOK)
 
 		tr := pushAndRecord(t, env, owner, g, text(42, "hi"), 1)

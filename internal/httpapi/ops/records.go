@@ -9,24 +9,21 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/madousho-ai/madoumaki/internal/authz"
-	"github.com/madousho-ai/madoumaki/internal/blueprint"
 	"github.com/madousho-ai/madoumaki/internal/records"
 	"github.com/madousho-ai/madoumaki/internal/store"
 	"github.com/madousho-ai/madoumaki/internal/userbots"
 )
 
 type ExecutionRecordItem struct {
-	ID            int64     `json:"id"`
-	CreatedAt     time.Time `json:"created_at"`
-	BlueprintID   int64     `json:"blueprint_id"`
-	BlueprintName string    `json:"blueprint_name"`
-	Version       int       `json:"version"`
-	Event         string    `json:"event" enum:"message,member_join,join_request"`
-	Trigger       string    `json:"trigger"`
-	Edited        bool      `json:"edited"`
-	Labels        []string  `json:"labels" doc:"In the order they were added"`
-	Summary       Summary   `json:"summary"`
-	Bot           *ExecBot  `json:"bot" doc:"The bot that ran it"`
+	ID        int64     `json:"id"`
+	CreatedAt time.Time `json:"created_at"`
+	CommitID  int64     `json:"commit_id" doc:"The blueprint commit the execution ran; its blueprints come from getBlueprintCommit, which is 404 once the commit has been cleaned up"`
+	Event     string    `json:"event" enum:"message,member_join,join_request"`
+	Trigger   string    `json:"trigger"`
+	Edited    bool      `json:"edited"`
+	Labels    []string  `json:"labels" doc:"In the order they were added"`
+	Summary   Summary   `json:"summary"`
+	Bot       *ExecBot  `json:"bot" doc:"The bot that ran it"`
 }
 
 type Summary struct {
@@ -40,17 +37,17 @@ type Summary struct {
 type ExecutionRecordDetail struct {
 	ExecutionRecordItem
 
-	Trace records.Trace   `json:"trace"`
-	Graph blueprint.Graph `json:"graph"`
+	Trace records.Trace `json:"trace"`
 }
 
 type ListExecutionRecordsInput struct {
 	GroupID         int64     `path:"group_id"`
-	BlueprintID     int64     `query:"blueprint_id" doc:"Only records of this blueprint"`
 	Event           string    `query:"event" enum:"message,member_join,join_request" doc:"Only records of this event kind"`
 	Label           []string  `query:"label,explode" maxItems:"10" doc:"Only records with any of these labels"`
 	Since           time.Time `query:"since" doc:"Only records created at or after this time"`
 	Until           time.Time `query:"until" doc:"Only records created at or before this time"`
+	Through         int64     `query:"through_blueprint" minimum:"1" doc:"Only records whose execution entered this sub blueprint (blueprint ID)"`
+	RecordedIn      int64     `query:"recorded_in_blueprint" minimum:"1" doc:"Only records whose execution passed a record node in this sub blueprint (blueprint ID)"`
 	PageNumberInput           //nolint:embeddedstructfieldcheck // field order sets the OpenAPI parameter order
 }
 
@@ -61,7 +58,7 @@ type ExecutionRecordPathInput struct {
 
 type ExecutionRecordByTraceInput struct {
 	GroupID int64  `path:"group_id"`
-	TraceID string `path:"trace_id" doc:"An execution ID, {task ID}-{blueprint ID}"`
+	TraceID string `path:"trace_id" doc:"A temporary execution log ID: the task ID for the main blueprint, {task ID}-{blueprint ID} for a sub blueprint"`
 }
 
 type ExecutionRecordRef struct {
@@ -71,11 +68,10 @@ type ExecutionRecordRef struct {
 type ExecutionRecordRefOutput struct{ Body ExecutionRecordRef }
 
 type DeleteExecutionRecordsFilter struct {
-	BlueprintID int64      `json:"blueprint_id,omitempty" required:"false" doc:"Only records of this blueprint"`
-	Event       string     `json:"event,omitempty" required:"false" enum:"message,member_join,join_request" doc:"Only records of this event kind"`
-	Labels      []string   `json:"labels,omitempty" required:"false" maxItems:"10" doc:"Only records with any of these labels"`
-	Since       *time.Time `json:"since,omitempty" required:"false" doc:"Only records created at or after this time"`
-	Until       *time.Time `json:"until,omitempty" required:"false" doc:"Only records created at or before this time"`
+	Event  string     `json:"event,omitempty" required:"false" enum:"message,member_join,join_request" doc:"Only records of this event kind"`
+	Labels []string   `json:"labels,omitempty" required:"false" maxItems:"10" doc:"Only records with any of these labels"`
+	Since  *time.Time `json:"since,omitempty" required:"false" doc:"Only records created at or after this time"`
+	Until  *time.Time `json:"until,omitempty" required:"false" doc:"Only records created at or before this time"`
 }
 
 type DeleteExecutionRecordsInput struct {
@@ -101,11 +97,9 @@ type ExecutionRecordOutput struct{ Body ExecutionRecordDetail }
 
 func recordFilter(in *ListExecutionRecordsInput) store.RecordFilter {
 	var f store.RecordFilter
-	if in.BlueprintID != 0 {
-		f.BlueprintID = &in.BlueprintID
-	}
 	f.Event = in.Event
 	f.Labels = in.Label
+	f.ThroughBlueprint, f.RecordedInBlueprint = in.Through, in.RecordedIn
 	if !in.Since.IsZero() {
 		f.Since = &in.Since
 	}
@@ -115,9 +109,9 @@ func recordFilter(in *ListExecutionRecordsInput) store.RecordFilter {
 	return f
 }
 
-func recordItem(id int64, createdAt time.Time, blueprintID int64, blueprintName string, version int, event, trigger string, edited bool, labels []string, summary string) (ExecutionRecordItem, error) {
+func recordItem(id int64, createdAt time.Time, commitID int64, event, trigger string, edited bool, labels []string, summary string) (ExecutionRecordItem, error) {
 	it := ExecutionRecordItem{
-		ID: id, CreatedAt: createdAt.UTC(), BlueprintID: blueprintID, BlueprintName: blueprintName, Version: version,
+		ID: id, CreatedAt: createdAt.UTC(), CommitID: commitID,
 		Event: event, Trigger: trigger, Edited: edited, Labels: labels,
 	}
 	if err := json.Unmarshal([]byte(summary), &it.Summary); err != nil {
@@ -129,7 +123,7 @@ func recordItem(id int64, createdAt time.Time, blueprintID int64, blueprintName 
 	return it, nil
 }
 
-func RegisterRecords(api huma.API, svc *records.Service, bps *blueprint.Service, ubs *userbots.Service, bot BotStatus) {
+func RegisterRecords(api huma.API, svc *records.Service, ubs *userbots.Service, bot BotStatus) {
 	errs := []int{http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusUnprocessableEntity, http.StatusServiceUnavailable}
 	op := func(id, path, summary string) huma.Operation {
 		return Action(huma.Operation{
@@ -155,7 +149,7 @@ func RegisterRecords(api huma.API, svc *records.Service, bps *blueprint.Service,
 				return nil, mapErr(err)
 			}
 			for i, r := range rs {
-				it, err := recordItem(r.ID, r.CreatedAt, r.BlueprintID, r.BlueprintName, r.Version, r.Event, r.Trigger, r.Edited, r.Labels, r.Summary)
+				it, err := recordItem(r.ID, r.CreatedAt, r.CommitID, r.Event, r.Trigger, r.Edited, r.Labels, r.Summary)
 				if err != nil {
 					return nil, mapErr(err)
 				}
@@ -165,18 +159,14 @@ func RegisterRecords(api huma.API, svc *records.Service, bps *blueprint.Service,
 			return &ExecutionRecordsOutput{Body: page}, nil
 		})
 
-	huma.Register(api, op("getExecutionRecord", base+"/{record_id}", "Get an execution record with its trace and the graph it ran"),
+	huma.Register(api, op("getExecutionRecord", base+"/{record_id}", "Get an execution record with its trace"),
 		func(ctx context.Context, in *ExecutionRecordPathInput) (*ExecutionRecordOutput, error) {
 			gid := grantedGroupID(ctx, in.GroupID)
 			r, tr, err := svc.GetRecord(ctx, gid, in.RecordID)
 			if err != nil {
 				return nil, mapErr(err)
 			}
-			g, err := bps.VersionGraph(ctx, gid, r.VersionID)
-			if err != nil {
-				return nil, mapErr(err)
-			}
-			it, err := recordItem(r.ID, r.CreatedAt, r.BlueprintID, r.BlueprintName, tr.Version, r.Event, r.Trigger, r.Edited, tr.Labels, r.Summary)
+			it, err := recordItem(r.ID, r.CreatedAt, r.CommitID, r.Event, r.Trigger, r.Edited, tr.Labels, r.Summary)
 			if err != nil {
 				return nil, mapErr(err)
 			}
@@ -185,7 +175,7 @@ func RegisterRecords(api huma.API, svc *records.Service, bps *blueprint.Service,
 				return nil, mapErr(err)
 			}
 			it.Bot = bots[0]
-			return &ExecutionRecordOutput{Body: ExecutionRecordDetail{ExecutionRecordItem: it, Trace: *tr, Graph: g}}, nil
+			return &ExecutionRecordOutput{Body: ExecutionRecordDetail{ExecutionRecordItem: it, Trace: *tr}}, nil
 		})
 
 	huma.Register(api, Action(huma.Operation{
@@ -197,9 +187,6 @@ func RegisterRecords(api huma.API, svc *records.Service, bps *blueprint.Service,
 			q := records.DeleteQuery{IDs: in.Body.IDs, MaxID: in.Body.MaxID}
 			if f := in.Body.Filter; f != nil {
 				q.Filter = &store.RecordFilter{Event: f.Event, Labels: f.Labels, Since: f.Since, Until: f.Until}
-				if f.BlueprintID != 0 {
-					q.Filter.BlueprintID = &f.BlueprintID
-				}
 			}
 			n, rem, err := svc.Delete(ctx, grantedGroupID(ctx, in.GroupID), q)
 			if err != nil {

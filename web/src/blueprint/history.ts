@@ -69,8 +69,8 @@ export function changeKey(prev: Graph, next: Graph): string | null {
   for (let i = 0; i < a.length; i++) {
     const x = a[i]
     const y = b[i]
-    if (JSON.stringify({ ...x, position: null }) !== JSON.stringify({ ...y, position: null })) return null
-    if (x.position?.x !== y.position?.x || x.position?.y !== y.position?.y) moved.push(y.id ?? '')
+    if (JSON.stringify({ ...x, pos: null }) !== JSON.stringify({ ...y, pos: null })) return null
+    if (x.pos?.[0] !== y.pos?.[0] || x.pos?.[1] !== y.pos?.[1]) moved.push(y.id ?? '')
   }
   return moved.length ? `move:${moved.join(',')}` : null
 }

@@ -19,20 +19,11 @@ import (
 const (
 	MaxFolders     = 20
 	MaxName        = 32
+	MaxFolderName  = 32
 	MaxDescription = 200
 )
 
-const (
-	OnFailureContinue = "continue"
-	OnFailureStop     = "stop"
-)
-
-const DefaultSourceName = "消息源"
-
-const (
-	defaultDebugDuration = 24 * time.Hour
-	defaultGCGrace       = time.Hour
-)
+const defaultDebugDuration = 24 * time.Hour
 
 type LLMUpstreams interface {
 	nodes.Checker
@@ -45,8 +36,9 @@ type Options struct {
 	Grants        *grants.Service
 	Clock         func() time.Time
 	DebugDuration time.Duration
-	GCGrace       time.Duration
-	Log           *slog.Logger
+	// ClearTraces drops a sub blueprint's temporary execution logs once GC removed it; nil skips that.
+	ClearTraces func(ctx context.Context, blueprintID int64) error
+	Log         *slog.Logger
 }
 
 type Service struct {
@@ -62,9 +54,6 @@ func New(o Options) *Service {
 	}
 	if o.DebugDuration == 0 {
 		o.DebugDuration = defaultDebugDuration
-	}
-	if o.GCGrace == 0 {
-		o.GCGrace = defaultGCGrace
 	}
 	return &Service{o: o}
 }
@@ -107,6 +96,18 @@ func ValidName(name string) string {
 	}
 	if strings.IndexFunc(name, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0 {
 		return nodes.CodeInvalidChars
+	}
+	return ""
+}
+
+// ValidFolderName is ValidName with the folder limit: the two are the same
+// rules today, kept apart so neither limit moves the other.
+func ValidFolderName(name string) string {
+	if code := ValidName(name); code != "" && code != nodes.CodeTooLong {
+		return code
+	}
+	if utf8.RuneCountInString(name) > MaxFolderName {
+		return nodes.CodeTooLong
 	}
 	return ""
 }

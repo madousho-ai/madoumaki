@@ -28,16 +28,18 @@ func TestKV10_DisabledStore(t *testing.T) {
 	setString(t, owner, g.ID, "warn:42", "2")
 	setLimits(t, env, g.ID, nil, nil, nil, true)
 
-	graph := bp.Chain(bp.Message, bp.Record(), bp.KVWrite("incr", "warn:{{ src.sender.id }}"))
+	graph := bp.Chain(bp.Message, bp.Record(), bp.KVWrite("incr", "warn:{{ evt.sender.id }}"))
 	var check struct {
-		Errors   []problem `json:"errors"`
-		Warnings []problem `json:"warnings"`
+		Blueprints map[string]struct {
+			Errors   []problem `json:"errors"`
+			Warnings []problem `json:"warnings"`
+		} `json:"blueprints"`
 	}
-	owner.Post(t, testutil.GroupPath(g.ID, "blueprint-check"), map[string]any{"graph": graph}).MustStatus(t, http.StatusOK).JSON(t, &check)
-	if got, want := mustJSON(t, check), `{"errors":[],"warnings":[{"location":"nodes/kvdb1/config/key","code":"group_kv_disabled"}]}`; got != want {
+	owner.Post(t, testutil.GroupPath(g.ID, "blueprint-check"), bp.HeadBody(t, env, g.ID).WithMain(graph)).MustStatus(t, http.StatusOK).JSON(t, &check)
+	if got, want := mustJSON(t, check), `{"blueprints":{"main":{"errors":[],"warnings":[{"location":"nodes/kvdb1/config/key","code":"group_kv_disabled"}]}}}`; got != want {
 		t.Fatalf("blueprint-check %s, want %s", got, want)
 	}
-	env.EnableBlueprint(t, owner, g.ID, "warn", graph)
+	bp.CommitMain(t, env, g.ID, owner.TelegramID, graph)
 
 	tr := pushAndRecord(t, env, owner, g, text(42, "hi"), 1)
 	if got, want := stepError(t, tr, "kvdb1"), `failed {"category":"group_kv","reason":"group_kv_disabled"}`; got != want {

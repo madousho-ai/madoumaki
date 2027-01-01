@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { BlueprintLimits } from '../../api/gen/types.gen'
+import type { BlueprintLimits, BlueprintOptions } from '../../api/gen/types.gen'
 import AppIcon from '../../components/AppIcon.vue'
 import type { KVConfig, KVExpiry, KVIf, KVOp } from '../config'
 import ExprInput from '../ExprInput.vue'
-import type { Scope } from '../expr/complete'
+import { exprScope, type Scope } from '../expr/complete'
 import { fieldIssues, issuesUnder, type Issue } from '../issues'
 import { changeOp, joinAmount, KV_GROUPS, KV_TEXT_FIELDS, KV_OPS, opOf, opsFor, setExpiry, setIf, splitAmount, type KVTextField } from '../kvOps'
 import { useIssueText } from '../text'
@@ -20,8 +20,11 @@ const props = defineProps<{
   scope?: Scope
   readonly?: boolean
   limits?: Partial<BlueprintLimits>
+  options?: BlueprintOptions | null
+  event?: string
 }>()
 const emit = defineEmits<{ update: [config: Record<string, unknown>] }>()
+const fullScope = computed(() => exprScope(props.scope, props.options, props.event))
 const IFS: KVIf[] = ['always', 'absent', 'present']
 const EXPIRIES: KVExpiry[] = ['clear', 'keep', 'seconds']
 const OWN = new Set(['config/op', 'config/if', 'config/expiry', 'config/max_wait', 'config/key', 'config/member', 'config/field', 'config/value', 'config/amount', 'config/seconds', 'config/expires_in'])
@@ -158,7 +161,7 @@ const resultRows = computed(() =>
           :model-value="amount.n"
           template
           single
-          :scope="scope"
+          :scope="fullScope"
           :errors="shift(errs('config/amount'))"
           :warnings="shift(warns('config/amount'))"
           :readonly="readonly"
@@ -173,7 +176,7 @@ const resultRows = computed(() =>
         :model-value="text(f)"
         template
         :single="f !== 'value'"
-        :scope="scope"
+        :scope="fullScope"
         :errors="errs(`config/${f}`)"
         :warnings="warns(`config/${f}`)"
         :readonly="readonly"
@@ -249,7 +252,7 @@ const resultRows = computed(() =>
             :model-value="text('expires_in')"
             template
             single
-            :scope="scope"
+            :scope="fullScope"
             :errors="errs('config/expires_in')"
             :warnings="warns('config/expires_in')"
             :readonly="readonly"

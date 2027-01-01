@@ -37,11 +37,12 @@ const { confirm } = useConfirm()
 const message = useMessage()
 
 function failedAt(f: FailedSummary) {
-  return t('records.failedAt', { node: f.node, reason: text.failure({ category: f.category, reason: f.reason }) })
+  const sub = f.blueprint && f.blueprint !== 'main' ? blueprints.value?.find((b) => b.key === f.blueprint)?.name || f.blueprint : ''
+  const node = sub ? t('trace.inBlueprint', { blueprint: sub, node: f.node }) : f.node
+  return t('records.failedAt', { node, reason: text.failure({ category: f.category, reason: f.reason }) })
 }
 
 const groupId = computed(() => group.value.id)
-const canViewBlueprints = computed(() => (group.value.allowed_actions ?? []).includes('group.blueprints.view'))
 const canDelete = computed(() => (group.value.allowed_actions ?? []).includes('group.records.delete'))
 const exportsAvailable = computed(() => group.value.record_exports?.available)
 const canExport = computed(() => exportsAvailable.value && (group.value.allowed_actions ?? []).includes('group.records.export'))
@@ -64,26 +65,44 @@ const eventField: QueryField<'' | EventKind> = {
   },
   format: (v) => v,
 }
-const blueprintField: QueryField<string> = {
-  ...queryString(),
-  parse: (raw) => {
-    const v = queryString().parse(raw)
-    return /^\d+$/.test(v) ? v : ''
-  },
-}
-
 const { values: q, set } = useQueryState({
-  blueprint: blueprintField,
   event: eventField,
   label: labelsField,
   since: queryString(),
   until: queryString(),
+  through_blueprint: queryInt(0, 1),
+  recorded_in_blueprint: queryInt(0, 1),
   page: queryInt(1, 1),
 })
-const filters = computed<Filters>(() => ({ blueprint: q.blueprint, event: q.event, labels: q.label, since: q.since, until: q.until }))
+const filters = computed<Filters>(() => ({ event: q.event, labels: q.label, since: q.since, until: q.until }))
+
+// 按子蓝图筛选只有列表接口认；删除和导出不认，带着它按筛选删除 / 导出会把没经过这张子蓝图的记录也算进去
+type BpMode = 'through' | 'recorded'
+const canViewBlueprints = computed(() => (group.value.allowed_actions ?? []).includes('group.blueprints.view'))
+const blueprints = ref<BlueprintItem[] | null>(null)
+const subs = computed(() => (blueprints.value ?? []).filter((b) => !b.is_main && b.id > 0).sort((a, b) => a.name.localeCompare(b.name) || a.key.localeCompare(b.key)))
+const bpId = computed(() => q.through_blueprint || q.recorded_in_blueprint)
+const bpMode = computed<BpMode>(() => (q.recorded_in_blueprint && !q.through_blueprint ? 'recorded' : 'through'))
+const bpFiltered = computed(() => bpId.value > 0)
+const bpShown = computed(() => canViewBlueprints.value || bpFiltered.value)
+
+function setBlueprintFilter(id: number, mode: BpMode) {
+  set({ through_blueprint: mode === 'through' ? id : 0, recorded_in_blueprint: mode === 'recorded' ? id : 0, page: 1 })
+}
+
+async function loadBlueprints() {
+  const id = groupId.value
+  blueprints.value = null
+  if (!canViewBlueprints.value) return
+  try {
+    const r = unwrap(await listBlueprints({ path: { group_id: id } }))
+    if (id === groupId.value) blueprints.value = r.blueprints ?? []
+  } catch {
+    if (id === groupId.value) blueprints.value = null
+  }
+}
 const rangeBad = computed(() => badRange(filters.value))
 const labelProblem = ref<string | null>(null)
-const blueprints = ref<BlueprintItem[]>([])
 
 const items = shallowRef<ExecutionRecordItem[]>([])
 const total = ref(0)
@@ -94,11 +113,18 @@ const panel = ref<HTMLElement | null>(null)
 const wrap = ref<HTMLElement | null>(null)
 
 const errorStatus = computed(() => (error.value ? statusOf(error.value) : null))
-const filtered = computed(() => Object.values(filters.value).some((v) => (Array.isArray(v) ? v.length > 0 : v !== '')))
+const filtered = computed(() => bpFiltered.value || Object.values(filters.value).some((v) => (Array.isArray(v) ? v.length > 0 : v !== '')))
 
 function queryOf(f: Filters, page: number, limit: number) {
   const { labels, ...rest } = filterOf(f)
-  return { page, limit, ...rest, ...(labels ? { label: labels } : {}) }
+  return {
+    page,
+    limit,
+    ...rest,
+    ...(labels ? { label: labels } : {}),
+    ...(q.through_blueprint ? { through_blueprint: q.through_blueprint } : {}),
+    ...(q.recorded_in_blueprint ? { recorded_in_blueprint: q.recorded_in_blueprint } : {}),
+  }
 }
 
 let generation = 0
@@ -153,7 +179,7 @@ function setFilter<K extends keyof Filters>(key: K, value: Filters[K]) {
 }
 
 function clearFilters() {
-  set({ blueprint: '', event: '', label: [], since: '', until: '', page: 1 })
+  set({ event: '', label: [], since: '', until: '', through_blueprint: 0, recorded_in_blueprint: 0, page: 1 })
 }
 
 async function turnPage(n: number) {
@@ -168,24 +194,14 @@ const listQuery = computed(() => {
 })
 
 watch(
-  () => JSON.stringify([filters.value, q.page]),
+  () => JSON.stringify([filters.value, q.through_blueprint, q.recorded_in_blueprint, q.page]),
   () => void load().then(() => wrap.value?.scrollTo?.({ top: 0 })),
 )
 
 if (route.query.export !== undefined) {
   const { export: _export, ...rest } = route.query
-  exportOpen.value = canExport.value
+  exportOpen.value = canExport.value && !bpFiltered.value
   void router.replace({ query: rest })
-}
-
-async function loadBlueprints() {
-  if (!canViewBlueprints.value) return
-  try {
-    const layout = unwrap(await listBlueprints({ path: { group_id: groupId.value } }))
-    blueprints.value = (layout.folders ?? []).flatMap((f) => f.blueprints ?? [])
-  } catch {
-    blueprints.value = []
-  }
 }
 
 const selected = ref<number[]>([])
@@ -216,10 +232,6 @@ function confirmBody(lines: string[], tags: string[] = []) {
   return () => h('div', { class: 'dialog-body' }, [...list, ...all.map((l) => h('p', l)), h('p', { class: 'dialog-warn' }, t('records.deleteIrreversible'))])
 }
 
-function blueprintName(id: number) {
-  return blueprints.value.find((b) => b.id === id)?.name
-}
-
 async function askDeleteSelected() {
   const ids = [...selected.value]
   if (!ids.length || busy.value) return
@@ -247,7 +259,7 @@ async function deleteSelected(ids: number[]) {
 }
 
 async function askDeleteFiltered() {
-  if (busy.value) return
+  if (busy.value || bpFiltered.value) return
   const id = groupId.value
   const f = filters.value
   const hasFilter = filtered.value
@@ -275,7 +287,7 @@ async function askDeleteFiltered() {
     title: t('records.deleteTitle'),
     content: confirmBody(
       [hasFilter ? t('records.deleteFilteredConfirm', { n: total }) : t('records.deleteAllConfirm', { n: total }), t('records.deleteInRounds')],
-      hasFilter ? filterTags(t, filter, blueprintName) : [],
+      hasFilter ? filterTags(t, filter) : [],
     ),
     positiveText: t('records.delete'),
     action: () => {
@@ -343,8 +355,8 @@ watch(
   groupId,
   () => {
     void load()
-    void loadBlueprints()
     void loadRetention()
+    void loadBlueprints()
   },
   { immediate: true },
 )
@@ -425,25 +437,6 @@ function detailLink(r: ExecutionRecordItem) {
         data-testid="filters"
         @submit.prevent
       >
-        <label
-          v-if="blueprints.length"
-          class="rg-field"
-        >
-          <span class="label">{{ t('records.filterBlueprint') }}</span>
-          <select
-            class="rg-input"
-            :value="filters.blueprint"
-            data-testid="filter-blueprint"
-            @change="setFilter('blueprint', ($event.target as HTMLSelectElement).value)"
-          >
-            <option value="">{{ t('records.allBlueprints') }}</option>
-            <option
-              v-for="b in blueprints"
-              :key="b.id"
-              :value="String(b.id)"
-            >{{ b.name }}</option>
-          </select>
-        </label>
         <div class="rg-field">
           <span
             id="rec-event"
@@ -491,6 +484,66 @@ function detailLink(r: ExecutionRecordItem) {
             @problem="onLabelProblem"
           />
         </div>
+        <div
+          v-if="bpShown"
+          class="rg-field rec-bp"
+          data-testid="filter-blueprint"
+        >
+          <span
+            id="rec-bp"
+            class="label"
+          >{{ t('records.filterBlueprint') }}</span>
+          <div class="rec-bp-row">
+            <select
+              class="rg-input"
+              :value="bpId"
+              aria-labelledby="rec-bp"
+              data-testid="filter-blueprint-select"
+              @change="setBlueprintFilter(Number(($event.target as HTMLSelectElement).value), bpMode)"
+            >
+              <option :value="0">
+                {{ t('records.anyBlueprint') }}
+              </option>
+              <option
+                v-for="b in subs"
+                :key="b.id"
+                :value="b.id"
+              >
+                {{ b.name || b.key }}
+              </option>
+              <option
+                v-if="bpFiltered && !subs.some((b) => b.id === bpId)"
+                :value="bpId"
+              >
+                {{ t('records.blueprintId', { id: bpId }) }}
+              </option>
+            </select>
+            <div
+              class="rg-seg"
+              role="group"
+              :aria-label="t('records.filterBlueprintMode')"
+            >
+              <button
+                type="button"
+                :aria-pressed="bpMode === 'through'"
+                :disabled="!bpFiltered"
+                data-testid="filter-blueprint-through"
+                @click="setBlueprintFilter(bpId, 'through')"
+              >
+                {{ t('records.throughBlueprint') }}
+              </button>
+              <button
+                type="button"
+                :aria-pressed="bpMode === 'recorded'"
+                :disabled="!bpFiltered"
+                data-testid="filter-blueprint-recorded"
+                @click="setBlueprintFilter(bpId, 'recorded')"
+              >
+                {{ t('records.recordedInBlueprint') }}
+              </button>
+            </div>
+          </div>
+        </div>
         <span
           class="rec-break"
           aria-hidden="true"
@@ -536,6 +589,8 @@ function detailLink(r: ExecutionRecordItem) {
             <NButton
               size="small"
               class="rg-subtle"
+              :disabled="bpFiltered"
+              :title="bpFiltered ? t('records.blueprintFilterNoExport') : undefined"
               data-testid="records-export"
               @click="exportOpen = true"
             >
@@ -652,7 +707,8 @@ function detailLink(r: ExecutionRecordItem) {
               size="small"
               class="rg-danger rec-delete-all"
               :loading="counting"
-              :disabled="busy"
+              :disabled="busy || bpFiltered"
+              :title="bpFiltered ? t('records.blueprintFilterNoDelete') : undefined"
               data-testid="delete-filtered"
               @click="askDeleteFiltered"
             >
@@ -661,6 +717,17 @@ function detailLink(r: ExecutionRecordItem) {
           </span>
         </template>
       </div>
+      <p
+        v-if="bpFiltered && (canDelete || canExport)"
+        class="rec-bp-note"
+        role="note"
+        data-testid="records-blueprint-note"
+      >
+        <AppIcon
+          name="warn"
+          :size="12"
+        /><span>{{ t('records.blueprintFilterNote') }}</span>
+      </p>
       <div
         v-if="notice"
         class="rg-notice"
@@ -712,7 +779,7 @@ function detailLink(r: ExecutionRecordItem) {
                 {{ t('records.time') }}
               </th>
               <th scope="col">
-                {{ t('records.blueprint') }}
+                {{ t('records.commit') }}
               </th>
               <th scope="col">
                 {{ t('execBot.title') }}
@@ -782,14 +849,10 @@ function detailLink(r: ExecutionRecordItem) {
               </td>
               <td
                 class="rec-blueprint"
-                :data-label="t('records.blueprint')"
-                :data-testid="`blueprint-${r.id}`"
+                :data-label="t('records.commit')"
+                :data-testid="`commit-${r.id}`"
               >
-                <span
-                  class="rec-blueprint-name"
-                  :title="r.blueprint_name"
-                >{{ r.blueprint_name }}</span>
-                <small class="mono">v{{ r.version }}</small>
+                <small class="mono">#{{ r.commit_id }}</small>
               </td>
               <td
                 class="rec-bot"
@@ -889,12 +952,39 @@ function detailLink(r: ExecutionRecordItem) {
     v-model:show="exportOpen"
     :group-id="groupId"
     :filters="filters"
-    :blueprints="blueprints"
     @submitted="exported"
   />
 </template>
 
 <style scoped>
+.rec-bp-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.rec-bp-row select {
+  width: auto;
+  min-width: 150px;
+  max-width: 240px;
+}
+.rec-bp-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 0;
+  padding: 7px 15px;
+  border-bottom: 1px solid var(--edge);
+  background: color-mix(in srgb, var(--warning) 6%, var(--surface));
+  color: var(--soft);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.rec-bp-note > .icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--warning);
+}
 .rec-retention {
   display: flex;
   align-items: center;

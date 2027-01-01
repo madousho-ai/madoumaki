@@ -125,9 +125,9 @@ func TestLLM9_ConflictsAndProtectedParams(t *testing.T) {
 
 	f.root.Delete(t, "/api/root/llm-upstream-templates/"+strconv.FormatInt(tpl, 10)).MustReason(t, http.StatusConflict, "template_in_use")
 
-	bpID := f.env.CreateBlueprint(t, f.owner, f.g.ID, "uses_own", spamChain(bp.Upstream{Group: true, ID: own, ModelID: "jev-latest"}))
+	bpID := bp.CommitMain(t, f.env, f.g.ID, f.owner.TelegramID, spamChain(bp.Upstream{Group: true, ID: own, ModelID: "jev-latest"})).Main
 	r := f.owner.Delete(t, testutil.GroupPath(f.g.ID, "llm-upstreams", strconv.FormatInt(own, 10))).MustReason(t, http.StatusConflict, "in_use")
-	if got, want := fieldErrors(t, r), []string{"blueprints/" + strconv.FormatInt(bpID, 10) + "/nodes/d1=uses_own / d1"}; !slices.Equal(got, want) {
+	if got, want := fieldErrors(t, r), []string{"blueprints/" + strconv.FormatInt(bpID, 10) + "/nodes/d1=主蓝图 / d1"}; !slices.Equal(got, want) {
 		t.Fatalf("in_use errors = %q, want %q", got, want)
 	}
 	if n := groupUpstreamCount(t, f); n != 1 {
@@ -159,7 +159,7 @@ func TestLLM10_CustomBaseURLSwitch(t *testing.T) {
 
 	f.root.Put(t, "/api/root/llm-upstream-settings", map[string]any{"group_custom_base_url": true}).MustStatus(t, http.StatusOK)
 	own := f.owner.Post(t, base, body).MustStatus(t, http.StatusCreated).ID(t)
-	bpID := f.enable(t, "own", spamChain(bp.Upstream{Group: true, ID: own, ModelID: "jev-latest"}))
+	bpID := bp.CommitMain(t, f.env, f.g.ID, f.owner.TelegramID, spamChain(bp.Upstream{Group: true, ID: own, ModelID: "jev-latest"})).Main
 	f.push(t, "first")
 	f.env.WaitRecords(t, f.g.ID, 1, 5*time.Second)
 	reqs := decisionRequests(f.llm)

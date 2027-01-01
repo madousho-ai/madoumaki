@@ -146,10 +146,6 @@ func dryRunErr(e *dryrun.Error) error {
 		return huma.ErrorWithHeaders(huma.Error503ServiceUnavailable("dry run unavailable"), h)
 	case dryrun.ReasonSampleNotFound:
 		return huma.ErrorWithHeaders(huma.Error404NotFound("sample not found"), h)
-	case dryrun.ReasonBlueprintNotFound:
-		return huma.ErrorWithHeaders(huma.Error404NotFound("blueprint not found"), h)
-	case dryrun.ReasonSampleEventMismatch:
-		return huma.ErrorWithHeaders(huma.NewError(http.StatusUnprocessableEntity, "sample event does not match the graph"), h)
 	}
 	return huma.ErrorWithHeaders(huma.NewError(http.StatusUnprocessableEntity, e.Reason), h)
 }
@@ -177,8 +173,18 @@ func opErr(e *llmupstreams.OpError) error {
 
 func blueprintOpErr(e *blueprint.OpError) error {
 	status := http.StatusConflict
-	if e.Reason == blueprint.ReasonInvalidInput || e.Reason == blueprint.ReasonGraphInvalid {
+	switch e.Reason {
+	case blueprint.ReasonInvalidInput, blueprint.ReasonGraphInvalid,
+		blueprint.ReasonFragmentEvents, blueprint.ReasonFragmentOutsideVars, blueprint.ReasonKVPrefixInvalid:
 		status = http.StatusUnprocessableEntity
+	case blueprint.ReasonBaseGone:
+		status = http.StatusGone
+	}
+	if e.Merge != nil {
+		return huma.ErrorWithHeaders(mergeConflict(e), http.Header{"X-Madoumaki-Reason": {e.Reason}})
+	}
+	if e.Issues != nil {
+		return huma.ErrorWithHeaders(graphInvalid(status, e), http.Header{"X-Madoumaki-Reason": {e.Reason}})
 	}
 	details := make([]error, 0, len(e.Fields))
 	ds := make([]*huma.ErrorDetail, 0, len(e.Fields))
@@ -197,6 +203,26 @@ func blueprintOpErr(e *blueprint.OpError) error {
 		}
 	}
 	return huma.ErrorWithHeaders(se, http.Header{"X-Madoumaki-Reason": {e.Reason}})
+}
+
+// GraphInvalidError is the body of a 422 graph_invalid: the standard error
+// plus the issues of every checked blueprint, by key.
+type GraphInvalidError struct {
+	huma.ErrorModel
+
+	Issues map[string]BlueprintIssues `json:"issues" doc:"Issues of each checked blueprint, by key"`
+	// Workspace is only set by restoreBlueprintCommit.
+	Workspace *WorkspaceBody `json:"workspace,omitempty" required:"false" doc:"Only on a refused restore: the old state as a workspace on top of the head, to fix in the editor"`
+}
+
+func graphInvalid(status int, e *blueprint.OpError) huma.StatusError {
+	out := &GraphInvalidError{Issues: issues(*e.Issues), Workspace: workspaceBody(e.Workspace)}
+	if m, ok := huma.NewError(status, e.Msg).(*huma.ErrorModel); ok {
+		out.ErrorModel = *m
+	} else {
+		out.Status, out.Title, out.Detail = status, http.StatusText(status), e.Msg
+	}
+	return out
 }
 
 type problemValue struct {

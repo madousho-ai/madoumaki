@@ -36,10 +36,6 @@ func (s *Service) SetServiceBotDelegation(ctx context.Context, groupID int64, en
 	return s.setSwitch(ctx, groupID, "service_bot_delegation", enabled)
 }
 
-func (s *Service) SetSendNodesDelegation(ctx context.Context, groupID int64, enabled bool) error {
-	return s.setSwitch(ctx, groupID, "send_nodes_delegation", enabled)
-}
-
 func (s *Service) setSwitch(ctx context.Context, groupID int64, column string, enabled bool) error {
 	res := s.o.DB.WithContext(ctx).Model(&store.Group{}).Where("id = ?", groupID).UpdateColumn(column, enabled)
 	if res.Error != nil {

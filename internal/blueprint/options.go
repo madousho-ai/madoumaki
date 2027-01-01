@@ -18,8 +18,11 @@ type PortOption struct {
 
 type NodeKindOption struct {
 	Kind      string
+	Placement string
+	Macro     bool
 	RefPrefix string
 	Ports     []PortOption
+	Prefill   map[string]map[string]string
 }
 
 type VarOption struct {
@@ -34,6 +37,22 @@ type EventOption struct {
 	DefaultBlocks []string
 	ConfigFields  []string
 	Vars          []VarOption
+	QuickItems    []QuickItemOption
+}
+
+type QuickItemOption struct {
+	Key     string
+	Expr    string
+	Default bool
+}
+
+func quickItems(event string) []QuickItemOption {
+	def := nodes.DefaultQuickConfig(event).Items
+	out := []QuickItemOption{}
+	for _, it := range nodes.QuickItems(event) {
+		out = append(out, QuickItemOption{Key: it.Key, Expr: it.Expr, Default: def[it.Key]})
+	}
+	return out
 }
 
 type PresetOption struct {
@@ -71,9 +90,17 @@ type Limits struct {
 	NodeDescription int
 	KVMaxWaitMin    int
 	KVMaxWaitMax    int
+	PlainInputs     int
+	PlainInputName  int
+	PlainInputHelp  int
+	TextConst       int
+	SwitchBranches  int
+	FolderName      int
 }
 
 type EditorOptions struct {
+	TypeShapes        []RefType
+	SchemaVersion     int
 	NodeKinds         []NodeKindOption
 	Events            []EventOption
 	PlatformUpstreams []LLMUpstreamOption
@@ -81,7 +108,8 @@ type EditorOptions struct {
 	TypeGroups        map[string][]string
 	Limits            Limits
 	ServiceKinds      []string
-	SendKinds         []string
+	ReservedRoots     []string
+	PlainTypes        []string
 	Grants            grants.Set
 }
 
@@ -119,6 +147,11 @@ func limits() Limits {
 		Template:    condexpr.MaxTemplateLen, DeleteAfter: nodes.MaxDeleteAfter, Mentions: nodes.MaxMentions,
 		DMRecipients: nodes.MaxDMRecipients, NodeDescription: nodes.MaxNodeDescription,
 		KVMaxWaitMin: nodes.KVMaxWaitMin, KVMaxWaitMax: nodes.KVMaxWaitMax,
+		// The start node checks a plain input's name with IdentProblem (MaxName) and its help with
+		// ValidNodeDescription (MaxNodeDescription).
+		PlainInputs: nodes.MaxPlainInputs, PlainInputName: nodes.MaxName, PlainInputHelp: nodes.MaxNodeDescription,
+		TextConst: nodes.MaxTextConst, SwitchBranches: nodes.MaxSwitchBranches,
+		FolderName: MaxFolderName,
 	}
 }
 
@@ -126,28 +159,35 @@ func eventOptions() []EventOption {
 	out := []EventOption{}
 	for _, ev := range nodes.EventOrder {
 		info := nodes.Events[ev]
-		out = append(out, EventOption{Event: ev, Blocks: info.Blocks, DefaultBlocks: info.DefaultBlocks, ConfigFields: append([]string(nil), info.ConfigFields...), Vars: eventVars(ev)})
+		out = append(out, EventOption{Event: ev, Blocks: info.Blocks, DefaultBlocks: info.DefaultBlocks, ConfigFields: append([]string(nil), info.Enrich...), Vars: eventVars(ev), QuickItems: quickItems(ev)})
 	}
 	return out
 }
 
 func nodeKindOptions() []NodeKindOption {
 	out := []NodeKindOption{}
-	for _, k := range nodes.All() {
-		out = append(out, NodeKindOption{Kind: k.Name(), RefPrefix: k.RefPrefix(), Ports: portOptions(k.Ports(nil))})
+	for _, info := range nodes.Kinds() {
+		o := NodeKindOption{Kind: info.Name, Placement: info.Placement, Macro: info.Macro, Prefill: info.Prefill, Ports: []PortOption{}}
+		if k, ok := nodes.Get(info.Name); ok {
+			o.RefPrefix, o.Ports = k.RefPrefix(), portOptions(k.Ports(nil))
+		}
+		out = append(out, o)
 	}
 	return out
 }
 
 func StaticOptions() *EditorOptions {
 	return &EditorOptions{
+		SchemaVersion:     GraphSchemaVersion,
+		TypeShapes:        refTypes(),
 		NodeKinds:         nodeKindOptions(),
 		PlatformUpstreams: []LLMUpstreamOption{},
 		GroupUpstreams:    []LLMUpstreamOption{},
 		Events:            eventOptions(),
 		TypeGroups:        typeGroups(),
 		ServiceKinds:      append([]string(nil), groups.ServiceKinds...),
-		SendKinds:         SendKinds(),
+		ReservedRoots:     reservedRoots(),
+		PlainTypes:        append([]string(nil), nodes.PlainTypes...),
 		Limits:            limits(),
 	}
 }
@@ -177,4 +217,8 @@ func (s *Service) Options(ctx context.Context, groupID int64) (*EditorOptions, e
 		out.GroupUpstreams = append(out.GroupUpstreams, LLMUpstreamOption{ID: g.ID, Name: g.Name, Protocol: g.Protocol, AllowImages: g.AllowImages, Usable: g.Usable, Reason: g.UnusableReason})
 	}
 	return out, nil
+}
+
+func reservedRoots() []string {
+	return []string{nodes.RootEvt, nodes.RootInput, nodes.RootRun}
 }

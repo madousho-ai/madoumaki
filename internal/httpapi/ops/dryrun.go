@@ -8,8 +8,8 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/madousho-ai/madoumaki/internal/authz"
-	"github.com/madousho-ai/madoumaki/internal/blueprint"
 	"github.com/madousho-ai/madoumaki/internal/dryrun"
+	"github.com/madousho-ai/madoumaki/internal/nodes"
 	"github.com/madousho-ai/madoumaki/internal/records"
 )
 
@@ -69,13 +69,15 @@ type DryRunSample struct {
 }
 
 type DryRunInput struct {
-	GroupID     int64 `path:"group_id"`
-	BlueprintID int64 `path:"blueprint_id"`
-	Body        struct {
-		Graph  blueprint.Graph `json:"graph"`
-		Sample DryRunSample    `json:"sample" minProperties:"1" maxProperties:"1" doc:"Exactly one of record_id, trace_id, form"`
-		Images [][]byte        `json:"images,omitempty" maxItems:"4" doc:"Base64 images, each at most 4 MiB decoded; only with a hand-filled message"`
-		RunAt  *int64          `json:"run_at,omitempty" minimum:"1" doc:"Unix seconds for run.at; defaults to the sample's original start time, or now for a hand-filled sample"`
+	GroupID int64 `path:"group_id"`
+	Body    struct {
+		WorkspaceBody
+
+		Target string                 `json:"target" doc:"Key of the blueprint to run: main walks the whole path, a sub blueprint runs alone from its start node"`
+		Inputs map[string]nodes.Input `json:"inputs,omitempty" doc:"Only with a sub blueprint target: its plain inputs by ID, as on a call node; a message or participant is {ref} to an evt property, text, number and bool are {const}"`
+		Sample DryRunSample           `json:"sample" minProperties:"1" maxProperties:"1" doc:"Exactly one of record_id, trace_id, form"`
+		Images [][]byte               `json:"images,omitempty" maxItems:"4" doc:"Base64 images, each at most 4 MiB decoded; only with a hand-filled message"`
+		RunAt  *int64                 `json:"run_at,omitempty" minimum:"1" doc:"Unix seconds for run.at; defaults to the sample's original start time, or now for a hand-filled sample"`
 	}
 }
 
@@ -86,11 +88,12 @@ type DryRunOutput struct {
 }
 
 func RegisterDryRun(api huma.API, svc *dryrun.Service) {
+	const path = "/api/groups/{group_id}/blueprint-dry-run"
 	huma.Register(api, Action(huma.Operation{
-		OperationID: "runBlueprintDryRun", Method: http.MethodPost, Path: "/api/groups/{group_id}/blueprints/{blueprint_id}/dry-run",
-		Summary: "Dry-run an unsaved blueprint graph against a sample",
+		OperationID: "runBlueprintDryRun", Method: http.MethodPost, Path: path,
+		Summary: "Dry-run a workspace against a sample",
 		Tags:    []string{"blueprints"},
-		Errors: []int{http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusRequestEntityTooLarge,
+		Errors: []int{http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusGone, http.StatusRequestEntityTooLarge,
 			http.StatusUnprocessableEntity, http.StatusTooManyRequests, http.StatusServiceUnavailable},
 		MaxBodyBytes:    dryRunMaxBody,
 		BodyReadTimeout: dryRunReadTimeout,
@@ -98,7 +101,9 @@ func RegisterDryRun(api huma.API, svc *dryrun.Service) {
 		func(ctx context.Context, in *DryRunInput) (*DryRunOutput, error) {
 			ctx, cancel := context.WithTimeout(ctx, dryRunTimeout)
 			defer cancel()
-			tr, err := svc.Run(ctx, grantedGroupID(ctx, in.GroupID), in.BlueprintID, saverInfo(ctx), in.Body.Graph, dryRunSample(in.Body.Sample, in.Body.RunAt), in.Body.Images)
+			tr, err := svc.Run(ctx, grantedGroupID(ctx, in.GroupID), dryrun.Request{
+				Workspace: in.Body.toBlueprint(), Target: in.Body.Target, Inputs: in.Body.Inputs, Sample: dryRunSample(in.Body.Sample, in.Body.RunAt),
+			}, in.Body.Images)
 			if err != nil {
 				return nil, mapErr(err)
 			}
@@ -106,6 +111,7 @@ func RegisterDryRun(api huma.API, svc *dryrun.Service) {
 			out.Body.Trace = tr
 			return out, nil
 		})
+	documentGraphInvalid(api, api.OpenAPI().Paths[path].Post)
 }
 
 func dryRunSample(s DryRunSample, runAt *int64) dryrun.Sample {

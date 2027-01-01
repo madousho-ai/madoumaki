@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { BlueprintLimits, GroupAdminItem } from '../../api/gen/types.gen'
+import type { BlueprintLimits, BlueprintOptions, GroupAdminItem } from '../../api/gen/types.gen'
 import AppIcon from '../../components/AppIcon.vue'
 import { duration, MUTE_PRESETS, type DmAdminsConfig, type Mention, type MuteConfig, type SendMessageConfig } from '../config'
 import ExprInput from '../ExprInput.vue'
-import type { Scope } from '../expr/complete'
+import { exprScope, type Scope } from '../expr/complete'
 import type { NodeKind } from '../flow'
 import { fieldIssues, issuesUnder, type Issue } from '../issues'
 import { useIssueText } from '../text'
 import FieldIssues from './FieldIssues.vue'
+import NodeInputs, { type NodeInputValues } from './NodeInputs.vue'
 import LabelsInput from '../../components/LabelsInput.vue'
 import SegControl from '../../components/SegControl.vue'
 import { usePendingInput } from '../context'
@@ -24,8 +25,12 @@ const props = defineProps<{
   maxSeconds?: number
   limits?: Partial<BlueprintLimits>
   admins?: GroupAdminItem[]
+  options?: BlueprintOptions | null
+  inputs?: NodeInputValues
+  event?: string
 }>()
-const emit = defineEmits<{ update: [config: Record<string, unknown>] }>()
+const emit = defineEmits<{ update: [config: Record<string, unknown>]; 'update-inputs': [inputs: NodeInputValues] }>()
+const fullScope = computed(() => exprScope(props.scope, props.options, props.event))
 const { t } = useI18n()
 const issueText = useIssueText()
 const id = useId()
@@ -135,6 +140,17 @@ const notes = computed(() =>
 
 <template>
   <div class="bp-fields">
+    <NodeInputs
+      :kind="kind"
+      :options="options"
+      :inputs="inputs"
+      :event="event"
+      :scope="scope"
+      :issues="issues"
+      :warnings="warnings"
+      :readonly="readonly"
+      @update-inputs="(v) => emit('update-inputs', v)"
+    />
     <template v-if="kind === 'mute'">
       <fieldset class="rg-field bp-mute">
         <legend class="label">
@@ -266,7 +282,7 @@ const notes = computed(() =>
         <ExprInput
           :model-value="text"
           template
-          :scope="scope"
+          :scope="fullScope"
           :errors="textIssues"
           :warnings="textWarnings"
           :readonly="readonly"

@@ -8,48 +8,39 @@ import { VueFlow } from '@xyflow/vue'
 import BlueprintCanvas from './BlueprintCanvas.vue'
 import ConnectionWatch from './ConnectionWatch.vue'
 import { flowToGraph, graphToFlow, type CanvasEdge, type CanvasNode } from './flow'
-import { portLookup, portTable, type ConditionInputs } from './ports'
+import { portLookup, portTable } from './ports'
 import { OPTIONS } from '../testing/ports.fixture'
+import { STATIC } from '../mock/static'
+
+const SCHEMA = STATIC.blueprint_options.schema_version
 
 const GRAPH: Graph = {
-  schema: 3,
+  schema: 4,
   nodes: [
-    { id: 'src', kind: 'event_source', name: '消息源', ref: 'src', position: { x: 0, y: 0 }, config: { event: 'member_join' } },
-    { id: 'k1', kind: 'decision', name: '金钱', ref: 'd1', position: { x: 240, y: 0 }, config: {} },
-    { id: 'k2', kind: 'decision', name: '广告', ref: 'd2', position: { x: 480, y: 0 }, config: {} },
+    { id: 'message', kind: 'event_source', name: '', ref: '', pos: [0, 0], config: { enrich: {} } },
+    { id: 'k1', kind: 'decision', name: '金钱', ref: 'd1', pos: [240, 0], config: {}, inputs: { material: { ref: 'evt.message' } } },
+    { id: 'k2', kind: 'decision', name: '广告', ref: 'd2', pos: [480, 0], config: {} },
   ],
   edges: [
-    { id: 'e1', from: { node: 'src', port: 'out' }, to: { node: 'k1', port: 'in' } },
-    { id: 'e2', from: { node: 'src', port: 'message' }, to: { node: 'k1', port: 'event' } },
-    { id: 'e3', from: { node: 'k1', port: 'result' }, to: { node: 'k2', port: 'event' } },
-    { id: 'e4', from: { node: 'k1', port: 'out' }, to: { node: 'k2', port: 'ghost' } },
+    { from: 'message', port: 'out', to: 'k1' },
+    { from: 'k1', port: 'ghost', to: 'k2' },
   ],
 }
 
 const CONDITION: Graph = {
-  schema: 3,
+  schema: 4,
   nodes: [
-    { id: 'src', kind: 'event_source', name: '消息源', ref: 'src', position: { x: 0, y: 0 }, config: { event: 'message' } },
-    { id: 'k1', kind: 'decision', name: '金钱', ref: 'd1', position: { x: 240, y: 0 }, config: {} },
-    { id: 'c1', kind: 'condition', name: '条件', ref: 'c1', position: { x: 480, y: 0 }, config: { expr: 'd1.money.prob >= 0.5 and src.reply_sender != nil' } },
-    { id: 's1', kind: 'stop', name: '终结', ref: 's1', position: { x: 720, y: 0 }, config: {} },
+    { id: 'message', kind: 'event_source', name: '', ref: '', pos: [0, 0], config: { enrich: {} } },
+    { id: 'k1', kind: 'decision', name: '金钱', ref: 'd1', pos: [240, 0], config: {} },
+    { id: 'c1', kind: 'condition', name: '条件', ref: 'c1', pos: [480, 0], config: { expr: 'd1.money.prob >= 0.5 and evt.reply_sender != nil' } },
+    { id: 's1', kind: 'add_labels', name: '打标签', ref: 'l1', pos: [720, 0], config: { labels: [] } },
   ],
   edges: [
-    { id: 'e1', from: { node: 'k1', port: 'result' }, to: { node: 'c1', port: 'd1' } },
-    { id: 'e2', from: { node: 'c1', port: 'yes' }, to: { node: 's1', port: 'in' } },
-    { id: 'e3', from: { node: 'c1', port: 'no' }, to: { node: 's1', port: 'in' } },
+    { from: 'k1', port: 'out', to: 'c1' },
+    { from: 'c1', port: 'yes', to: 's1' },
+    { from: 'c1', port: 'no', to: 's1' },
   ],
 }
-
-const INPUTS: ConditionInputs = new Map([
-  [
-    'c1',
-    [
-      { port: 'd1', node: 'k1', var: 'result', type: 'decision', from: 0, to: 2 },
-      { port: 'src.reply_sender', node: 'src', var: 'reply_sender', type: 'participant', from: 25, to: 41 },
-    ],
-  ],
-])
 
 function edgeClass(e: CanvasEdge | undefined): string {
   const c = e?.class
@@ -60,23 +51,20 @@ function edgeClass(e: CanvasEdge | undefined): string {
 function mountCanvas(
   readonly = false,
   graph = GRAPH,
-  inputs?: ConditionInputs,
   edgeWarnings?: Map<string, string>,
-  options: Parameters<typeof portTable>[0] = OPTIONS,
-  extra: { walkedNodes?: Map<string, { step: number; failed: boolean }>; walkedEdges?: Set<string> } = {},
+  extra: { walkedNodes?: Map<string, { step: number; failed: boolean }>; walkedEdges?: Set<string>; unreachable?: Set<string>; placing?: string | null } = {},
 ) {
-  const flow = graphToFlow(graph)
+  const table = portTable(OPTIONS)
+  const flow = graphToFlow(graph, table)
   const nodes = ref<CanvasNode[]>(flow.nodes)
   const edges = ref<CanvasEdge[]>(flow.edges)
-  const table = portTable(options)
   const Host = defineComponent(() => () =>
     h('div', { style: 'width: 800px; height: 400px' }, [
       h(BlueprintCanvas, {
         nodes: nodes.value,
         edges: edges.value,
         readonly,
-        ports: portLookup(nodes.value, table, inputs && { inputs, edges: edges.value }),
-        typeGroups: table.typeGroups,
+        ports: portLookup(nodes.value, table),
         edgeWarnings,
         ...extra,
         'onUpdate:nodes': (v: CanvasNode[]) => (nodes.value = v),
@@ -107,9 +95,9 @@ describe('BlueprintCanvas', () => {
   it.each([false, true])('keeps loaded edges that no longer fit their ports (readonly %s)', async (readonly) => {
     const { wrapper, nodes, edges } = mountCanvas(readonly)
     await flushPromises()
-    expect(edges.value.map((e) => e.id)).toEqual(['e1', 'e2', 'e3', 'e4'])
-    expect(flowToGraph(nodes.value, edges.value).edges).toEqual(GRAPH.edges)
-    expect(wrapper.find('[data-testid="canvas-counts"]').text()).toContain('4')
+    expect(edges.value.map((e) => e.id)).toEqual(['message/out', 'k1/ghost'])
+    expect(flowToGraph(nodes.value, edges.value, SCHEMA)).toEqual(GRAPH)
+    expect(wrapper.find('[data-testid="canvas-counts"]').text()).toContain('2')
   })
 
   it('speaks the canvas in the interface language and names the zoom group', async () => {
@@ -123,66 +111,84 @@ describe('BlueprintCanvas', () => {
     expect(wrapper.get('.bp-zoom-value').attributes('aria-live')).toBeUndefined()
   })
 
-  it('draws a placeholder port for an edge whose port is gone', async () => {
-    const { wrapper } = mountCanvas()
+  it('draws a placeholder port for an edge whose port is gone, and no data ports at all', async () => {
+    const { wrapper, edges } = mountCanvas()
     await flushPromises()
-    const src = wrapper.get('[data-testid="node-src"]')
-    expect(src.find('.bp-port.stray[data-handleid="message"]').exists()).toBe(true)
-    expect(src.find('.bp-port[data-handleid="member"]').classes()).not.toContain('stray')
-    expect(wrapper.get('[data-testid="node-k2"]').find('.bp-port.stray[data-handleid="ghost"]').exists()).toBe(true)
+    const k1 = wrapper.get('[data-testid="node-k1"]')
+    expect(k1.find('.bp-port.stray[data-handleid="ghost"]').exists()).toBe(true)
+    expect(k1.find('.bp-port[data-handleid="out"]').classes()).not.toContain('stray')
+    expect(k1.find('.bp-port[data-handleid="material"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="node-message"]').findAll('.bp-port').map((p) => p.attributes('data-handleid'))).toEqual(['out'])
+    expect(wrapper.find('.bp-port.data').exists()).toBe(false)
+    expect(edgeClass(edges.value.find((e) => e.id === 'k1/ghost'))).toContain('has-error')
+    expect(edgeClass(edges.value.find((e) => e.id === 'message/out'))).not.toContain('has-error')
   })
-  it('draws a condition node with its expression, labelled branches and typed ref inputs', async () => {
-    const { wrapper } = mountCanvas(false, CONDITION, INPUTS)
+
+  it('draws a condition node with its expression and labelled branches, without data inputs', async () => {
+    const { wrapper } = mountCanvas(false, CONDITION)
     const locale = i18n.global.locale.value
     onTestFinished(() => void (i18n.global.locale.value = locale))
     i18n.global.locale.value = 'zh-CN'
     await flushPromises()
     const node = wrapper.get('[data-testid="node-c1"]')
     const expr = node.get('[data-testid="node-expr-c1"]')
-    expect(expr.text()).toBe('d1.money.prob >= 0.5 and src.reply_sender != nil')
-    expect(expr.attributes('title')).toBe('d1.money.prob >= 0.5 and src.reply_sender != nil')
+    expect(expr.text()).toBe('d1.money.prob >= 0.5 and evt.reply_sender != nil')
+    expect(expr.attributes('title')).toBe('d1.money.prob >= 0.5 and evt.reply_sender != nil')
     expect(expr.classes()).toContain('mono')
     expect(node.classes()).toContain('cat-condition')
     const labels = node.findAll('.bp-port-label').map((l) => [l.text(), l.classes().includes('mono')])
     expect(labels).toEqual([
-      ['d1', true],
-      ['src.reply_sender', true],
       ['是', false],
       ['否', false],
     ])
-    expect(node.get('.bp-port[data-handleid="d1"]').classes()).toEqual(expect.arrayContaining(['data', 'bp-type-decision', 'linked']))
-    expect(node.get('.bp-port[data-handleid="src.reply_sender"]').classes()).toEqual(expect.arrayContaining(['data', 'bp-type-participant']))
+    expect(node.findAll('.bp-port').map((p) => p.attributes('data-handleid'))).toEqual(['in', 'yes', 'no'])
+    expect(node.get('.bp-port[data-handleid="in"]').classes()).toEqual(expect.arrayContaining(['exec', 'linked']))
     expect(node.get('.bp-port[data-handleid="yes"]').classes()).toContain('exec')
   })
 
-  it('draws optional data inputs dashed and named as optional until connected, and names fixed inputs in the interface language', async () => {
-    const options = OPTIONS
+  it('draws a send message node with its text and only its execution ports', async () => {
     const graph: Graph = {
-      schema: 3,
+      schema: 4,
       nodes: [
-        { id: 'src', kind: 'event_source', name: '消息源', ref: 'src', position: { x: 0, y: 0 }, config: { event: 'message' } },
-        { id: 'm1', kind: 'send_message', name: '提醒', ref: 'a1', position: { x: 240, y: 0 }, config: { text: '{{ d1.ad.answer }} 第一行\n第二行', mention_admins: false, mentions: [], delete_after: 60 } },
+        { id: 'message', kind: 'event_source', name: '', ref: '', pos: [0, 0], config: { enrich: {} } },
+        {
+          id: 'm1',
+          kind: 'send_message',
+          name: '提醒',
+          ref: 'a1',
+          pos: [240, 0],
+          config: { text: '{{ d1.ad.answer }} 第一行\n第二行', mention_admins: false, mentions: [], delete_after: 60 },
+          inputs: { '@mention': { ref: 'evt.sender' } },
+        },
       ],
-      edges: [{ id: 'e1', from: { node: 'src', port: 'sender' }, to: { node: 'm1', port: '@mention' } }],
+      edges: [{ from: 'message', port: 'out', to: 'm1' }],
     }
-    const inputs: ConditionInputs = new Map([['m1', [{ port: 'd1', node: 'k1', var: 'result', type: 'decision', from: 3, to: 5 }]]])
-    const { wrapper } = mountCanvas(false, graph, inputs, undefined, options)
+    const { wrapper } = mountCanvas(false, graph)
     const locale = i18n.global.locale.value
     onTestFinished(() => void (i18n.global.locale.value = locale))
     i18n.global.locale.value = 'zh-CN'
     await flushPromises()
     const node = wrapper.get('[data-testid="node-m1"]')
     expect(node.classes()).toContain('cat-action')
-    expect(node.findAll('.bp-port-cell.in .bp-port-label').map((l) => l.text())).toEqual(['@', '回复（可选）', 'd1'])
-    expect(node.get('.bp-port[data-handleid="@reply"]').classes()).toContain('optional')
-    expect(node.get('.bp-port[data-handleid="@mention"]').classes()).not.toContain('optional')
-    expect(node.get('.bp-port[data-handleid="@mention"]').classes()).toContain('linked')
-    expect(node.get('.bp-port[data-handleid="d1"]').classes()).not.toContain('optional')
-    expect(node.find('[data-testid="port-unconnected-m1-@reply"]').exists()).toBe(false)
+    expect(node.findAll('.bp-port').map((p) => p.attributes('data-handleid'))).toEqual(['in', 'out'])
+    expect(node.find('.bp-port[data-handleid="@mention"]').exists()).toBe(false)
     const text = node.get('[data-testid="node-text-m1"]')
     expect(text.text()).toBe('{{ d1.ad.answer }} 第一行')
     expect(text.attributes('title')).toBe('{{ d1.ad.answer }} 第一行\n第二行')
     expect(node.get('[data-testid="action-summary-m1"]').text()).toContain('· 60 秒后删除')
+  })
+
+  it('greys out the nodes the check says will not run, and labels them', async () => {
+    const { wrapper, nodes } = mountCanvas(false, CONDITION, undefined, { unreachable: new Set(['c1', 's1']) })
+    await flushPromises()
+    const shell = (id: string) => wrapper.get(`.vue-flow__node[data-id="${id}"]`).classes()
+    expect(shell('c1')).toContain('bp-unreachable')
+    expect(shell('s1')).toContain('bp-unreachable')
+    expect(shell('k1')).not.toContain('bp-unreachable')
+    expect(nodes.value.find((n) => n.id === 'c1')!.class).toBe('bp-unreachable')
+    expect(nodes.value.find((n) => n.id === 'k1')!.class).toBeUndefined()
+    expect(wrapper.get('.bp-canvas').attributes('style')).toContain(`--bp-unreachable-label: ${JSON.stringify(i18n.global.t('blueprintEditor.unreachable'))}`)
+    expect(flowToGraph(nodes.value, [], SCHEMA).nodes).toEqual(CONDITION.nodes)
   })
 
   describe('right-drag box selection', () => {
@@ -211,7 +217,7 @@ describe('BlueprintCanvas', () => {
     it('selects every node the box touches, and closes the single-node selection', async () => {
       const { wrapper, nodes, drawn } = await boxSelect(false, [-20, -20], [300, 40])
       expect(drawn).toBe(true)
-      expect(picked(nodes.value)).toEqual(['src', 'k1'])
+      expect(picked(nodes.value)).toEqual(['message', 'k1'])
       expect(selections(wrapper)?.at(-1)).toEqual([{ node: null, edge: null }])
       expect(wrapper.find('[data-testid="marquee"]').exists()).toBe(false)
     })
@@ -237,42 +243,72 @@ describe('BlueprintCanvas', () => {
     })
   })
 
-  it('draws the edge leaving No dashed, and Yes solid', async () => {
-    const { edges } = mountCanvas(false, CONDITION, INPUTS)
-    await flushPromises()
-    const cls = Object.fromEntries(edges.value.map((e) => [e.id, edgeClass(e)]))
-    expect(cls.e3).toContain('branch-no')
-    expect(cls.e3).toContain('exec')
-    expect(cls.e2).not.toContain('branch-no')
-    expect(cls.e1).toContain('bp-type-decision')
-    expect(cls.e1).not.toContain('has-error')
+  // 导入模式：点空白处把片段放在那里，位置换成流坐标
+  describe('placing an imported fragment', () => {
+    async function placingCanvas(placing: string | null) {
+      const m = mountCanvas(false, GRAPH, undefined, { placing })
+      await flushPromises()
+      const flow = m.wrapper.findComponent(VueFlow).vm as unknown as { setViewport: (v: { x: number; y: number; zoom: number }) => Promise<boolean> }
+      await flow.setViewport({ x: 100, y: 50, zoom: 2 })
+      return { ...m, canvas: m.wrapper.findComponent(BlueprintCanvas) }
+    }
+    const click = (target: Element, x: number, y: number) => target.dispatchEvent(new MouseEvent('click', { clientX: x, clientY: y, bubbles: true, cancelable: true }))
+
+    it('shows the hint and places where the blank canvas is clicked, in flow coordinates', async () => {
+      const { wrapper, canvas } = await placingCanvas('点画布空白处放下 6 个节点')
+      expect(wrapper.get('[data-testid="placing-bar"] span').text()).toBe('点画布空白处放下 6 个节点')
+      // 视口平移 (100, 50)、放大 2 倍：(316 − 100) / 2 = 108，(146 − 50) / 2 = 48，都在 4 的网格上
+      click(wrapper.get('.vue-flow__pane').element, 316, 146)
+      await flushPromises()
+      expect(canvas.emitted('place')).toEqual([[{ x: 108, y: 48 }]])
+    })
+
+    it('gives up placing from the hint', async () => {
+      const { wrapper, canvas } = await placingCanvas('放下')
+      await wrapper.get('[data-testid="placing-cancel"]').trigger('click')
+      expect([canvas.emitted('cancelPlace'), canvas.emitted('place')]).toEqual([[[]], undefined])
+    })
+
+    it('places nothing and shows no hint when not placing', async () => {
+      const { wrapper, canvas } = await placingCanvas(null)
+      expect(wrapper.find('[data-testid="placing-bar"]').exists()).toBe(false)
+      click(wrapper.get('.vue-flow__pane').element, 300, 140)
+      await flushPromises()
+      expect(canvas.emitted('place')).toBeUndefined()
+    })
   })
 
-  it('marks an edge on a data input the expression no longer uses as an error', async () => {
-    const { wrapper, edges } = mountCanvas(false, CONDITION, new Map([['c1', []]]))
+  it('draws the edge leaving No dashed, and Yes solid', async () => {
+    const { edges } = mountCanvas(false, CONDITION)
     await flushPromises()
-    expect(wrapper.get('[data-testid="node-c1"]').find('.bp-port.stray[data-handleid="d1"]').exists()).toBe(true)
-    expect(edgeClass(edges.value.find((e) => e.id === 'e1'))).toContain('has-error')
+    const cls = Object.fromEntries(edges.value.map((e) => [e.id, edgeClass(e)]))
+    expect(cls['c1/no']).toContain('branch-no')
+    expect(cls['c1/no']).toContain('exec')
+    expect(cls['c1/yes']).not.toContain('branch-no')
+    expect(cls['k1/out']).toContain('exec')
+    expect(Object.values(cls).some((c) => c.includes('bp-type-') || c.includes('data'))).toBe(false)
+    expect(cls['k1/out']).not.toContain('has-error')
   })
-  it('draws a warned data edge in the warning style and names the warning on hover', async () => {
-    const { wrapper, edges } = mountCanvas(false, CONDITION, INPUTS, new Map([['e1', 'may read nil']]))
+
+  it('draws a warned edge in the warning style and names the warning on hover', async () => {
+    const { wrapper, edges } = mountCanvas(false, CONDITION, new Map([['c1/yes', 'may read nil']]))
     await flushPromises()
-    expect(edgeClass(edges.value.find((e) => e.id === 'e1'))).toContain('has-warning')
-    expect(edgeClass(edges.value.find((e) => e.id === 'e2'))).not.toContain('has-warning')
+    expect(edgeClass(edges.value.find((e) => e.id === 'c1/yes'))).toContain('has-warning')
+    expect(edgeClass(edges.value.find((e) => e.id === 'c1/no'))).not.toContain('has-warning')
     const flow = wrapper.findComponent(VueFlow)
-    flow.vm.$emit('edgeMouseEnter', { event: new MouseEvent('mouseenter', { clientX: 40, clientY: 30 }), edge: { id: 'e1' } })
+    flow.vm.$emit('edgeMouseEnter', { event: new MouseEvent('mouseenter', { clientX: 40, clientY: 30 }), edge: { id: 'c1/yes' } })
     await flushPromises()
     expect(wrapper.get('[data-testid="edge-hint"]').text()).toBe('may read nil')
-    flow.vm.$emit('edgeMouseLeave', { event: new MouseEvent('mouseleave'), edge: { id: 'e1' } })
+    flow.vm.$emit('edgeMouseLeave', { event: new MouseEvent('mouseleave'), edge: { id: 'c1/yes' } })
     await flushPromises()
     expect(wrapper.find('[data-testid="edge-hint"]').exists()).toBe(false)
-    flow.vm.$emit('edgeMouseEnter', { event: new MouseEvent('mouseenter'), edge: { id: 'e2' } })
+    flow.vm.$emit('edgeMouseEnter', { event: new MouseEvent('mouseenter'), edge: { id: 'c1/no' } })
     await flushPromises()
     expect(wrapper.find('[data-testid="edge-hint"]').exists()).toBe(false)
   })
 
   it('leaves every exec edge undimmed when no walked edges are given', async () => {
-    const { edges } = mountCanvas(true, CONDITION, INPUTS)
+    const { edges } = mountCanvas(true, CONDITION)
     await flushPromises()
     for (const e of edges.value) {
       expect(edgeClass(e)).not.toContain('dim')
@@ -285,7 +321,7 @@ describe('BlueprintCanvas', () => {
       ['k1', { step: 1, failed: false }],
       ['c1', { step: 2, failed: true }],
     ])
-    const { wrapper, nodes } = mountCanvas(false, CONDITION, INPUTS, undefined, OPTIONS, { walkedNodes, walkedEdges: new Set(['e1']) })
+    const { wrapper, nodes } = mountCanvas(false, CONDITION, undefined, { walkedNodes, walkedEdges: new Set(['k1/out']) })
     await flushPromises()
     const k1 = wrapper.get('[data-testid="node-k1"]')
     expect(k1.attributes('data-step')).toBe('1')
@@ -308,7 +344,7 @@ describe('BlueprintCanvas', () => {
       w.get(`[data-testid="node-${node}"]`).get(`.bp-port[data-handleid="${port}"]`).element.closest('.bp-port-cell')!.classList
 
     async function start(node: string, handleId: string, handleType: 'source' | 'target' = 'source') {
-      const m = mountCanvas(false, CONDITION, INPUTS)
+      const m = mountCanvas(false, CONDITION)
       await flushPromises()
       m.wrapper.findComponent(VueFlow).vm.$emit('connectStart', { nodeId: node, handleId, handleType })
       await nextTick()
@@ -326,54 +362,62 @@ describe('BlueprintCanvas', () => {
     }
 
     it('highlights the ports it can connect to and dims the rest', async () => {
-      const { wrapper } = await start('src', 'reply_sender')
-      expect(cell(wrapper, 'src', 'reply_sender')).toContain('drag-from')
-      expect(cell(wrapper, 'c1', 'src.reply_sender')).toContain('drag-ok')
-      expect(cell(wrapper, 'c1', 'd1')).toContain('drag-blocked')
-      expect(cell(wrapper, 'c1', 'in')).toContain('drag-blocked')
-      expect(cell(wrapper, 'k1', 'event')).toContain('drag-blocked')
-      expect(cell(wrapper, 'src', 'sender')).toContain('drag-blocked')
+      const { wrapper } = await start('message', 'out')
+      expect(cell(wrapper, 'message', 'out')).toContain('drag-from')
+      expect(cell(wrapper, 'k1', 'in')).toContain('drag-ok')
+      expect(cell(wrapper, 'c1', 'in')).toContain('drag-ok')
+      expect(cell(wrapper, 's1', 'in')).toContain('drag-ok')
+      expect(cell(wrapper, 'c1', 'yes')).toContain('drag-blocked')
+      expect(cell(wrapper, 'k1', 'out')).toContain('drag-blocked')
       wrapper.findComponent(VueFlow).vm.$emit('connectEnd', { event: new MouseEvent('mouseup'), connectionState: { toHandle: null, isValid: null } })
       await nextTick()
-      expect(cell(wrapper, 'c1', 'src.reply_sender')).not.toContain('drag-ok')
-      expect(cell(wrapper, 'c1', 'd1')).not.toContain('drag-blocked')
+      expect(cell(wrapper, 'k1', 'in')).not.toContain('drag-ok')
+      expect(cell(wrapper, 'c1', 'yes')).not.toContain('drag-blocked')
     })
 
-    it('works from an input too', async () => {
+    it('works from an input too, and lets a taken output be replaced but not close a cycle', async () => {
       const { wrapper } = await start('s1', 'in', 'target')
       expect(cell(wrapper, 's1', 'in')).toContain('drag-from')
+      expect(cell(wrapper, 'message', 'out')).toContain('drag-ok')
       expect(cell(wrapper, 'k1', 'out')).toContain('drag-ok')
       expect(cell(wrapper, 'c1', 'yes')).toContain('drag-ok')
-      expect(cell(wrapper, 'k1', 'result')).toContain('drag-blocked')
+      expect(cell(wrapper, 's1', 'out')).toContain('drag-blocked')
+      expect(cell(wrapper, 'c1', 'in')).toContain('drag-blocked')
+    })
+
+    it('blocks the outputs downstream of the input it starts from', async () => {
+      const { wrapper } = await start('k1', 'in', 'target')
+      expect(cell(wrapper, 'message', 'out')).toContain('drag-ok')
+      expect(cell(wrapper, 's1', 'out')).toContain('drag-blocked')
+      expect(cell(wrapper, 'c1', 'yes')).toContain('drag-blocked')
+      expect(cell(wrapper, 'k1', 'out')).toContain('drag-blocked')
     })
 
     it('names the reason beside the pointer over a port it cannot connect to', async () => {
-      const { wrapper } = await start('src', 'sender')
-      await over(wrapper, 'c1', 'src.reply_sender')
+      const { wrapper } = await start('s1', 'out')
+      await over(wrapper, 'k1', 'in')
       const tip = wrapper.get('[data-testid="connect-hint"]')
-      expect(tip.text()).toBe('This input needs src.reply_sender')
+      expect(tip.text()).toBe('This would make a cycle')
       expect(tip.attributes('style')).toContain('left: 134px')
-      await over(wrapper, 'k1', 'event')
-      expect(wrapper.get('[data-testid="connect-hint"]').text()).toBe('Needs Event (Message, Join event, Join request), this is Participant')
-      await over(wrapper, 'k1', 'out', 'source')
+      await over(wrapper, 'message', 'out', 'source')
       expect(wrapper.get('[data-testid="connect-hint"]').text()).toBe('Cannot connect here')
     })
 
     it('says nothing over a port it can connect to', async () => {
-      const { wrapper } = await start('src', 'reply_sender')
-      await over(wrapper, 'c1', 'src.reply_sender')
+      const { wrapper } = await start('message', 'out')
+      await over(wrapper, 'k1', 'in')
       expect(wrapper.find('[data-testid="connect-hint"]').exists()).toBe(false)
     })
 
     it('keeps the reason for a moment after dropping on a port it cannot connect to', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
       onTestFinished(() => void vi.useRealTimers())
-      const { wrapper } = await start('k1', 'result')
-      await over(wrapper, 'k1', 'event')
+      const { wrapper } = await start('k1', 'out')
+      await over(wrapper, 'k1', 'in')
       wrapper.findComponent(ConnectionWatch).vm.$emit('change', { inProgress: false, toHandle: null })
       wrapper.findComponent(VueFlow).vm.$emit('connectEnd', {
         event: new MouseEvent('mouseup', { clientX: 40, clientY: 30 }),
-        connectionState: { toHandle: { nodeId: 'k1', id: 'event', type: 'target' }, isValid: false },
+        connectionState: { toHandle: { nodeId: 'k1', id: 'in', type: 'target' }, isValid: false },
       })
       await nextTick()
       const tip = wrapper.get('[data-testid="connect-hint"]')
@@ -383,5 +427,122 @@ describe('BlueprintCanvas', () => {
       await nextTick()
       expect(wrapper.find('[data-testid="connect-hint"]').exists()).toBe(false)
     })
+  })
+})
+
+describe('BlueprintCanvas execution lines by event', () => {
+  // 三个消息源各接一个节点；n1 没接上任何消息源，它引出的那条线没有事件种类
+  const THREE: Graph = {
+    schema: 4,
+    nodes: [
+      { id: 'message', kind: 'event_source', name: '', ref: '', pos: [0, 0], config: { enrich: {} } },
+      { id: 'member_join', kind: 'event_source', name: '', ref: '', pos: [0, 160], config: { enrich: {} } },
+      { id: 'join_request', kind: 'event_source', name: '', ref: '', pos: [0, 320], config: { enrich: {} } },
+      { id: 'a', kind: 'add_labels', name: 'a', ref: 'l1', pos: [240, 0], config: { labels: [] } },
+      { id: 'b', kind: 'add_labels', name: 'b', ref: 'l2', pos: [240, 160], config: { labels: [] } },
+      { id: 'c', kind: 'add_labels', name: 'c', ref: 'l3', pos: [240, 320], config: { labels: [] } },
+      { id: 'a2', kind: 'add_labels', name: 'a2', ref: 'l4', pos: [480, 0], config: { labels: [] } },
+      { id: 'n1', kind: 'add_labels', name: 'n1', ref: 'l5', pos: [240, 480], config: { labels: [] } },
+      { id: 'n2', kind: 'add_labels', name: 'n2', ref: 'l6', pos: [480, 480], config: { labels: [] } },
+    ],
+    edges: [
+      { from: 'message', port: 'out', to: 'a' },
+      { from: 'member_join', port: 'out', to: 'b' },
+      { from: 'join_request', port: 'out', to: 'c' },
+      { from: 'a', port: 'out', to: 'a2' },
+      { from: 'n1', port: 'out', to: 'n2' },
+    ],
+  }
+  const CHECKED = { a: 'message', a2: 'message', b: 'member_join', c: 'join_request' }
+
+  function mountEvents(nodeEvents: Record<string, string> | undefined) {
+    const table = portTable(OPTIONS)
+    const flow = graphToFlow(THREE, table)
+    const nodes = ref<CanvasNode[]>(flow.nodes)
+    const edges = ref<CanvasEdge[]>(flow.edges)
+    const Host = defineComponent(() => () =>
+      h('div', { style: 'width: 800px; height: 600px' }, [
+        h(BlueprintCanvas, {
+          nodes: nodes.value,
+          edges: edges.value,
+          readonly: false,
+          ports: portLookup(nodes.value, table),
+          nodeEvents,
+          'onUpdate:nodes': (v: CanvasNode[]) => (nodes.value = v),
+          'onUpdate:edges': (v: CanvasEdge[]) => (edges.value = v),
+        }),
+      ]),
+    )
+    const wrapper = mount(Host, { global: { plugins: [i18n] }, attachTo: document.body })
+    return { wrapper, edges }
+  }
+
+  const events = (edges: CanvasEdge[]) =>
+    Object.fromEntries(edges.map((e) => [e.id, edgeClass(e).split(' ').filter((c) => c.startsWith('event-'))]))
+
+  const cell = (w: ReturnType<typeof mountEvents>['wrapper'], node: string, port: string) =>
+    w.get(`[data-testid="node-${node}"]`).get(`.bp-port[data-handleid="${port}"]`).element.closest('.bp-port-cell')!.classList
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    )
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('marks each line with the event of the node it leaves, and leaves a line without one unmarked', async () => {
+    const { edges } = mountEvents(CHECKED)
+    await flushPromises()
+    expect(events(edges.value)).toEqual({
+      'message/out': ['event-message'],
+      'member_join/out': ['event-member_join'],
+      'join_request/out': ['event-join_request'],
+      'a/out': ['event-message'],
+      'n1/out': [],
+    })
+  })
+
+  it('knows the lines leaving the event sources before any check has come back', async () => {
+    const { edges } = mountEvents(undefined)
+    await flushPromises()
+    expect(events(edges.value)).toEqual({
+      'message/out': ['event-message'],
+      'member_join/out': ['event-member_join'],
+      'join_request/out': ['event-join_request'],
+      'a/out': [],
+      'n1/out': [],
+    })
+  })
+
+  it('blocks dragging the join request line onto a node already on the message line, and says why', async () => {
+    const { wrapper } = mountEvents(CHECKED)
+    await flushPromises()
+    wrapper.findComponent(VueFlow).vm.$emit('connectStart', { nodeId: 'join_request', handleId: 'out', handleType: 'source' })
+    await nextTick()
+    expect(cell(wrapper, 'a', 'in')).toContain('drag-blocked')
+    expect(cell(wrapper, 'a2', 'in')).toContain('drag-blocked')
+    expect(cell(wrapper, 'b', 'in')).toContain('drag-blocked')
+    expect(cell(wrapper, 'c', 'in')).toContain('drag-ok')
+    expect(cell(wrapper, 'n2', 'in')).toContain('drag-ok')
+
+    wrapper.findComponent(ConnectionWatch).vm.$emit('change', { inProgress: true, isValid: false, toHandle: { nodeId: 'a', id: 'in', type: 'target' }, pointer: { x: 120, y: 60 } })
+    await nextTick()
+    expect(wrapper.get('[data-testid="connect-hint"]').text()).toBe(i18n.global.t('blueprintEditor.connect.event_mixed'))
+  })
+
+  it('lets a line of the same event join a node already on it', async () => {
+    const { wrapper } = mountEvents(CHECKED)
+    await flushPromises()
+    wrapper.findComponent(VueFlow).vm.$emit('connectStart', { nodeId: 'a2', handleId: 'in', handleType: 'target' })
+    await nextTick()
+    expect(cell(wrapper, 'message', 'out')).toContain('drag-ok')
+    expect(cell(wrapper, 'member_join', 'out')).toContain('drag-blocked')
+    expect(cell(wrapper, 'n1', 'out')).toContain('drag-ok')
   })
 })

@@ -20,12 +20,12 @@ func TestKV1_WarnCounterBansOnThird(t *testing.T) {
 	owner := env.Login(t, a.Owner)
 	graph := bp.Chain(bp.Message,
 		bp.Record(),
-		bp.KVWrite("incr", "warn:{{ src.sender.id }}"),
+		bp.KVWrite("incr", "warn:{{ evt.sender.id }}"),
 		bp.Condition("kvdb1.value >= 3"),
 		bp.Ban(),
 	)
-	env.EnableBlueprint(t, owner, a.ID, "warn", graph)
-	env.EnableBlueprint(t, owner, b.ID, "warn", graph)
+	bp.CommitMain(t, env, a.ID, owner.TelegramID, graph)
+	bp.CommitMain(t, env, b.ID, owner.TelegramID, graph)
 
 	for i, want := range []string{`{"value":1,"full":false}`, `{"value":2,"full":false}`} {
 		tr := pushAndRecord(t, env, owner, a, text(42, "spam"), i+1)

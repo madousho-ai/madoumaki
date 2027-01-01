@@ -102,7 +102,7 @@ describe('AddLabelsInspector', () => {
   })
 
   it('says the labels will not be kept when there is no record node', () => {
-    const w = mountInspector(['a'], { warnings: [{ code: 'labels_not_kept', path: '' }] })
+    const w = mountInspector(['a'], { warnings: [{ code: 'labels_unrecorded', path: '' }] })
     expect(w.get('[data-testid="labels-not-kept"]').text()).toBe('There is no record node in this graph, so the labels will not be kept')
     expect(mountInspector(['a']).find('[data-testid="labels-not-kept"]').exists()).toBe(false)
   })

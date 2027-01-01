@@ -6,23 +6,29 @@ import type { Graph, Trace } from '../api/gen/types.gen'
 import AppIcon from '../components/AppIcon.vue'
 import TraceHeader from './TraceHeader.vue'
 import TraceSteps from './TraceSteps.vue'
+import { MAIN_FRAME } from './trace'
 
-defineProps<{ trace: Trace; graph: Graph; stale?: boolean }>()
+// graphs：试跑时工作区里每张蓝图的图，展开调用时用来找节点名和普通输入名
+defineProps<{ trace: Trace; graph: Graph; graphs?: Record<string, Graph>; stale?: boolean }>()
 const emit = defineEmits<{ locate: [nodeId: string]; clear: [] }>()
 const show = defineModel<boolean>('show', { required: true })
 const { t } = useI18n()
 const focused = ref<string | null>(null)
+const focusedFrame = ref(MAIN_FRAME)
 const steps = ref<InstanceType<typeof TraceSteps> | null>(null)
 
-function onSelect(id: string, reveal: boolean) {
+// 画布上是试跑的那张图；子蓝图里的步骤只在列表里看，不去画布上定位
+function onSelect(id: string, reveal: boolean, frame: string = MAIN_FRAME) {
   focused.value = id
-  if (reveal) emit('locate', id)
+  focusedFrame.value = frame
+  if (reveal && frame === MAIN_FRAME) emit('locate', id)
 }
 
-function onShowFailed(id: string) {
+function onShowFailed(id: string, frame: string = MAIN_FRAME) {
   focused.value = id
-  steps.value?.show(id)
-  emit('locate', id)
+  focusedFrame.value = frame
+  steps.value?.show(id, frame)
+  if (frame === MAIN_FRAME) emit('locate', id)
 }
 </script>
 
@@ -47,7 +53,7 @@ function onShowFailed(id: string) {
             name="bolt"
             :size="14"
           />{{ t('blueprintEditor.dryRun.resultTitle') }}
-          <span class="badge compact mono">{{ trace.task_id }}</span>
+          <span class="badge compact mono">{{ trace.task }}</span>
           <span
             v-if="stale"
             class="badge compact tone-warning"
@@ -77,6 +83,7 @@ function onShowFailed(id: string) {
         <TraceHeader
           :trace="trace"
           :graph="graph"
+          :graphs="graphs"
           profiles
           jump-failed
           @show-failed="onShowFailed"
@@ -101,7 +108,9 @@ function onShowFailed(id: string) {
           ref="steps"
           :trace="trace"
           :graph="graph"
+          :graphs="graphs"
           :selected="focused"
+          :selected-frame="focusedFrame"
           @select="onSelect"
         />
       </div>

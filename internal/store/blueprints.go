@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -30,61 +31,24 @@ func SetBlueprintGroupLimit(ctx context.Context, tx *gorm.DB, n int, by int64, a
 	return translate(PutSetting(ctx, tx, SettingBlueprintGroupLimit, strconv.Itoa(n), by, at))
 }
 
-const DefaultFolderName = "默认"
-
-func EnsureDefaultFolder(ctx context.Context, tx *gorm.DB, groupID, by int64) (*BlueprintFolder, error) {
-	f, err := takeOne[BlueprintFolder](ctx, tx, false, "group_id = ? AND is_default = ?", groupID, true)
-	if !errors.Is(err, ErrNotFound) {
-		return f, err
-	}
-	if err := tx.WithContext(ctx).Model(&BlueprintFolder{}).Where("group_id = ?", groupID).
-		UpdateColumn("position", gorm.Expr("position + 1")).Error; err != nil {
-		return nil, translate(err)
-	}
-	yes := true
-	f = &BlueprintFolder{GroupID: groupID, Name: DefaultFolderName, Position: 0, Enabled: true, IsDefault: &yes, CreatedBy: by}
-	if err := InsertFolder(ctx, tx, f); err != nil {
-		return nil, err
-	}
-	return f, nil
-}
-
-func ListFolders(ctx context.Context, db *gorm.DB, groupID int64) ([]BlueprintFolder, error) {
-	var fs []BlueprintFolder
-	err := db.WithContext(ctx).Where("group_id = ?", groupID).Order("position").Order("id").Find(&fs).Error
-	return fs, translate(err)
-}
-
-func GetFolder(ctx context.Context, db *gorm.DB, groupID, id int64) (*BlueprintFolder, error) {
-	return takeOne[BlueprintFolder](ctx, db, false, "id = ? AND group_id = ?", id, groupID)
-}
-
-func CountFolders(ctx context.Context, db *gorm.DB, groupID int64) (int64, error) {
-	var n int64
-	err := db.WithContext(ctx).Model(&BlueprintFolder{}).Where("group_id = ?", groupID).Count(&n).Error
-	return n, translate(err)
-}
-
-func InsertFolder(ctx context.Context, tx *gorm.DB, f *BlueprintFolder) error {
-	return translate(tx.WithContext(ctx).Omit(clause.Associations).Create(f).Error)
-}
-
-func UpdateFolder(ctx context.Context, tx *gorm.DB, f *BlueprintFolder, fields ...string) error {
-	return updateScoped(ctx, tx, f, f.ID, f.GroupID, fields)
-}
-
-func DeleteFolder(ctx context.Context, tx *gorm.DB, groupID, id int64) error {
-	return deleteWhere(ctx, tx, &BlueprintFolder{}, "id = ? AND group_id = ?", id, groupID)
-}
+const MainBlueprintKey = "main"
 
 func ListBlueprints(ctx context.Context, db *gorm.DB, groupID int64) ([]Blueprint, error) {
 	var bs []Blueprint
-	err := db.WithContext(ctx).Where("group_id = ?", groupID).Order("folder_id").Order("position").Order("id").Find(&bs).Error
+	err := db.WithContext(ctx).Where("group_id = ?", groupID).Order("id").Find(&bs).Error
 	return bs, translate(err)
 }
 
 func GetBlueprint(ctx context.Context, db *gorm.DB, groupID, id int64) (*Blueprint, error) {
 	return takeOne[Blueprint](ctx, db, false, "id = ? AND group_id = ?", id, groupID)
+}
+
+func GetBlueprintByKey(ctx context.Context, db *gorm.DB, groupID int64, key string) (*Blueprint, error) {
+	return takeOne[Blueprint](ctx, db, false, "group_id = ? AND key = ?", groupID, key)
+}
+
+func GetMainBlueprint(ctx context.Context, db *gorm.DB, groupID int64) (*Blueprint, error) {
+	return takeOne[Blueprint](ctx, db, false, "group_id = ? AND is_main = ?", groupID, true)
 }
 
 func LockBlueprint(ctx context.Context, tx *gorm.DB, groupID, id int64) (*Blueprint, error) {
@@ -101,6 +65,19 @@ func InsertBlueprint(ctx context.Context, tx *gorm.DB, b *Blueprint) error {
 	return translate(tx.WithContext(ctx).Omit(clause.Associations).Create(b).Error)
 }
 
+func EnsureMainBlueprint(ctx context.Context, tx *gorm.DB, groupID, by int64, description string) (*Blueprint, error) {
+	b, err := GetMainBlueprint(ctx, tx, groupID)
+	if !errors.Is(err, ErrNotFound) {
+		return b, err
+	}
+	yes := true
+	b = &Blueprint{GroupID: groupID, Key: MainBlueprintKey, IsMain: &yes, Description: description, NextVersion: 1, CreatedBy: by}
+	if err := InsertBlueprint(ctx, tx, b); err != nil {
+		return nil, err
+	}
+	return b, nil
+}
+
 func UpdateBlueprintFields(ctx context.Context, tx *gorm.DB, groupID, id int64, cols map[string]any) error {
 	if len(cols) == 0 {
 		return nil
@@ -115,21 +92,48 @@ func UpdateBlueprintFields(ctx context.Context, tx *gorm.DB, groupID, id int64, 
 	return nil
 }
 
+func UpdateBlueprintFieldsByKey(ctx context.Context, tx *gorm.DB, groupID int64, key string, cols map[string]any) error {
+	if len(cols) == 0 {
+		return nil
+	}
+	res := tx.WithContext(ctx).Model(&Blueprint{}).Where("group_id = ? AND key = ?", groupID, key).UpdateColumns(cols)
+	if res.Error != nil {
+		return translate(res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 func DeleteBlueprint(ctx context.Context, tx *gorm.DB, groupID, id int64) error {
 	return deleteWhere(ctx, tx, &Blueprint{}, "id = ? AND group_id = ?", id, groupID)
 }
 
-func MaxPositionInFolder(ctx context.Context, db *gorm.DB, groupID, folderID int64) (int, error) {
-	var p *int
-	err := db.WithContext(ctx).Model(&Blueprint{}).Where("group_id = ? AND folder_id = ?", groupID, folderID).
-		Select("MAX(position)").Scan(&p).Error
-	if err != nil {
-		return 0, translate(err)
+func PutBypass(ctx context.Context, tx *gorm.DB, b *BlueprintBypass) error {
+	return translate(tx.WithContext(ctx).Omit(clause.Associations).Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "group_id"}, {Name: "node_id"}},
+		DoUpdates: clause.AssignmentColumns([]string{"callee_blueprint_id", "set_by", "set_at"}),
+	}).Create(b).Error)
+}
+
+func DeleteBypass(ctx context.Context, tx *gorm.DB, groupID int64, nodeID string) error {
+	return deleteWhere(ctx, tx, &BlueprintBypass{}, "group_id = ? AND node_id = ?", groupID, nodeID)
+}
+
+func ListBypasses(ctx context.Context, db *gorm.DB, groupID int64) ([]BlueprintBypass, error) {
+	var out []BlueprintBypass
+	err := db.WithContext(ctx).Where("group_id = ?", groupID).Order("node_id").Find(&out).Error
+	return out, translate(err)
+}
+
+func DeleteBypassesNotIn(ctx context.Context, tx *gorm.DB, groupID int64, nodeIDs []string) (int64, error) {
+	q := tx.WithContext(ctx).Where("group_id = ?", groupID)
+	if len(nodeIDs) > 0 {
+		q = q.Where("node_id NOT IN ?", nodeIDs)
 	}
-	if p == nil {
-		return -1, nil
-	}
-	return *p, nil
+	res := q.Delete(&BlueprintBypass{})
+	return res.RowsAffected, translate(res.Error)
 }
 
 func InsertVersion(ctx context.Context, tx *gorm.DB, v *BlueprintVersion) error {
@@ -154,71 +158,85 @@ func ListVersions(ctx context.Context, db *gorm.DB, groupID, blueprintID int64, 
 	return vs, translate(err)
 }
 
-func MarkReplaced(ctx context.Context, tx *gorm.DB, groupID, blueprintID int64, version int, at time.Time) error {
-	res := tx.WithContext(ctx).Model(&BlueprintVersion{}).
-		Where("blueprint_id = ? AND version = ? AND group_id = ?", blueprintID, version, groupID).
-		UpdateColumn("replaced_at", at)
-	if res.Error != nil {
-		return translate(res.Error)
-	}
-	if res.RowsAffected == 0 {
-		return ErrNotFound
-	}
-	return nil
+// gcCommitCond is data-model §5.2 for the commit alias t: not the head, superseded before the cutoff, and
+// no execution record pointing at it. The DELETE repeats it rather than taking IDs from an earlier SELECT,
+// so a record written in between keeps its commit; one written in the same instant fails the delete on
+// the foreign key and the next round retries.
+func gcCommitCond(t string) string {
+	return t + ".superseded_at IS NOT NULL AND " + t + ".superseded_at < ? AND " +
+		"NOT EXISTS (SELECT 1 FROM groups g WHERE g.id = " + t + ".group_id AND g.head_commit_id = " + t + ".id) AND " +
+		"NOT EXISTS (SELECT 1 FROM execution_records r WHERE r.commit_id = " + t + ".id)"
 }
 
-func updateScoped(ctx context.Context, tx *gorm.DB, model any, id, groupID int64, fields []string) error {
-	if len(fields) == 0 {
-		return nil
-	}
-	cols := make([]any, 0, len(fields)-1)
-	for _, f := range fields[1:] {
-		cols = append(cols, f)
-	}
-	res := tx.WithContext(ctx).Model(model).Omit(clause.Associations).Where("id = ? AND group_id = ?", id, groupID).
-		Select(fields[0], cols...).Updates(model)
-	if res.Error != nil {
-		return translate(res.Error)
-	}
-	if res.RowsAffected == 0 {
-		return ErrNotFound
-	}
-	return nil
-}
+// unusedVersionCond holds for a version no commit uses once the GC-able commits are gone.
+const unusedVersionCond = "NOT EXISTS (SELECT 1 FROM blueprint_commit_items i JOIN blueprint_commits c ON c.id = i.commit_id " +
+	"WHERE i.version_id = blueprint_versions.id AND NOT ("
 
-const gcCond = "replaced_at IS NOT NULL AND replaced_at < ? AND NOT EXISTS (SELECT 1 FROM execution_records r WHERE r.version_id = blueprint_versions.id)"
-
-func CountGCVersions(ctx context.Context, db *gorm.DB, groupID int64, cutoff time.Time) (int64, error) {
+func CountGCCommits(ctx context.Context, db *gorm.DB, groupID int64, before time.Time) (int64, error) {
 	var n int64
-	err := db.WithContext(ctx).Model(&BlueprintVersion{}).Where("group_id = ? AND "+gcCond, groupID, cutoff).Count(&n).Error
+	err := db.WithContext(ctx).Model(&BlueprintCommit{}).
+		Where("blueprint_commits.group_id = ? AND "+gcCommitCond("blueprint_commits"), groupID, before.UTC()).Count(&n).Error
 	return n, translate(err)
 }
 
-func CountAllGCVersions(ctx context.Context, db *gorm.DB, cutoff time.Time) (groups, versions int64, err error) {
-	var row struct {
-		Groups   int64
-		Versions int64
+// CountGCVersions counts the versions a GC run would delete: those only GC-able commits use, and those
+// no commit uses at all.
+func CountGCVersions(ctx context.Context, db *gorm.DB, groupID int64, before time.Time) (int64, error) {
+	var n int64
+	err := db.WithContext(ctx).Model(&BlueprintVersion{}).
+		Where("blueprint_versions.group_id = ? AND "+unusedVersionCond+gcCommitCond("c")+"))", groupID, before.UTC()).Count(&n).Error
+	return n, translate(err)
+}
+
+func DeleteGCCommits(ctx context.Context, tx *gorm.DB, groupID int64, before time.Time) (int64, error) {
+	res := tx.WithContext(ctx).Where("blueprint_commits.group_id = ? AND "+gcCommitCond("blueprint_commits"), groupID, before.UTC()).
+		Delete(&BlueprintCommit{})
+	return res.RowsAffected, translate(res.Error)
+}
+
+func DeleteUnusedVersions(ctx context.Context, tx *gorm.DB, groupID int64) (int64, error) {
+	res := tx.WithContext(ctx).
+		Where("blueprint_versions.group_id = ? AND NOT EXISTS (SELECT 1 FROM blueprint_commit_items i WHERE i.version_id = blueprint_versions.id)", groupID).
+		Delete(&BlueprintVersion{})
+	return res.RowsAffected, translate(res.Error)
+}
+
+const unusedSubCond = "group_id = ? AND is_main IS NULL AND NOT EXISTS (SELECT 1 FROM blueprint_commit_items i WHERE i.blueprint_id = blueprints.id)"
+
+// DeleteUnusedSubBlueprints deletes the sub blueprint rows no commit names and returns their IDs, whose
+// temporary execution logs the caller clears.
+func DeleteUnusedSubBlueprints(ctx context.Context, tx *gorm.DB, groupID int64) ([]int64, error) {
+	var ids []int64
+	if err := tx.WithContext(ctx).Model(&Blueprint{}).Where(unusedSubCond, groupID).Order("id").Pluck("id", &ids).Error; err != nil {
+		return nil, translate(err)
 	}
-	err = db.WithContext(ctx).Model(&BlueprintVersion{}).
-		Select("COUNT(DISTINCT group_id) AS groups, COUNT(*) AS versions").
-		Where(gcCond, cutoff).Scan(&row).Error
-	return row.Groups, row.Versions, translate(err)
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	res := tx.WithContext(ctx).Where("id IN ? AND "+unusedSubCond, ids, groupID).Delete(&Blueprint{})
+	if res.Error != nil {
+		return nil, translate(res.Error)
+	}
+	var kept []int64
+	if err := tx.WithContext(ctx).Model(&Blueprint{}).Where("id IN ?", ids).Pluck("id", &kept).Error; err != nil {
+		return nil, translate(err)
+	}
+	return slices.DeleteFunc(ids, func(id int64) bool { return slices.Contains(kept, id) }), nil
 }
 
-type GCGroup struct {
-	ID    int64
-	Title string
-}
-
-func ListGCGroups(ctx context.Context, db *gorm.DB, cutoff time.Time) ([]GCGroup, error) {
-	var out []GCGroup
+// ListGroupsWithGC lists the groups that have a GC-able commit or a version no commit uses.
+func ListGroupsWithGC(ctx context.Context, db *gorm.DB, before time.Time) ([]Group, error) {
+	var out []Group
 	err := db.WithContext(ctx).Model(&Group{}).Select("id, title").
-		Where("id IN (?)", db.Model(&BlueprintVersion{}).Distinct("group_id").Where(gcCond, cutoff)).
-		Order("id").Scan(&out).Error
+		Where("EXISTS (SELECT 1 FROM blueprint_commits t WHERE t.group_id = groups.id AND "+gcCommitCond("t")+") OR "+
+			"EXISTS (SELECT 1 FROM blueprint_versions WHERE blueprint_versions.group_id = groups.id AND NOT EXISTS "+
+			"(SELECT 1 FROM blueprint_commit_items i WHERE i.version_id = blueprint_versions.id))", before.UTC()).
+		Order("id").Find(&out).Error
 	return out, translate(err)
 }
 
-func DeleteGCVersions(ctx context.Context, tx *gorm.DB, groupID int64, cutoff time.Time) (int64, error) {
-	res := tx.WithContext(ctx).Exec("DELETE FROM blueprint_versions WHERE group_id = ? AND "+gcCond, groupID, cutoff)
-	return res.RowsAffected, translate(res.Error)
+func ListBlueprintsByBundle(ctx context.Context, db *gorm.DB, groupID int64, bundleID string) ([]Blueprint, error) {
+	var out []Blueprint
+	err := db.WithContext(ctx).Where("group_id = ? AND bundle_id = ?", groupID, bundleID).Order("id").Find(&out).Error
+	return out, translate(err)
 }

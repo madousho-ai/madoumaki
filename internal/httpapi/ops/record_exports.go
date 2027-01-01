@@ -146,7 +146,7 @@ type RecordExportDelegationOutput struct {
 }
 
 func recordExportFilterIn(f DeleteExecutionRecordsFilter) recordexports.Filter {
-	return recordexports.Filter{BlueprintID: f.BlueprintID, Event: f.Event, Labels: f.Labels, Since: f.Since, Until: f.Until}
+	return recordexports.Filter{Event: f.Event, Labels: f.Labels, Since: f.Since, Until: f.Until}
 }
 
 func recordExportQuery(f DeleteExecutionRecordsFilter, l RecordExportLimit) recordexports.Query {
@@ -156,7 +156,7 @@ func recordExportQuery(f DeleteExecutionRecordsFilter, l RecordExportLimit) reco
 func recordExportBody(e recordexports.Export) RecordExportBody {
 	b := RecordExportBody{
 		ID: e.ID, SubmittedAt: e.SubmittedAt,
-		Filter: DeleteExecutionRecordsFilter{BlueprintID: e.Filter.BlueprintID, Event: e.Filter.Event, Labels: e.Filter.Labels, Since: e.Filter.Since, Until: e.Filter.Until},
+		Filter: DeleteExecutionRecordsFilter{Event: e.Filter.Event, Labels: e.Filter.Labels, Since: e.Filter.Since, Until: e.Filter.Until},
 		Limit:  RecordExportLimit{Mode: e.Limit.Mode, N: e.Limit.N}, WithImages: e.WithImages, Redaction: e.Redaction,
 		Status: e.Status, CountsTowardLimit: e.CountsTowardLimit, Ahead: e.Ahead, Matched: e.Matched, Progress: e.Progress,
 		Records: e.Records, SkippedRecords: e.SkippedRecords, Images: e.Images, SkippedImages: e.SkippedImages,

@@ -61,11 +61,11 @@ func TestKV7_BusyIsGroupKVNotTimeout(t *testing.T) {
 		g := env.ServeGroup(t, testutil.GroupOptions{Members: []int64{42}})
 		owner := env.Login(t, g.Owner)
 		setLimits(t, env, g.ID, nil, new(1), new(1), false)
-		id := env.EnableBlueprint(t, owner, g.ID, "busy", bp.Chain(bp.Message,
+		bp.CommitMain(t, env, g.ID, owner.TelegramID, bp.Chain(bp.Message,
 			bp.Record(),
 			bp.KVWrite("incr", "hits").Set("max_wait", 2),
 		))
-		return env, g, owner, gs, id
+		return env, g, owner, gs, bp.MainID(t, env, g.ID)
 	}
 
 	t.Run("QueueFull", func(t *testing.T) {
@@ -116,7 +116,7 @@ func TestKV7_BusyIsGroupKVNotTimeout(t *testing.T) {
 			} `json:"items"`
 		}
 		owner.Get(t, testutil.GroupPath(g.ID, "kv-busy-failures")).MustStatus(t, http.StatusOK).JSON(t, &fails)
-		if got, want := mustJSON(t, fails.Items), `[{"blueprint_id":`+strconv.FormatInt(id, 10)+`,"blueprint_name":"busy","node_id":"kvdb1","node_name":"kvdb1"}]`; got != want {
+		if got, want := mustJSON(t, fails.Items), `[{"blueprint_id":`+strconv.FormatInt(id, 10)+`,"blueprint_name":"主蓝图","node_id":"kvdb1","node_name":"kvdb1"}]`; got != want {
 			t.Fatalf("kv-busy-failures %s, want %s", got, want)
 		}
 

@@ -7,6 +7,8 @@ import type { ActionStep, Answer, BlueprintEvent, BlueprintNodeKind, Graph, Step
 import type { CanvasNode } from './flow'
 import type { PortLookup } from './ports'
 import { OPTIONS } from '../testing/ports.fixture'
+import { MAIN_BLUEPRINT, messageSnapshot, nestedTrace, recordedAt, sourceStep, stepsOf, SUB_BLUEPRINT, SUB_GRAPH, v4Trace, type TraceOver } from '../testing/trace.fixture'
+import { placeholders } from '../testing/i18n'
 import TraceHeader from './TraceHeader.vue'
 import TraceView from './TraceView.vue'
 
@@ -39,75 +41,40 @@ const CanvasStub = defineComponent({
   },
 })
 
+const outcomeOk = () => i18n.global.t('trace.outcome.ok')
+
 const GRAPH: Graph = {
-  schema: 3,
+  schema: 4,
   nodes: [
-    { id: 'src', kind: 'event_source', name: '消息源', ref: 'src', position: { x: 0, y: 0 }, config: { event: 'message' } },
+    { id: 'message', kind: 'event_source', name: '消息源', ref: '', pos: [0, 0], config: { enrich: {} } },
     {
       id: 'k1',
       kind: 'decision',
       name: '金钱',
       ref: 'd1',
-      position: { x: 240, y: 0 },
+      pos: [240, 0],
       config: { questions: [{ name: 'money', type: 'yes_no', instructions: 'x', options: [] }, { name: 'kind', type: 'choice', instructions: 'y', options: [] }] },
+      inputs: { material: { ref: 'evt.message' } },
     },
-    { id: 'r1', kind: 'record_sink', name: '记录', ref: 'r1', position: { x: 480, y: 0 }, config: { image_storage: 'metadata' } },
-    { id: 's1', kind: 'stop', name: '终结', ref: 's1', position: { x: 480, y: 160 }, config: {} },
+    { id: 'r1', kind: 'record_sink', name: '记录', ref: 'r1', pos: [480, 0], config: { image_storage: 'metadata' } },
+    { id: 's1', kind: 'add_labels', name: '兜底', ref: 'l9', pos: [480, 160], config: { labels: ['兜底'] } },
   ],
   edges: [
-    { id: 'e1', from: { node: 'src', port: 'out' }, to: { node: 'k1', port: 'in' } },
-    { id: 'e2', from: { node: 'k1', port: 'out' }, to: { node: 'r1', port: 'in' } },
-    { id: 'e3', from: { node: 'src', port: 'message' }, to: { node: 'k1', port: 'event' } },
+    { from: 'message', port: 'out', to: 'k1' },
+    { from: 'k1', port: 'out', to: 'r1' },
   ],
 }
 
-function trace(over: Partial<Trace> = {}): Trace {
-  return {
-    v: 3,
-    id: 'task1-5',
-    task_id: 'task1',
-    group_id: 12,
-    blueprint_id: 5,
-    blueprint_name: 'ad-check',
-    version_id: 31,
-    version: 3,
-    event: 'message',
-    trigger: 'auto',
+function trace(over: TraceOver = {}): Trace {
+  return v4Trace({
     edited: true,
     edit_date: '2026-12-19T10:00:05Z',
-    started_at: '2026-12-19T10:00:00.120Z',
-    duration_ms: 1830,
-    outcome: 'ended',
-    stopped_folder: false,
-    recorded: 'r1',
+    recorded: recordedAt('r1'),
     labels: ['疑似广告'],
-    snapshot: {
-      v: 1,
-      event: 'message',
-      chat: { id: -100123, type: 'supergroup' },
-      message: {
-        id: 42,
-        date: 0,
-        edit_date: 0,
-        text: '看看 这个',
-        caption: '',
-        entities: null,
-        caption_entities: null,
-        buttons: null,
-        media: [{ type: 'photo' }],
-        forward_origin: null as never,
-        from: { id: 111, name: 'Alice', username: 'alice', is_bot: false, is_premium: false },
-        is_automatic_forward: false,
-        quote: null,
-        reply: null as never,
-        sender_chat: null as never,
-        via_bot: null as never,
-      },
-    },
-    facts: { sender_is_admin: false, sender_is_bot: false, automatic_forward: true },
+    snapshot: messageSnapshot({ media: [{ type: 'photo' }] }),
     profiles: [{ kind: 'sender', target: '111', source: 'cache', fetched_at: '2026-12-19T09:58:00Z', status: 'ok' }],
     steps: [
-      { node_id: 'src', kind: 'event_source', name: '消息源', started_at: '', duration_ms: 0, status: 'ok', port: 'out' },
+      sourceStep(),
       {
         node_id: 'k1',
         kind: 'decision',
@@ -134,24 +101,21 @@ function trace(over: Partial<Trace> = {}): Trace {
       { node_id: 'r1', kind: 'record_sink', name: '记录', started_at: '', duration_ms: 0, status: 'ok', port: 'out' },
     ],
     ...over,
-  }
+  })
 }
+
+const base3 = () => stepsOf(trace())
 
 const KINDS: BlueprintNodeKind[] = OPTIONS.node_kinds!.filter((k) => k.kind !== 'condition')
 
 const BRANCHED: Graph = {
-  schema: 3,
-  nodes: [
-    ...GRAPH.nodes!,
-    { id: 'c1', kind: 'condition', name: '够不够', ref: 'c1', position: { x: 480, y: 0 }, config: { expr: 'd1.money.prob >= 0.5' } },
-  ],
+  schema: 4,
+  nodes: [...GRAPH.nodes!, { id: 'c1', kind: 'condition', name: '够不够', ref: 'c1', pos: [480, 0], config: { expr: 'd1.money.prob >= 0.5' } }],
   edges: [
-    { id: 'e1', from: { node: 'src', port: 'out' }, to: { node: 'k1', port: 'in' } },
-    { id: 'e3', from: { node: 'src', port: 'message' }, to: { node: 'k1', port: 'event' } },
-    { id: 'e4', from: { node: 'k1', port: 'out' }, to: { node: 'c1', port: 'in' } },
-    { id: 'e5', from: { node: 'k1', port: 'result' }, to: { node: 'c1', port: 'd1' } },
-    { id: 'e6', from: { node: 'c1', port: 'yes' }, to: { node: 'r1', port: 'in' } },
-    { id: 'e7', from: { node: 'c1', port: 'no' }, to: { node: 's1', port: 'in' } },
+    { from: 'message', port: 'out', to: 'k1' },
+    { from: 'k1', port: 'out', to: 'c1' },
+    { from: 'c1', port: 'yes', to: 'r1' },
+    { from: 'c1', port: 'no', to: 's1' },
   ],
 }
 
@@ -170,11 +134,11 @@ function conditionStep(over: Partial<Step> = {}): Step {
 }
 
 function branched(step: Step, next?: Step): Trace {
-  const [src, k1] = trace().steps!
+  const [src, k1] = base3()
   return trace({
     steps: [src, k1, step, ...(next ? [next] : [])],
-    recorded: next?.node_id === 'r1' ? 'r1' : null,
-    outcome: step.status === 'failed' ? 'failed' : 'ended',
+    recorded: next?.node_id === 'r1' ? recordedAt('r1') : null,
+    outcome: step.status === 'failed' ? 'failed' : 'ok',
   })
 }
 
@@ -194,7 +158,7 @@ describe('TraceView', () => {
   })
 
   it('shows whether each enrichment item was on, and warns where it was not fetched for lack of permission', () => {
-    const w = mountView(trace({ enrichment: { references: 'on', public_pages: 'off', images: 'not_granted', personal_channel: 'off' } }))
+    const w = mountView(trace({ enrich: { references: 'on', public_pages: 'off', images: 'not_granted', personal_channel: 'off' } }))
     const items = w.findAll('[data-testid="trace-enrichment"] li')
     expect(items.map((i) => i.attributes('data-status'))).toEqual(['on', 'off', 'not_granted', 'off'])
     expect(w.get('[data-testid="trace-enrichment-references"]').text()).toBe('Mentioned and linked profilesOn')
@@ -203,7 +167,7 @@ describe('TraceView', () => {
     expect(images.text()).toBe('ImagesNot fetched: no permission')
     expect(images.classes()).toContain('tone-warning')
     expect(w.get('[data-testid="trace-enrichment-references"]').classes()).not.toContain('tone-warning')
-    expect(w.get('[data-testid="trace-outcome"]').text()).toContain('Ended normally')
+    expect(w.get('[data-testid="trace-outcome"]').text()).toContain(outcomeOk())
   })
 
   it('leaves out the enrichment row when the execution chain has none', () => {
@@ -212,13 +176,12 @@ describe('TraceView', () => {
 
   it('shows how the execution ended and when it ran', () => {
     const w = mountView(trace())
-    expect(w.get('[data-testid="trace-outcome"]').text()).toContain('Ended normally')
+    expect(w.get('[data-testid="trace-outcome"]').text()).toContain(outcomeOk())
     expect(w.get('[data-testid="trace-recorded"]').text()).toBe('Recorded · 记录')
-    expect(w.get('[data-testid="trace-blueprint"]').text()).toBe('ad-check v3')
+    expect(w.get('[data-testid="trace-blueprint"]').text()).toBe('主蓝图 v3')
     expect(w.get('[data-testid="trace-edited"]').text()).toContain('Edited')
     expect(w.get('[data-testid="trace-duration"]').text()).toBe('1.83 s')
     expect(w.text()).toContain('Automatic')
-    expect(w.find('[data-testid="trace-stopped-folder"]').exists()).toBe(false)
   })
 
   it('lists every step in order with its decision details', () => {
@@ -244,8 +207,8 @@ describe('TraceView', () => {
   })
 
   function withAnswers(answers: Record<string, Answer>, options: { name: string; description?: string }[] = [], instructions = { money: 'x', kind: 'y' }) {
-    const base = trace()
-    const t = trace({ steps: [base.steps![0], { ...base.steps![1], decision: { ...base.steps![1].decision!, answers } }, base.steps![2]] })
+    const base = base3()
+    const t = trace({ steps: [base[0], { ...base[1], decision: { ...base[1].decision!, answers } }, base[2]] })
     const graph: Graph = {
       ...GRAPH,
       nodes: GRAPH.nodes!.map((n) =>
@@ -334,10 +297,10 @@ describe('TraceView', () => {
   })
 
   function withResponse(response: unknown, truncated = false, status: 'ok' | 'failed' = 'ok') {
-    const base = trace()
-    const k1 = base.steps![1]
+    const base = base3()
+    const k1 = base[1]
     const step = { ...k1, status, port: status === 'failed' ? null : k1.port, decision: { ...k1.decision!, response, response_truncated: truncated } }
-    return mountView(trace({ steps: [base.steps![0], step, base.steps![2]] }))
+    return mountView(trace({ steps: [base[0], step, base[2]] }))
   }
 
   it('pretty-prints a JSON reply from the LLM upstream', () => {
@@ -371,8 +334,8 @@ describe('TraceView', () => {
       recorded: null,
       kept_for: 'failed',
       steps: [
-        trace().steps![0],
-        { ...trace().steps![1], status: 'failed', port: null, error: { category: 'upstream', reason: 'invalid_key' }, decision: { ...trace().steps![1].decision!, answers: null as never } },
+        base3()[0],
+        { ...base3()[1], status: 'failed', port: null, error: { category: 'upstream', reason: 'invalid_key' }, decision: { ...base3()[1].decision!, answers: null as never } },
       ],
     })
     const w = mountView(t)
@@ -388,7 +351,7 @@ describe('TraceView', () => {
     ['timeout', 'task_timeout', 'Timed out · The task ran past its total time limit'],
     ['internal', 'internal', 'Internal error · Internal error. Details are in the server log'],
   ])('describes %s / %s', (category, reason, expected) => {
-    const t = trace({ outcome: 'failed', steps: [{ ...trace().steps![1], status: 'failed', port: null, error: { category: category as StepError['category'], reason } }] })
+    const t = trace({ outcome: 'failed', steps: [{ ...base3()[1], status: 'failed', port: null, error: { category: category as StepError['category'], reason } }] })
     expect(mountView(t).get('[data-testid="step-error"]').text()).toContain(expected)
   })
 
@@ -396,8 +359,8 @@ describe('TraceView', () => {
     const w = mountView(trace())
     const canvas = w.get('[data-testid="canvas"]')
     expect(canvas.attributes('data-readonly')).toBe('true')
-    expect(canvas.attributes('data-walked')).toBe('e1,e2')
-    expect(w.get('[data-testid="canvas-src"]').attributes('data-step')).toBe('1')
+    expect(canvas.attributes('data-walked')).toBe('message/out,k1/out')
+    expect(w.get('[data-testid="canvas-message"]').attributes('data-step')).toBe('1')
     expect(w.get('[data-testid="canvas-k1"]').attributes('data-step')).toBe('2')
     expect(w.get('[data-testid="canvas-r1"]').classes()).toContain('trace-walked')
     expect(w.get('[data-testid="canvas-s1"]').classes()).toContain('trace-dim')
@@ -414,8 +377,8 @@ describe('TraceView', () => {
 
   describe('an action step', () => {
     const MUTED: Graph = {
-      schema: 3,
-      nodes: [...GRAPH.nodes!, { id: 'a1', kind: 'mute', name: '禁言', ref: 'a1', position: { x: 480, y: 0 }, config: { seconds: 3600 } }],
+      schema: 4,
+      nodes: [...GRAPH.nodes!, { id: 'a1', kind: 'mute', name: '禁言', ref: 'a1', pos: [480, 0], config: { seconds: 3600 }, inputs: { participant: { ref: 'evt.sender' } } }],
       edges: GRAPH.edges,
     }
     const muteStep = (action: Partial<ActionStep>, over: Partial<Step> = {}): Step => ({
@@ -448,8 +411,8 @@ describe('TraceView', () => {
       ...over,
     })
     const run = (step: Step) => {
-      const [src, k1] = trace().steps!
-      return mountView(trace({ steps: [src, k1, step], recorded: null, outcome: step.status === 'failed' ? 'failed' : 'ended' }), MUTED, OPTIONS.node_kinds)
+      const [src, k1] = base3()
+      return mountView(trace({ steps: [src, k1, step], recorded: null, outcome: step.status === 'failed' ? 'failed' : 'ok' }), MUTED, OPTIONS.node_kinds)
     }
 
     it.each([
@@ -493,13 +456,13 @@ describe('TraceView', () => {
     })
 
     const SENT: Graph = {
-      schema: 3,
-      nodes: [...GRAPH.nodes!, { id: 'a1', kind: 'send_message', name: '提醒', ref: 'a1', position: { x: 480, y: 0 }, config: { text: '😀 {{ 1 / 0 }} hi', mention_admins: false, mentions: [], delete_after: 60 } }],
+      schema: 4,
+      nodes: [...GRAPH.nodes!, { id: 'a1', kind: 'send_message', name: '提醒', ref: 'a1', pos: [480, 0], config: { text: '😀 {{ 1 / 0 }} hi', mention_admins: false, mentions: [], delete_after: 60 } }],
       edges: GRAPH.edges,
     }
     const runSent = (step: Step) => {
-      const [src, k1] = trace().steps!
-      return mountView(trace({ steps: [src, k1, step], recorded: null, outcome: step.status === 'failed' ? 'failed' : 'ended' }), SENT, OPTIONS.node_kinds)
+      const [src, k1] = base3()
+      return mountView(trace({ steps: [src, k1, step], recorded: null, outcome: step.status === 'failed' ? 'failed' : 'ok' }), SENT, OPTIONS.node_kinds)
     }
 
     it('shows the text a send message step sent, that it was cut, whom it mentioned, the reply and the reads', () => {
@@ -519,8 +482,8 @@ describe('TraceView', () => {
             reply_to: 77,
             delete_after: 60,
             reads: [
-              { path: 'src.sender.name', nil: false, value: 'Alice' },
-              { path: 'src.reply_sender.name', nil: true, nil_at: 'src.reply_sender' },
+              { path: 'evt.sender.name', nil: false, value: 'Alice' },
+              { path: 'evt.reply_sender.name', nil: true, nil_at: 'evt.reply_sender' },
             ],
           },
           { kind: 'send_message' },
@@ -534,8 +497,8 @@ describe('TraceView', () => {
       expect(w.get('[data-testid="action-2-reply"]').text()).toBe('77')
       expect(w.get('[data-testid="action-2-delete-after"]').text()).toBe('after 60 s')
       expect(w.get('[data-testid="action-2-message"]').text()).toBe('4410')
-      expect(w.get('[data-testid="read-2-src.sender.name"]').text()).toContain('"Alice"')
-      expect(w.get('[data-testid="read-2-src.reply_sender.name"]').text()).toContain('src.reply_sender')
+      expect(w.get('[data-testid="read-2-evt.sender.name"]').text()).toContain('"Alice"')
+      expect(w.get('[data-testid="read-2-evt.reply_sender.name"]').text()).toContain('evt.reply_sender')
     })
 
     it('marks where the text failed to render and names the error', () => {
@@ -583,8 +546,8 @@ describe('TraceView', () => {
   })
 
   describe('a condition step', () => {
-    const r1 = () => trace().steps![2]
-    const s1: Step = { node_id: 's1', kind: 'stop', name: '终结', started_at: '', duration_ms: 0, status: 'ok', port: 'out' }
+    const r1 = () => base3()[2]
+    const s1: Step = { node_id: 's1', kind: 'add_labels', name: '兜底', started_at: '', duration_ms: 0, status: 'ok', port: 'out' }
 
     it('shows the expression, the branch taken and the value it read', () => {
       const w = mountView(branched(conditionStep(), r1()), BRANCHED, OPTIONS.node_kinds)
@@ -602,12 +565,12 @@ describe('TraceView', () => {
       const step = conditionStep({
         port: 'no',
         condition: {
-          expr: 'd1.kind.answer == "ad" and d2 != nil and src.reply_sender != nil',
+          expr: 'd1.kind.answer == "ad" and d2 != nil and evt.reply_sender != nil',
           result: false,
           reads: [
             { path: 'd1.kind.answer', nil: false, value: 'ad' },
             { path: 'd2', nil: true },
-            { path: 'src.reply_sender', nil: false },
+            { path: 'evt.reply_sender', nil: false },
           ],
         },
       })
@@ -617,7 +580,7 @@ describe('TraceView', () => {
       expect(c.get('[data-testid="condition-2-result"]').classes()).toContain('no')
       expect(c.get('[data-testid="read-2-d1.kind.answer"]').text()).toContain('"ad"')
       expect(c.get('[data-testid="read-2-d2"]').text()).toContain('空')
-      expect(c.get('[data-testid="read-2-src.reply_sender"]').text()).toContain('有值')
+      expect(c.get('[data-testid="read-2-evt.reply_sender"]').text()).toContain('有值')
     })
 
     it('says so when the expression read nothing', () => {
@@ -645,7 +608,7 @@ describe('TraceView', () => {
       expect(c.get('[data-testid="condition-2-result"]').text()).toBe('No result')
       expect(w.get('[data-testid="step-2"] [data-testid="step-error"]').text()).toContain('Condition expression failed')
       expect(w.get('[data-testid="trace-outcome"]').text()).toContain('够不够 · Condition expression failed · The condition expression failed: cannot fetch ad from <nil>')
-      expect(w.get('[data-testid="canvas"]').attributes('data-walked')).toBe('e1,e4')
+      expect(w.get('[data-testid="canvas"]').attributes('data-walked')).toBe('message/out,k1/out')
     })
 
     it('puts the parameter of the error in its text', () => {
@@ -660,32 +623,72 @@ describe('TraceView', () => {
     })
 
     it('highlights only the execution edge the condition took', () => {
-      expect(mountView(branched(conditionStep(), r1()), BRANCHED, OPTIONS.node_kinds).get('[data-testid="canvas"]').attributes('data-walked')).toBe('e1,e4,e6')
+      expect(mountView(branched(conditionStep(), r1()), BRANCHED, OPTIONS.node_kinds).get('[data-testid="canvas"]').attributes('data-walked')).toBe('message/out,k1/out,c1/yes')
       expect(
         mountView(branched(conditionStep({ port: 'no', condition: { expr: 'false', result: false, reads: [] } }), s1), BRANCHED, OPTIONS.node_kinds)
           .get('[data-testid="canvas"]')
           .attributes('data-walked'),
-      ).toBe('e1,e4,e7')
+      ).toBe('message/out,k1/out,c1/no')
     })
 
-    it('draws the data inputs each condition node had, as data ports', () => {
+    it('draws only execution ports, leaving the data inputs to the inspector', () => {
       const w = mountView(branched(conditionStep(), r1()), BRANCHED, OPTIONS.node_kinds)
-      expect(w.get('[data-testid="canvas-c1"]').attributes('data-inputs')).toBe('in:exec_in,d1:data_in:decision')
-      expect(w.get('[data-testid="canvas-k1"]').attributes('data-inputs')).toBe('in:exec_in,event:data_in:event')
+      expect(w.get('[data-testid="canvas-c1"]').attributes('data-inputs')).toBe('in:exec_in')
+      expect(w.get('[data-testid="canvas-k1"]').attributes('data-inputs')).toBe('in:exec_in')
       expect(w.get('[data-testid="canvas-c1"]').attributes('data-outputs')).toBe('yes,no')
     })
   })
 
-  it('still draws the ports the old graph used when the current options are not available', () => {
-    const w = mountView(trace(), GRAPH, null, null)
-    expect(w.get('[data-testid="canvas-src"]').attributes('data-outputs')).toBe('out,message')
-    expect(w.get('[data-testid="canvas-k1"]').attributes('data-outputs')).toBe('out')
+  describe('switch node', () => {
+    const SWITCHED: Graph = {
+      schema: 4,
+      nodes: [
+        { id: 'message', kind: 'event_source', name: '消息源', ref: '', pos: [0, 0], config: { enrich: {} } },
+        { id: 'sw', kind: 'switch', name: '命令', ref: 'sw1', pos: [240, 0], config: { branches: [{ id: 'b1', name: '/help', expr: 'false' }, { id: 'b2', name: '', expr: 'true' }] } },
+        { id: 'r1', kind: 'record_sink', name: '记录', ref: 'r1', pos: [480, 0], config: { image_storage: 'metadata' } },
+      ],
+      edges: [
+        { from: 'message', port: 'out', to: 'sw' },
+        { from: 'sw', port: 'b2', to: 'r1' },
+      ],
+    }
+    const swStep: Step = {
+      node_id: 'sw',
+      kind: 'switch',
+      name: '命令',
+      started_at: '',
+      duration_ms: 0,
+      status: 'ok',
+      port: 'b2',
+      branch: 'b2',
+      evals: [
+        { branch: 'b1', value: false, reads: [] },
+        { branch: 'b2', value: true, reads: [] },
+      ],
+    }
+
+    it('draws the branch outputs of the graph of the run, then else, and highlights the branch taken', () => {
+      const record: Step = { node_id: 'r1', kind: 'record_sink', name: '记录', started_at: '', duration_ms: 0, status: 'ok', port: 'out' }
+      const w = mountView(trace({ steps: [sourceStep(), swStep, record], recorded: recordedAt('r1') }), SWITCHED, OPTIONS.node_kinds)
+      expect(w.get('[data-testid="canvas-sw"]').attributes('data-outputs')).toBe('b1,b2,else')
+      expect(w.get('[data-testid="canvas"]').attributes('data-walked')).toBe('message/out,sw/b2')
+      expect(w.get('[data-testid="switch-1-taken"]').text()).toBe('true')
+    })
   })
 
-  it('draws the source variables of the event the graph listened to', () => {
+  it('still draws the ports the old graph used when the current options are not available', () => {
+    const w = mountView(branched(conditionStep(), base3()[2]), BRANCHED, null, null)
+    expect(w.get('[data-testid="canvas-message"]').attributes('data-outputs')).toBe('out')
+    expect(w.get('[data-testid="canvas-c1"]').attributes('data-outputs')).toBe('yes,no')
+    expect(w.get('[data-testid="canvas-c1"]').attributes('data-inputs')).toBe('in:exec_in')
+    expect(w.get('[data-testid="canvas-s1"]').attributes('data-outputs')).toBe('')
+  })
+
+  it('draws the event source with only its execution output', () => {
     const w = mountView(trace())
-    expect(w.get('[data-testid="canvas-src"]').attributes('data-outputs')).toBe('out,message,sender,reply_message,reply_sender')
-    expect(w.get('[data-testid="canvas-k1"]').attributes('data-outputs')).toBe('out,result')
+    expect(w.get('[data-testid="canvas-message"]').attributes('data-outputs')).toBe('out')
+    expect(w.get('[data-testid="canvas-message"]').attributes('data-inputs')).toBe('')
+    expect(w.get('[data-testid="canvas-k1"]').attributes('data-outputs')).toBe('out')
   })
 
   it('names the record node it reached beside how it ended', () => {
@@ -693,12 +696,13 @@ describe('TraceView', () => {
   })
 
   it('shows recorded on a failed execution too, and nothing when no record node ran', () => {
-    const failed = trace({ outcome: 'failed', steps: [{ ...trace().steps![1], status: 'failed', port: null, error: { category: 'upstream', reason: 'invalid_key' } }] })
+    const failed = trace({ outcome: 'failed', steps: [{ ...base3()[1], status: 'failed', port: null, error: { category: 'upstream', reason: 'invalid_key' } }] })
     const w = mountView(failed)
     expect(w.get('[data-testid="trace-outcome"]').text()).toContain('Failed')
     expect(w.find('[data-testid="trace-recorded"]').exists()).toBe(true)
     w.unmount()
     expect(mountView(trace({ recorded: null })).find('[data-testid="trace-recorded"]').exists()).toBe(false)
+    expect(mountView(trace({ recorded: [] })).find('[data-testid="trace-recorded"]').exists()).toBe(false)
   })
 
   it('shows every label of the run at the top, in order', () => {
@@ -720,7 +724,7 @@ describe('TraceView', () => {
 
   it('writes which labels an add labels step added and which it dropped', () => {
     i18n.global.locale.value = 'zh-CN'
-    const [src, k1, r1] = trace().steps!
+    const [src, k1, r1] = base3()
     const step: Step = { node_id: 'l1', kind: 'add_labels', name: '标记', started_at: '', duration_ms: 0, status: 'ok', port: 'out', labels: { added: ['广告', '链接'], dropped: ['k', 'l'] } }
     const w = mountView(trace({ steps: [src, k1, step, r1] }))
     const s = w.get('[data-testid="labels-2"]')
@@ -731,7 +735,7 @@ describe('TraceView', () => {
   })
 
   it('says when an add labels step had nothing new to add', () => {
-    const [src, k1, r1] = trace().steps!
+    const [src, k1, r1] = base3()
     const step: Step = { node_id: 'l1', kind: 'add_labels', name: '标记', started_at: '', duration_ms: 0, status: 'ok', port: 'out', labels: { added: [], dropped: [] } }
     const w = mountView(trace({ steps: [src, k1, step, r1] }))
     expect(w.get('[data-testid="labels-2-none"]').text()).toBe('All were already there; nothing new added')
@@ -759,19 +763,11 @@ describe('TraceView', () => {
     expect(w.get('[data-testid="trace-graph-gone"]').text()).toContain('Version 3')
   })
 
-  it('marks a blueprint that stopped its folder', () => {
-    const w = mountView(trace({ stopped_folder: true }))
-    expect(w.get('[data-testid="trace-stopped-folder"]').text()).toContain('stopped its blueprint folder')
-  })
-
-  it('shows the snapshot, facts and profiles', () => {
+  it('shows the snapshot and profiles', () => {
     const w = mountView(trace())
     expect(w.text()).toContain('Alice @alice')
     expect(w.text()).toContain('看看 这个')
     expect(w.text()).toContain('photo')
-    expect(w.find('[data-testid="fact-automatic_forward"]').exists()).toBe(true)
-    expect(w.find('[data-testid="fact-sender_is_bot"]').exists()).toBe(false)
-    expect(w.find('[data-testid="fact-sender_is_admin"]').exists()).toBe(false)
     const p = w.get('[data-testid="profile-0"]').text()
     expect(p).toContain('Sender profile')
     expect(p).toContain('Cache')
@@ -854,11 +850,11 @@ describe('TraceView', () => {
       { id: 'i3', kind: 'gif_last', owner: 'message', media: 1, file_id: 'f3', file_unique_id: 'u3', status: 'failed', width: 320, height: 240, bytes: null, key: null, stored: false },
     ]
     function withImages(images: NonNullable<Step['decision']>['images'] | null, entries: Trace['images'] = IMAGES) {
-      const base = trace()
+      const base = base3()
       return trace({
-        enrichment: { references: 'off', public_pages: 'off', images: 'on', personal_channel: 'off' },
+        enrich: { references: 'off', public_pages: 'off', images: 'on', personal_channel: 'off' },
         images: entries,
-        steps: [base.steps![0], { ...base.steps![1], decision: { ...base.steps![1].decision!, images: images! } }, base.steps![2]],
+        steps: [base[0], { ...base[1], decision: { ...base[1].decision!, images: images! } }, base[2]],
       })
     }
 
@@ -889,7 +885,7 @@ describe('TraceView', () => {
       expect(avatar.classes()).toContain('tone-warning')
       expect(w.get('[data-testid="image-i3-status"]').text()).toBe('Download failed')
       expect(w.get('[data-testid="image-i3"]').classes()).toContain('tone-warning')
-      expect(w.get('[data-testid="trace-outcome"]').text()).toContain('Ended normally')
+      expect(w.get('[data-testid="trace-outcome"]').text()).toContain(outcomeOk())
       expect(w.get('[data-testid="step-1"]').get('.badge').text()).toBe('OK')
     })
 
@@ -1029,18 +1025,18 @@ describe('TraceView', () => {
     })
 
     it('shows the image storage level, with a warning when it was downgraded', () => {
-      const plain = mountView(trace({ image_storage: { wanted: 'metadata', actual: 'metadata', downgraded: false } }))
+      const plain = mountView(trace({ image_store: { wanted: 'metadata', actual: 'metadata', downgraded: false } }))
       const tier = plain.get('[data-testid="trace-image-storage"]')
       expect(tier.text()).toContain('Image storage')
       expect(tier.text()).toContain('Metadata only')
       expect(tier.classes()).not.toContain('tone-warning')
       expect(plain.find('[data-testid="trace-image-storage-downgraded"]').exists()).toBe(false)
-      const down = mountView(trace({ image_storage: { wanted: 'stored', actual: 'metadata', downgraded: true } }))
+      const down = mountView(trace({ image_store: { wanted: 'stored', actual: 'metadata', downgraded: true } }))
       const d = down.get('[data-testid="trace-image-storage"]')
       expect(d.classes()).toContain('tone-warning')
       expect(down.get('[data-testid="trace-image-storage-downgraded"]').text()).toBe('Downgraded: no permission')
       expect(down.get('[data-testid="trace-image-storage-wanted"]').text()).toBe('Store images')
-      expect(down.get('[data-testid="trace-outcome"]').text()).toContain('Ended normally')
+      expect(down.get('[data-testid="trace-outcome"]').text()).toContain(outcomeOk())
       expect(mountView(trace()).find('[data-testid="trace-image-storage"]').exists()).toBe(false)
     })
 
@@ -1050,7 +1046,7 @@ describe('TraceView', () => {
       expect(w.get('[data-testid="image-i1-status"]').text()).toBe('取到')
       expect(w.get('[data-testid="image-i3-status"]').text()).toBe('下载失败')
       expect(w.get('[data-testid="decision-1-images-reason"]').text()).toBe('LLM上游不允许图片')
-      const z = mountView(trace({ image_storage: { wanted: 'stored', actual: 'metadata', downgraded: true }, images: [{ ...IMAGES[0], stored: true, key: 'ab12' }] }))
+      const z = mountView(trace({ image_store: { wanted: 'stored', actual: 'metadata', downgraded: true }, images: [{ ...IMAGES[0], stored: true, key: 'ab12' }] }))
       expect(z.get('[data-testid="trace-image-storage-downgraded"]').text()).toBe('已降级：没有权限')
       expect(z.get('[data-testid="image-i1-stored"]').text()).toBe('已存')
       expect(w.get('[data-testid="image-i1-not-stored"]').text()).toBe('未存')
@@ -1077,10 +1073,7 @@ describe('TraceView', () => {
       },
     })
     i18n.global.locale.value = 'zh-CN'
-    const w = mountView({ ...t, facts: { member_is_bot: false, added_by_admin: true } })
-    expect(w.find('[data-testid="fact-sender_is_admin"]').exists()).toBe(false)
-    expect(w.get('[data-testid="fact-added_by_admin"]').text()).toContain('由群主或群管理员拉进来')
-    expect(w.find('[data-testid="fact-member_is_bot"]').exists()).toBe(false)
+    const w = mountView(t)
     expect(w.text()).toContain('成员入群')
     expect(w.text()).toContain('Bob')
     expect(w.text()).toContain('被 Carol @carol 拉进来')
@@ -1114,7 +1107,7 @@ describe('TraceView', () => {
     const failing = trace({
       outcome: 'failed',
       steps: [
-        { node_id: 'src', kind: 'event_source', name: '消息源', started_at: '2026-12-19T10:00:00.120Z', duration_ms: 1, status: 'ok', port: 'out' },
+        sourceStep({ started_at: '2026-12-19T10:00:00.120Z', duration_ms: 1 }),
         { node_id: 'k1', kind: 'decision', name: '金钱', started_at: '2026-12-19T10:00:00.121Z', duration_ms: 1, status: 'failed', port: null, error: { category: 'timeout', reason: 'deadline' } },
       ] as Step[],
     })
@@ -1127,11 +1120,11 @@ describe('TraceView', () => {
 
   describe('a dry run', () => {
     const DRY: Graph = {
-      schema: 3,
+      schema: 4,
       nodes: [
         ...GRAPH.nodes!,
-        { id: 'a1', kind: 'delete_message', name: '删除', ref: 'a1', position: { x: 480, y: 0 }, config: {} },
-        { id: 'a2', kind: 'dm_admins', name: '私聊', ref: 'a2', position: { x: 720, y: 0 }, config: { text: 'look', to: 'admins', selected: [] } },
+        { id: 'a1', kind: 'delete_message', name: '删除', ref: 'a1', pos: [480, 0], config: {}, inputs: { message: { ref: 'evt.message' } } },
+        { id: 'a2', kind: 'dm_admins', name: '私聊', ref: 'a2', pos: [720, 0], config: { text: 'look', to: 'admins', selected: [] } },
       ],
       edges: GRAPH.edges,
     }
@@ -1154,10 +1147,9 @@ describe('TraceView', () => {
       recipients: null,
       ...over,
     })
-    const step = (over: Partial<Step>): Step => ({ node_id: 'x', kind: 'stop', name: '', started_at: '', duration_ms: 0, status: 'ok', port: 'out', ...over })
-    const dry = (steps: Step[], over: Partial<Trace> = {}) => {
-      const [src] = trace().steps!
-      return mountView(trace({ trigger: 'dry_run', task_id: 'dry-ab12', recorded: null, steps: [src, ...steps], ...over }), DRY, OPTIONS.node_kinds)
+    const step = (over: Partial<Step>): Step => ({ node_id: 'x', kind: 'add_labels', name: '', started_at: '', duration_ms: 0, status: 'ok', port: 'out', ...over })
+    const dry = (steps: Step[], over: TraceOver = {}) => {
+      return mountView(trace({ trigger: 'dry_run', dry_run: true, task: 'dry-ab12', recorded: null, steps: [sourceStep(), ...steps], ...over }), DRY, OPTIONS.node_kinds)
     }
 
     it('says it was a dry run in the header', () => {
@@ -1234,20 +1226,146 @@ describe('TraceView', () => {
       expect(w.find('[data-testid="record-1-downgraded"]').exists()).toBe(false)
     })
 
-    it('says the stop node would stop the blueprint folder', () => {
-      const w = dry([step({ node_id: 's1', kind: 'stop', name: '终结', port: null, stop: 'would_stop' })])
-      expect(w.get('[data-testid="stop-1"]').text()).toContain('Would stop this blueprint folder')
-      expect(w.find('[data-testid="step-1-dry"]').exists()).toBe(true)
-      i18n.global.locale.value = 'zh-CN'
-      const z = dry([step({ node_id: 's1', kind: 'stop', name: '终结', port: null, stop: 'would_stop' })])
-      expect(z.get('[data-testid="stop-1"]').text()).toContain('会终结本蓝图组')
-    })
-
     it('shows none of this on a real execution', () => {
       const w = mountView(trace())
       expect(w.find('[data-testid^="record-"]').exists()).toBe(false)
       expect(w.find('[data-testid^="stop-"]').exists()).toBe(false)
       expect(w.find('.tone-dry').exists()).toBe(false)
     })
+  })
+})
+
+describe('TraceView sub blueprint frames', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    i18n.global.locale.value = 'en'
+    Element.prototype.scrollIntoView = () => {}
+    placeholders({ 'trace.call.calledBy': ['node'], 'trace.graphGone': ['n'] })
+  })
+
+  const t = (key: string, named?: Record<string, unknown>) => (named ? i18n.global.t(key, named) : i18n.global.t(key))
+  const call = (id: string, x: number): NonNullable<Graph['nodes']>[number] => ({ id, kind: 'call_blueprint', name: id, ref: id, pos: [x, 0], config: { blueprint: SUB_BLUEPRINT.key } })
+  const MAIN: Graph = {
+    schema: 4,
+    nodes: [
+      { id: 'message', kind: 'event_source', name: '消息源', ref: '', pos: [0, 0], config: { enrich: {} } },
+      call('c1', 240),
+      call('c2', 480),
+      call('c3', 720),
+      { id: 'a1', kind: 'add_labels', name: '标记', ref: 'l1', pos: [960, 0], config: { labels: ['x'] } },
+    ],
+    edges: [
+      { from: 'message', port: 'out', to: 'c1' },
+      { from: 'c1', port: 'out', to: 'c2' },
+      { from: 'c2', port: 'out', to: 'c3' },
+      { from: 'c3', port: 'failed', to: 'a1' },
+    ],
+  }
+
+  type State = 'loading' | 'gone' | 'failed' | 'denied' | null
+  function mountNested(over: { graph?: Graph | null; graphs?: Record<string, Graph>; graphState?: State } = {}) {
+    return mount(TraceView, {
+      props: { trace: nestedTrace(), graph: 'graph' in over ? over.graph : MAIN, graphs: over.graphs ?? { [SUB_BLUEPRINT.key]: SUB_GRAPH }, graphState: over.graphState ?? null, nodeKinds: KINDS, events: OPTIONS.events },
+      global: { plugins: [i18n], stubs: { BlueprintCanvas: CanvasStub } },
+    })
+  }
+
+  type W = ReturnType<typeof mountNested>
+  const canvasNodes = (w: W) => w.findAll('[data-testid^="canvas-"]').map((e) => `${e.attributes('data-testid')!.slice('canvas-'.length)}:${e.attributes('data-step') ?? '-'}:${e.classes().join(' ')}`)
+  const walked = (w: W) => w.get('[data-testid="canvas"]').attributes('data-walked')
+
+  it('draws the main blueprint first, with the calls it walked', () => {
+    const w = mountNested()
+    expect(w.find('[data-testid="trace-canvas-frame"]').exists()).toBe(false)
+    expect(canvasNodes(w)).toEqual(['message:1:trace-walked', 'c1:2:trace-walked', 'c2:3:trace-walked', 'c3:4:trace-walked', 'a1:5:trace-walked'])
+    expect(walked(w)).toBe('message/out,c1/out,c2/out,c3/failed')
+  })
+
+  it('switches the canvas to the sub blueprint of a call and highlights only what that call walked', async () => {
+    const w = mountNested()
+    await w.get('[data-testid="call-3-canvas"]').trigger('click')
+    await flushPromises()
+    const crumbs = w.get('[data-testid="trace-canvas-frame"]')
+    expect(crumbs.text()).toContain(SUB_BLUEPRINT.name)
+    expect(crumbs.text()).toContain(t('trace.call.calledBy', { node: '兜底查' }))
+    expect(canvasNodes(w)).toEqual(['start:1:trace-walked', 'cnd:2:trace-walked', 'r1s:-:trace-dim', 'skip:3:trace-walked trace-failed'])
+    expect(walked(w)).toBe('start/out,cnd/no')
+
+    await w.get('[data-testid="call-1-canvas"]').trigger('click')
+    await flushPromises()
+    expect(w.get('[data-testid="trace-canvas-frame"]').text()).toContain(t('trace.call.calledBy', { node: '查广告' }))
+    expect(canvasNodes(w)).toEqual(['start:1:trace-walked', 'cnd:2:trace-walked', 'r1s:3:trace-walked', 'skip:-:trace-dim'])
+    expect(walked(w)).toBe('start/out,cnd/yes')
+  })
+
+  it('goes back to the main blueprint', async () => {
+    const w = mountNested()
+    await w.get('[data-testid="call-1-canvas"]').trigger('click')
+    await flushPromises()
+    await w.get('[data-testid="trace-canvas-back"]').trigger('click')
+    await flushPromises()
+    expect(w.find('[data-testid="trace-canvas-frame"]').exists()).toBe(false)
+    expect(canvasNodes(w)[0]).toBe('message:1:trace-walked')
+    expect(walked(w)).toBe('message/out,c1/out,c2/out,c3/failed')
+  })
+
+  it('goes back to the main blueprint for another execution chain', async () => {
+    const w = mountNested()
+    await w.get('[data-testid="call-1-canvas"]').trigger('click')
+    await flushPromises()
+    await w.setProps({ trace: nestedTrace({ task: 'task2' }) })
+    await flushPromises()
+    expect(w.find('[data-testid="trace-canvas-frame"]').exists()).toBe(false)
+    expect(walked(w)).toBe('message/out,c1/out,c2/out,c3/failed')
+  })
+
+  it('switches the canvas when a step inside a sub blueprint is picked, but not when it is only hovered', async () => {
+    const w = mountNested()
+    await w.get('[data-testid="call-3-toggle"]').trigger('click')
+    await w.get('[data-testid="step-3.2"] .tv-step-title').trigger('mouseenter')
+    await flushPromises()
+    expect(w.find('[data-testid="trace-canvas-frame"]').exists()).toBe(false)
+    await w.get('[data-testid="step-3.2"] .tv-step-title').trigger('click')
+    await flushPromises()
+    expect(w.find('[data-testid="trace-canvas-frame"]').exists()).toBe(true)
+    expect(walked(w)).toBe('start/out,cnd/no')
+    expect(w.get('[data-testid="step-3.2"]').classes()).toContain('focused')
+  })
+
+  it.each([
+    ['loading', 'common.loading'],
+    ['gone', 'trace.graphGone'],
+    ['failed', 'trace.graphFailed'],
+    ['denied', 'trace.graphDenied'],
+  ] as const)('says why there is no graph when it is %s', (state, key) => {
+    const w = mountNested({ graph: null, graphState: state })
+    const box = w.get('[data-testid="trace-graph-gone"]')
+    expect(box.attributes('data-state')).toBe(state)
+    expect(box.get('p').text()).toBe(key === 'trace.graphGone' ? t(key, { n: MAIN_BLUEPRINT.version }) : t(key))
+    expect(w.find('[data-testid="trace-graph-retry"]').exists()).toBe(state === 'failed')
+    expect(w.find('[data-testid="canvas"]').exists()).toBe(false)
+  })
+
+  it('tells a failed load from a cleaned up version and offers to try again', async () => {
+    expect(t('trace.graphFailed')).not.toBe(t('trace.graphGone', { n: MAIN_BLUEPRINT.version }))
+    const w = mountNested({ graph: null, graphState: 'failed' })
+    await w.get('[data-testid="trace-graph-retry"]').trigger('click')
+    expect(w.emitted('retryGraph')).toEqual([[]])
+  })
+
+  it('says the version of the sub blueprint is gone when the commit no longer has its graph', async () => {
+    const w = mountNested({ graphs: {} })
+    await w.get('[data-testid="call-1-canvas"]').trigger('click')
+    await flushPromises()
+    const box = w.get('[data-testid="trace-graph-gone"]')
+    expect(box.attributes('data-state')).toBe('gone')
+    expect(box.get('p').text()).toBe(t('trace.graphGone', { n: SUB_BLUEPRINT.version }))
+  })
+
+  it('still lists every step, and the steps of each call, when the commit has been cleaned up', async () => {
+    const w = mountNested({ graph: null, graphs: {}, graphState: 'gone' })
+    expect(w.findAll('[data-testid^="step-"]').map((e) => e.attributes('data-testid')).filter((id) => /^step-[\d.]+$/.test(id!))).toEqual(['step-0', 'step-1', 'step-2', 'step-3', 'step-4'])
+    await w.get('[data-testid="call-1-toggle"]').trigger('click')
+    expect(w.get('[data-testid="step-1.2"] .tv-step-name').text()).toBe('记下')
   })
 })
